@@ -31,7 +31,7 @@ if (!PAIR_KEY) { PAIR_KEY = crypto.randomBytes(6).toString("hex"); fs.writeFileS
 const store = createStore(DATA);
 
 // تجربة «الطباعة المحلية أولًا» (راجع localfirst.js). الإيقاف: "localFirst": false بـconfig.json وإعادة تشغيل السيرفر
-const { patchSaleCart } = require("./localfirst");
+const { patchSaleCart, patchSendToTab } = require("./localfirst");
 const LOCAL_FIRST = cfg.localFirst === true;
 const LOCAL_FIRST_DELAY = Number.isFinite(Number(cfg.localFirstDelayMs)) ? Number(cfg.localFirstDelayMs) : 800;
 const METRICS_FILE = path.join(DATA, "metrics.jsonl");
@@ -111,6 +111,9 @@ async function serveSite(req, res, rel) {
     const r = patchSaleCart(body, LOCAL_FIRST_DELAY);
     if (!r.patched) console.log(`[${new Date().toLocaleTimeString()}] local-first: ما لقيت نقطة التعديل بـsale-cart.js (الموقع تغيّر؟) — انرجّع الملف متل ما هو`);
     body = r.body;
+    const t = patchSendToTab(String(body), LOCAL_FIRST_DELAY);
+    if (!t.patched) console.log(`[${new Date().toLocaleTimeString()}] local-first: ما لقيت نقطة التعديل بـsendToTab (الموقع تغيّر؟) — انرجّع الجزء متل ما هو`);
+    else body = Buffer.from(t.body);
   }
   // no-cache: المتصفح بيسأل كل مرة، فالتحديثات بتوصل فورًا (والسيرفر قريب فما في بطء)
   res.writeHead(200, { "content-type": typeOf(rel), "cache-control": "no-cache" });
