@@ -58,4 +58,52 @@ ${ind}};
   return { body: Buffer.from(out), patched: true };
 }
 
-module.exports = { patchSaleCart };
+// نفس الفكرة لإرسال طلب طاولة/ويتر لحساب مفتوح (sendToTab → place_table_order): لو السحابة تأخرت، منبعت تذاكر الأقسام
+// لسيرفر المحل (kitchen_only، نفس client_ref) فبتنطبع محليًا، وجسر الطباعة بيتجاهل نسخة السحابة لما توصل.
+// الفاتورة بتنطبع عند «حاسب الطاولة» (bill_kind) وما بتتأثر. إذا السحابة ردّت بخطأ بنلغي النسخة المحلية (ما انحفظ الطلب).
+const TAB_ANCHOR = /(const sentItems = items\.slice\(\);\r?\n)(\s*)(const queuedBefore = [^\n]*\n)(\s*)(const \{ data, error \} = await window\.supabaseClient\.rpc\("place_table_order", \{)/;
+const TAB_DONE = /(\r?\n)(\s*)(if \(error\) throw error;)(\r?\n\s*\/\/ النت مقطوع: الطلب انحفظ)/;
+
+function patchSendToTab(src, delayMs) {
+  const a = TAB_ANCHOR.exec(src);
+  if (!a || !TAB_DONE.test(src)) return { body: src, patched: false };
+  const ind = a[2];
+  const block = `${ind}// [local-first] نسخة محلية لتذاكر الأقسام إذا السحابة تأخرت (راجع local-server/src/localfirst.js)
+${ind}let __tfTimer = null;
+${ind}if (window.OlvLocal && window.OlvLocal.enabled) {
+${ind}  __tfTimer = setTimeout(() => {
+${ind}    window.OlvLocal.post("orders", {
+${ind}      client_ref: ref,
+${ind}      created_at: new Date().toISOString(),
+${ind}      order_type: "صالة",
+${ind}      table_number: tableNumber,
+${ind}      customer_name: customerName ?? null,
+${ind}      print: {
+${ind}        kitchen_only: true,
+${ind}        customer_phone: customerPhone ?? null,
+${ind}        items: sentItems.map((item) => ({
+${ind}          product_name: item.name, qty: item.qty, unit_price: unit(item),
+${ind}          addons_total: item.addons.reduce((s, a) => s + a.price, 0),
+${ind}          addons_summary: item.addons.length ? item.addons.map((a) => a.name).join("، ") : null,
+${ind}          note: item.note || null,
+${ind}          category: item.category || (window.olvCategoryOf ? window.olvCategoryOf(item.productId) : null),
+${ind}          no_kitchen: !!item.noKitchen,
+${ind}        })),
+${ind}      },
+${ind}      items: sentItems.map((item) => ({
+${ind}        product_name: item.name, qty: item.qty,
+${ind}        addons_summary: item.addons.length ? item.addons.map((a) => a.name).join("، ") : null,
+${ind}        note: item.note || null,
+${ind}        category: item.category || (window.olvCategoryOf ? window.olvCategoryOf(item.productId) : null),
+${ind}      })),
+${ind}    }).catch((e) => console.error("olv-local-first: ما وصل لكمبيوتر المحل", e));
+${ind}  }, ${Number(delayMs) >= 0 ? Number(delayMs) : 800});
+${ind}}
+`;
+  let out = src.replace(TAB_ANCHOR, `${a[1]}${ind}${a[3]}${block}${a[4]}${a[5]}`);
+  // الرد رجع: أي خطأ = الطلب ما انحفظ فنلغي النسخة المحلية اللي لسا ما انبعتت، وإلا بنلغي المؤقت لأنو الأمور تمام
+  out = out.replace(TAB_DONE, (m, nl, sp, stmt, rest) => `${nl}${sp}clearTimeout(__tfTimer);${nl}${sp}${stmt}${rest}`);
+  return { body: out, patched: true };
+}
+
+module.exports = { patchSaleCart, patchSendToTab };
