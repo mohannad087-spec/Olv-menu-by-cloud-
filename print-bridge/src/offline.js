@@ -54,6 +54,22 @@ async function localCall(route, body) {
   return res.json();
 }
 
+// نسخة محلية لنفس الطلب لسا قيد الطباعة؟ منستنى (حتى maxMs) بدل ما مهمة السحابة تفتح اتصال تاني على نفس الطابعة:
+// الطابعة بتقبل اتصال وحدة، فكانت وحدة منهم بتفشل بمهلة (فاتورة/بطاقة فحم) أو بتنطبع التذكرة مرتين. بترجع true لو انطبعت محليًا
+async function waitLocalPrint(ref, maxMs = 15000) {
+  if (!ref) return false;
+  const t0 = Date.now();
+  while (Date.now() - t0 < maxMs) {
+    if (wasPrintedLocally(ref)) return true;
+    let pending = false;
+    try { pending = ((await localCall("print-queue")).jobs || []).some((j) => String(j.id) === String(ref)); }
+    catch (_) { return wasPrintedLocally(ref); } // سيرفر المحل مش شغّال: ما في شي نستناه
+    if (!pending) return wasPrintedLocally(ref);
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  return wasPrintedLocally(ref);
+}
+
 // يحوّل مهمة محلية لنفس شكل sales_entries + sale_items اللي بتفهمه دوال الرسم
 function toSale(job) {
   const s = job.sale;
@@ -150,4 +166,4 @@ async function runLocalQueue(cloudCfg, log) {
   }
 }
 
-module.exports = { saveCache, loadCache, runLocalQueue, wasPrintedLocally };
+module.exports = { saveCache, loadCache, runLocalQueue, wasPrintedLocally, waitLocalPrint };

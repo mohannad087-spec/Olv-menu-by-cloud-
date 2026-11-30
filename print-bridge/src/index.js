@@ -8,7 +8,7 @@ const { supabase } = require("./supabase");
 const { sendToPrinter } = require("./printer");
 const { buildTicketBuffer, buildDrawerBuffer, kitchenCopies, receiptCopies } = require("./escpos");
 const { buildKitchenTicket } = require("./ticket-kitchen");
-const { saveCache, runLocalQueue, wasPrintedLocally } = require("./offline");
+const { saveCache, runLocalQueue, wasPrintedLocally, waitLocalPrint } = require("./offline");
 const { buildReceiptTicket } = require("./ticket-receipt");
 const { buildCharcoalBuffer } = require("./charcoal");
 const { buildCancelTicket, buildTestTicket, buildLayoutSampleTicket } = require("./ticket-extra");
@@ -23,6 +23,10 @@ const PRINTING_TIMEOUT_MINUTES = 2;
 function log(...args) {
   console.log(`[${new Date().toLocaleTimeString("ar-EG", { numberingSystem: "latn" })}]`, ...args);
 }
+
+// تسجيل نتيجة الطباعة بالسحابة مع إعادة محاولة بالخلفية (بيمنع الخطأ الكاذب «انقطع البرنامج أثناء الطباعة» وقت النت البطيء)
+const { createRecorder } = require("./record-retry");
+const recorder = createRecorder(supabase, log);
 
 async function loadPrinterSettings() {
   const { data, error } = await supabase
@@ -71,9 +75,10 @@ async function hasOtherStations(job) {
 // الوقت، وحدة بس بتنجح بالحجز والتانية بترجع صفر صفوف، فما بتنطبع تذكرة مرتين
 let claimWarned = false;
 async function claimJob(jobId) {
+  const stamp = new Date().toISOString();
   const { data, error } = await supabase
     .from("print_jobs")
-    .update({ status: "printing", claimed_at: new Date().toISOString() })
+    .update({ status: "printing", claimed_at: stamp })
     .eq("id", jobId).eq("status", "pending").select("id");
   // 23514/42703 = ملف schema-print-guards.sql لسا ما انشغّل (حالة printing أو
   // عمود claimed_at مو موجودين) — نكمّل بدون حجز بدل ما تتوقف الطباعة كلها
@@ -81,7 +86,8 @@ async function claimJob(jobId) {
     if (!claimWarned) { log("تحذير: شغّل schema-print-guards.sql لتفعيل الحجز ومنع الطباعة المكررة"); claimWarned = true; }
     return true;
   }
-  if (error) { log("تعذّر حجز مهمة الطباعة:", error.message); return false; }
+  // مهلة/قطع نت: ممكن السحابة طبّقت الحجز والرد ضاع. بنرجّعها pending لما النت يرجع (record-retry.js) بدل ما تضل عالقة وتنعلّم خطأ
+  if (error) { recorder.releaseLater(jobId, stamp); log("تعذّر حجز مهمة الطباعة:", error.message); return false; }
   return !!(data && data.length);
 }
 
@@ -90,10 +96,14 @@ async function claimJob(jobId) {
 // تذكرة) ولا منتجاهلها (بتضيع) — بنحوّلها لـ"error" وبيقرر الكاشير
 async function recoverStuckJobs() {
   const cutoff = new Date(Date.now() - PRINTING_TIMEOUT_MINUTES * 60000).toISOString();
-  const { error } = await supabase
+  // مهمة نتيجتها بالقايمة (انطبعت وبنعيد تسجيلها) ما بتتحوّل لخطأ كاذب
+  const waiting = recorder.ids();
+  let q = supabase
     .from("print_jobs")
     .update({ status: "error", error_message: "انقطع البرنامج أثناء الطباعة — تأكد إذا طلعت التذكرة قبل إعادة المحاولة" })
     .eq("status", "printing").lt("claimed_at", cutoff);
+  if (waiting.length) q = q.not("id", "in", `(${waiting.join(",")})`);
+  const { error } = await q;
   if (error) log("تعذّر فحص المهام العالقة:", error.message);
 }
 
@@ -102,16 +112,7 @@ const retryLog = (label) => (attempt, err) => log(`↻ إعادة محاولة "
 // تسجيل النتيجة بنعيده لحد ٣ مرات: لو فشل الطلب (نت بطيء) والتذكرة انطبعت أصلًا، المهمة كانت تضل
 // "printing" وبعد دقيقتين تتحول لخطأ كاذب «انقطع البرنامج أثناء الطباعة» مع إنها طلعت
 async function markJob(jobId, fields) {
-  let lastErr;
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    try {
-      const { error } = await supabase.from("print_jobs").update(fields).eq("id", jobId);
-      if (!error) return;
-      lastErr = error;
-    } catch (e) { lastErr = e; }
-    if (attempt < 3) await new Promise((r) => setTimeout(r, 500 * attempt));
-  }
-  log("تعذّر تحديث حالة مهمة الطباعة:", lastErr && lastErr.message);
+  return recorder.markJob(jobId, fields);
 }
 
 // مهمة مرتبطة بطابعة محددة (printer_id) = مسار التوزيع الجديد: الوجهة من
@@ -192,7 +193,7 @@ async function processJob(job, settings, printers, saleCache) {
           localRef = add ? add.client_ref : null;
         }
       }
-      if (!job.reprint_no && !job.bill_kind && wasPrintedLocally(localRef)) {
+      if (!job.reprint_no && !job.bill_kind && (wasPrintedLocally(localRef) || await waitLocalPrint(localRef))) {
         await markJob(job.id, { status: "skipped", error_message: "انطبعت أصلًا وقت انقطاع النت" });
         return;
       }
@@ -311,6 +312,7 @@ async function housekeepingTick() {
   try {
     const now = Date.now();
     if (now - lastHeartbeat >= HEARTBEAT_MS) { lastHeartbeat = now; await sendHeartbeat(); }
+    await recorder.flush(); // نتائج طباعة لسا ما انسجلت بالسحابة (فاضية غالبًا = بدون أي طلب)
     if (now - lastRecover >= HEARTBEAT_MS) { lastRecover = now; await recoverStuckJobs(); }
     if (!cachedSettings || now - lastSlowRefresh >= SLOW_REFRESH_MS) {
       const settings = await loadPrinterSettings();
