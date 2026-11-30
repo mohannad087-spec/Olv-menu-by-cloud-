@@ -5,7 +5,7 @@
   "description": "برنامج جسر يراقب طلبات الطباعة من قاعدة بيانات محاسبة OLV ويرسلها إلى طابعات حرارية شبكية (Epson / Star) للمطبخ والفاتورة",
   "main": "src/index.js",
   "scripts": {
-    "start": "node src/index.js"
+    "start": "node -r ./crashlog.js src/index.js"
   },
   "dependencies": {
     "@napi-rs/canvas": "^1.0.9",
