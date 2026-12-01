@@ -89,6 +89,12 @@
     <div class="pc-bridge" id="bridge">جاري الفحص...</div>
 
     <section class="group">
+      <h2 id="flow-title"></h2>
+      <div id="printer-flow"></div>
+      <p class="pc-note">كل مهمة طباعة جديدة بتطير للطابعة اللي إلها. أخضر شغّالة، برتقالي عم تطبع، أحمر مفصولة أو في مشكلة.</p>
+    </section>
+
+    <section class="group">
       <h2 id="pr-title"></h2>
       <div class="pc-list" id="printers"><div class="pc-empty">جاري التحميل...</div></div>
       <p class="pc-note">إذا الطابعة شغّالة وما طلعت ورقة، تأكد من الورق وإنها مفتوحة، وإذا ضلّت المشكلة خبّر المدير. أما تعديل العنوان (IP) فمن الإعدادات للمالك والمدير بس.</p>
@@ -107,6 +113,7 @@
   <script defer src="assets/incoming-orders-poll.js"></script>
   <script defer src="assets/low-stock-poll.js"></script>
   <script defer src="assets/menu-stock-sync.js"></script>
+  <script defer src="assets/printer-flow.js"></script>
   <script>
     document.addEventListener("DOMContentLoaded", async () => {
     olvRenderNav("printer-check");
@@ -166,6 +173,8 @@
       btn.disabled = false;
     }
 
+    $("flow-title").innerHTML = olvIcon("printer") + " حركة الطباعة المباشرة";
+    OlvPrinterFlow.mount($("printer-flow"), sb());
     await Promise.all([loadBridge(), loadPrinters()]);
     });
   </script>
