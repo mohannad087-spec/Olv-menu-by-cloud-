@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>غرفة المراقبة — محاسبة OLV</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@300;400;500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/theme.css">
+<style>
+  /* غرفة المراقبة (2026-12): حالة كل أنظمة المحل بمكان واحد، تتحدث لحالها كل ١٠ ثواني */
+  .wrap.mr-wrap{max-width:960px;}
+  .mr-head h1{font-size:clamp(24px,4vw,34px); font-weight:800; line-height:1.15; margin:4px 0 0;}
+  .mr-head .mr-sub{color:var(--muted); font-size:13.5px; margin:4px 0 14px; line-height:1.6;}
+  .mr-sum{display:flex; align-items:center; gap:10px; padding:14px 16px; border-radius:16px; font-weight:800; font-size:16px; margin-bottom:14px; background:var(--ink-3);}
+  .mr-sum[data-s="ok"]{color:var(--ok);} .mr-sum[data-s="warn"]{color:#b86e00;} .mr-sum[data-s="bad"]{color:var(--danger-hi);}
+  .mr-grid{display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:12px;}
+  .mr-card{--c:var(--muted); position:relative; display:grid; gap:6px; padding:16px; border-radius:20px; background:var(--ink-2); border:1px solid var(--hair-soft); box-shadow:0 10px 24px -14px color-mix(in srgb,var(--c) 70%,transparent);}
+  .mr-card[data-s="ok"]{--c:var(--ok);} .mr-card[data-s="warn"]{--c:#e8920b;} .mr-card[data-s="bad"]{--c:var(--danger);} .mr-card[data-s="na"]{--c:var(--muted);}
+  .mr-card .hd{display:flex; align-items:center; gap:10px;}
+  .mr-card h3{margin:0; font-size:17px; font-weight:800; flex:1; min-width:0;}
+  .mr-led{position:relative; flex:none; width:14px; height:14px; border-radius:50%; background:var(--c); box-shadow:0 0 12px var(--c);}
+  .mr-led::before{content:""; position:absolute; inset:0; border-radius:50%; border:2px solid var(--c); animation:mr-radar 2.2s ease-out infinite;}
+  .mr-card[data-s="na"] .mr-led::before{animation:none; opacity:0;}
+  @keyframes mr-radar{from{transform:scale(1); opacity:.9} to{transform:scale(3.6); opacity:0}}
+  .mr-card .st{font-weight:800; color:var(--c); font-size:15px;}
+  .mr-card .dt{font-size:13px; color:var(--muted); line-height:1.6; min-height:21px;}
+  .mr-card .age{font-size:12px; color:var(--muted);}
+  .mr-sec{margin-top:16px;}
+  @media (prefers-reduced-motion:reduce){.mr-led::before{animation:none}}
+</style>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#fbf9ff">
+<link rel="apple-touch-icon" href="assets/icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="محاسبة OLV">
+<script>
+(function(){
+  function computeTheme(){
+    var mode = localStorage.getItem('olv_theme_mode_v2') || 'light';
+    var hour = new Date().getHours();
+    return mode === 'auto' ? (hour >= 6 && hour < 18 ? 'light' : 'dark') : mode;
+  }
+  function applyCustomTheme(){
+    var root = document.documentElement.style;
+    var props = ['--ink', '--ink-2', '--ink-3', '--paper', '--muted', '--hair', '--hair-soft',
+      '--overlay-bg', '--gold', '--gold-hi', '--gold-dp', '--gold-rgb', '--on-gold'];
+    try {
+      var raw = localStorage.getItem('olv_custom_theme_v2');
+      var t = raw ? JSON.parse(raw) : null;
+      if (!t) {
+        props.forEach(function (p) { root.removeProperty(p); });
+        return false;
+      }
+      document.documentElement.setAttribute('data-theme', t.isDark ? 'dark' : 'light');
+      root.setProperty('--ink', t.ink);
+      root.setProperty('--ink-2', t.ink2);
+      root.setProperty('--ink-3', t.ink3);
+      root.setProperty('--paper', t.paper);
+      root.setProperty('--muted', t.muted);
+      root.setProperty('--hair', t.hair);
+      root.setProperty('--hair-soft', t.hairSoft);
+      root.setProperty('--overlay-bg', t.overlayBg);
+      root.setProperty('--gold', t.gold);
+      root.setProperty('--gold-hi', t.goldHi);
+      root.setProperty('--gold-dp', t.goldDp);
+      root.setProperty('--gold-rgb', t.goldRgb);
+      root.setProperty('--on-gold', t.onGold);
+      return true;
+    } catch (e) {
+      props.forEach(function (p) { root.removeProperty(p); });
+      return false;
+    }
+  }
+  window.olvApplyTheme = function(){
+    var theme = computeTheme();
+    document.documentElement.setAttribute('data-theme', theme);
+    window.olvCustomThemeActive = applyCustomTheme();
+  };
+  window.olvApplyTheme();
+})();
+</script>
+</head>
+<body class="nm-page">
+  <div id="olv-nav"></div>
+  <div class="wrap mr-wrap">
+    <div class="err" id="err"></div>
+
+    <header class="mr-head">
+      <h1>غرفة المراقبة</h1>
+      <div class="mr-sub">حالة أنظمة المحل بمكان واحد: الإنترنت، قاعدة البيانات، برنامج الطباعة، البصمة، وسيرفر المحل. بتتحدث لحالها كل ١٠ ثواني، وهالصفحة للعرض بس.</div>
+    </header>
+
+    <div class="mr-sum" id="sum" data-s="na">جاري الفحص...</div>
+    <div class="mr-grid" id="grid"></div>
+
+    <section class="group mr-sec">
+      <h2 id="flow-title"></h2>
+      <div id="printer-flow"></div>
+    </section>
+  </div>
+
+  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="config.js"></script>
+  <script defer src="assets/offline-queue.js"></script>
+  <script defer src="assets/supabase-client.js"></script>
+  <script defer src="assets/finance-calc.js"></script>
+  <script defer src="assets/auth-guard.js"></script>
+  <script defer src="assets/layout.js"></script>
+  <script defer src="assets/notify-sound.js"></script>
+  <script defer src="assets/connection-status.js"></script>
+  <script defer src="assets/incoming-orders-poll.js"></script>
+  <script defer src="assets/low-stock-poll.js"></script>
+  <script defer src="assets/menu-stock-sync.js"></script>
+  <script defer src="assets/printer-flow.js"></script>
+  <script>
+    document.addEventListener("DOMContentLoaded", async () => {
+    olvRenderNav("monitor");
+    const $ = (id) => document.getElementById(id);
+    const sb = () => window.supabaseClient;
+    $("flow-title").innerHTML = olvIcon("printer") + " حركة الطباعة المباشرة";
+
+    const session = await olvRequireAuth();
+    if (!session) return;
+    OlvPrinterFlow.mount($("printer-flow"), sb());
+
+    const ago = (ms) => {
+      if (!ms) return "";
+      const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+      if (s < 60) return "قبل " + s + " ثانية";
+      if (s < 3600) return "قبل " + Math.round(s / 60) + " دقيقة";
+      if (s < 86400) return "قبل " + Math.round(s / 3600) + " ساعة";
+      return "قبل " + Math.round(s / 86400) + " يوم";
+    };
+    const LABEL = { ok: "شغّال", warn: "انتبه", bad: "متوقف", na: "غير معروف" };
+
+    // كل فحص بيرجّع { s: ok|warn|bad|na, text, detail, at }
+    async function checkInternet() {
+      if (navigator.onLine === false) return { s: "bad", text: "ما في إنترنت", detail: "هالجهاز مقطوع عن الشبكة" };
+      return { s: "ok", text: "متصل", detail: "الجهاز على الشبكة" };
+    }
+    async function checkDb() {
+      const t0 = performance.now();
+      try {
+        const { error } = await sb().from("app_settings").select("key").limit(1);
+        const ms = Math.round(performance.now() - t0);
+        if (error) return { s: "bad", text: "ما ردّت", detail: error.message || "خطأ بالاتصال" };
+        return { s: ms > 2500 ? "warn" : "ok", text: ms > 2500 ? "بطيئة" : "شغّالة", detail: "زمن الرد " + ms + " ملي ثانية" };
+      } catch (e) { return { s: "bad", text: "ما ردّت", detail: "تعذّر الوصول لقاعدة البيانات" }; }
+    }
+    async function checkPrintBridge() {
+      const [hbR, pendR, errR] = await Promise.all([
+        sb().from("app_settings").select("value").eq("key", "print_bridge_heartbeat").maybeSingle(),
+        sb().from("print_jobs").select("id, created_at").eq("status", "pending"),
+        sb().from("print_jobs").select("id, created_at").eq("status", "error").neq("job_type", "test").gte("created_at", new Date(Date.now() - 3 * 3600000).toISOString()),
+      ]);
+      const hb = hbR.data && hbR.data.value ? new Date(hbR.data.value).getTime() : 0;
+      if (!hb || Date.now() - hb > 120000) return { s: "bad", text: "متوقف", detail: "كمبيوتر الطباعة طافي أو البرنامج مسكّر، الطلبات ما رح تنطبع", at: hb };
+      const stuck = (pendR.data || []).filter((j) => Date.now() - new Date(j.created_at).getTime() > 60000).length;
+      const errs = (errR.data || []).length;
+      if (stuck) return { s: "warn", text: "شغّال بس في عالق", detail: stuck + " مهمة عالقة من أكتر من دقيقة، افحص الطابعات", at: hb };
+      if (errs) return { s: "warn", text: "شغّال بس في فشل", detail: errs + " مهمة فشلت آخر ٣ ساعات", at: hb };
+      return { s: "ok", text: "شغّال", detail: "ما في مهام عالقة", at: hb };
+    }
+    async function checkAttendance() {
+      const { data, error } = await sb().from("employee_punches").select("punched_at").order("punched_at", { ascending: false }).limit(1);
+      if (error) return { s: "na", text: "غير معروف", detail: "تعذّرت قراءة البصمات" };
+      const last = data && data[0] ? new Date(data[0].punched_at).getTime() : 0;
+      if (!last) return { s: "na", text: "ما في بصمات", detail: "لسا ما انسجّلت أي بصمة" };
+      const hrs = (Date.now() - last) / 3600000;
+      // البصمة بتنسجّل وقت الدوام بس، فسكوت ساعات طويلة ممكن يكون عادي
+      if (hrs > 36) return { s: "warn", text: "من زمان ما إجت بصمة", detail: "افحص كمبيوتر البصمة إذا في دوام", at: last };
+      return { s: "ok", text: "شغّال", detail: "آخر بصمة وصلت", at: last };
+    }
+    async function checkLocalServer() {
+      if (!window.OLV_LOCAL) return { s: "na", text: "غير مفحوص من هون", detail: "افتح هالصفحة من كمبيوتر المحل (127.0.0.1:8080) عشان تتفحص" };
+      try {
+        const r = await fetch("/_local/ping", { cache: "no-store" });
+        const j = await r.json();
+        if (!j.ok) return { s: "bad", text: "ما ردّ", detail: "سيرفر المحل مش سليم" };
+        if (!j.online) return { s: "warn", text: "شغّال بدون إنترنت", detail: "وضع الطوارئ شغّال، الطباعة والمطبخ بيمشوا محلياً" };
+        if (j.print_pending > 0) return { s: "warn", text: "شغّال", detail: j.print_pending + " مهمة طباعة محلية بالدور" };
+        return { s: "ok", text: "شغّال", detail: "متصل ومتزامن" };
+      } catch (e) { return { s: "bad", text: "ما ردّ", detail: "سيرفر المحل مطفي أو مش متاح" }; }
+    }
+
+    const CARDS = [
+      { id: "net", name: "الإنترنت", run: checkInternet },
+      { id: "db", name: "قاعدة البيانات", run: checkDb },
+      { id: "print", name: "برنامج الطباعة", run: checkPrintBridge },
+      { id: "att", name: "برنامج البصمة", run: checkAttendance },
+      { id: "local", name: "سيرفر المحل", run: checkLocalServer },
+    ];
+    $("grid").innerHTML = CARDS.map((c) => `<div class="mr-card" id="c-${c.id}" data-s="na"><div class="hd"><h3>${c.name}</h3><i class="mr-led"></i></div><div class="st">جاري الفحص...</div><div class="dt"></div><div class="age"></div></div>`).join("");
+
+    async function refresh() {
+      const res = await Promise.all(CARDS.map(async (c) => {
+        let r;
+        try { r = await c.run(); } catch (e) { r = { s: "na", text: "غير معروف", detail: "تعذّر الفحص" }; }
+        const el = $("c-" + c.id);
+        el.dataset.s = r.s;
+        el.querySelector(".st").textContent = r.text;
+        el.querySelector(".dt").textContent = r.detail || "";
+        el.querySelector(".age").textContent = r.at ? "آخر نبض: " + ago(r.at) : "";
+        return r.s;
+      }));
+      const bad = res.filter((s) => s === "bad").length, warn = res.filter((s) => s === "warn").length;
+      const sum = $("sum");
+      if (bad) { sum.dataset.s = "bad"; sum.innerHTML = olvIcon("warning") + " في " + bad + " نظام متوقف، شوف البطاقات الحمرا"; }
+      else if (warn) { sum.dataset.s = "warn"; sum.innerHTML = olvIcon("warning") + " الأنظمة شغّالة بس في " + warn + " بدها انتباه"; }
+      else { sum.dataset.s = "ok"; sum.innerHTML = olvIcon("check") + " كل الأنظمة شغّالة تمام"; }
+    }
+    await refresh();
+    setInterval(refresh, 10000);
+    });
+  </script>
+</body>
+</html>
