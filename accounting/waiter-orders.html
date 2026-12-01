@@ -195,6 +195,11 @@
     $("back").innerHTML = olvIcon("grid") + "<span>الطاولات</span>";
 
     const session = await olvRequireAuth();
+    // نبض التابلت لغرفة المراقبة: كل دقيقة، وفورًا لما الشاشة ترجع تفتح (فشله ما بيأثر على الشغل)
+    const beatDevice = () => { try { sb().rpc("device_heartbeat").then(() => {}, () => {}); } catch (_) {} };
+    beatDevice();
+    setInterval(beatDevice, 60000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) beatDevice(); });
     if (!session) return;
     // الاسم بيجي بالخلفية، ما بنوقف الصفحة عليه
     sb().from("profiles").select("full_name").eq("id", session.user.id).single()
