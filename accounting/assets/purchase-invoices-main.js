@@ -1132,6 +1132,7 @@
       picked.slice(0, room).forEach((f) => pages.push({ file: f, url: f.type.startsWith("image/") && f.type !== "image/heic" ? URL.createObjectURL(f) : null }));
       if (picked.length > room) olvShowError(document.getElementById("err"), new Error(`الحد الأقصى ${MAX_PAGES} صور للفاتورة`));
       renderPages();
+      if (typeof scheduleDraft === "function") scheduleDraft();
     }
     fileInput.addEventListener("change", (e) => { addPicked(e.target.files); fileInput.value = ""; });
     // كمبيوتر: زر اختيار + سحب وإفلات + لصق صورة من الحافظة (لقطة شاشة مثلًا)
@@ -1153,6 +1154,7 @@
       const [gone] = pages.splice(Number(rm.dataset.rm), 1);
       if (gone && gone.url) URL.revokeObjectURL(gone.url);
       renderPages();
+      if (typeof scheduleDraft === "function") scheduleDraft();
     });
     document.getElementById("pi-no").addEventListener("input", updateTotals);
 
@@ -1347,36 +1349,193 @@
       return path;
     }
 
-    // ---------- مسودة تلقائية: لو سكّرت الصفحة أو رن التلفون بنص الفاتورة، بترجع زي ما كانت ----------
-    const DRAFT_KEY = "olv_pi_draft_v1";
+    // ---------- مسودات بالسحابة: صوّر الفاتورة من التلفون واحفظها، وكمّلها من أي جهاز. أكتر من مسودة بنفس الوقت ----------
+    // نسخة محلية بتنكتب فورًا كشبكة أمان (إغلاق الصفحة/قطع النت) وبتنحذف أول ما تنحفظ بالسحابة
+    const DRAFT_KEY = "olv_pi_draft_v2";
     const DRAFT_IDS = ["pi-date", "pi-supplier", "pi-no", "pi-notes", "pi-paper-total", "pi-paper-qty", "pi-partial", "pi-discount", "pi-discount-mode"];
+    const DRAFT_BUCKET = "purchase-invoices";
     let draftTimer = null;
+    let draftId = null;          // مسودة النموذج الحالي بالسحابة (فاضي = لسا ما انحفظت)
+    let draftLabel = "";
+    let draftRows = [];          // قائمة المسودات المعروضة
+    let draftLoading = false;    // وقت تعبئة النموذج من مسودة: ما بنحفظ
+    let draftChain = Promise.resolve();
+    let draftQueued = false;
+    const draftBox = document.getElementById("pi-drafts");
+    const draftStatus = document.getElementById("pi-draft-status");
+    const setDraftStatus = (txt, warn) => { if (!draftStatus) return; draftStatus.textContent = txt || ""; draftStatus.classList.toggle("bad", !!warn); };
+
     function draftIsEmpty() {
-      return !lines.some((l) => l.itemKey || l.typed || l.unmatchedName || Number(l.qty) || Number(l.price));
+      return !pages.length && !lines.some((l) => l.itemKey || l.typed || l.unmatchedName || Number(l.qty) || Number(l.price));
     }
-    function clearDraft() {
-      clearTimeout(draftTimer);
-      try { localStorage.removeItem(DRAFT_KEY); } catch (e) { /* تجاهل */ }
+    function collectDraft() {
+      const fields = {};
+      DRAFT_IDS.forEach((id) => { fields[id] = document.getElementById(id).value; });
+      return { payMode, fields, lines };
     }
-    function saveDraft() {
+    function writeLocal(data, paths) {
       try {
-        if (editingId) return;
-        if (draftIsEmpty()) { localStorage.removeItem(DRAFT_KEY); return; }
-        const fields = {};
-        DRAFT_IDS.forEach((id) => { fields[id] = document.getElementById(id).value; });
-        localStorage.setItem(DRAFT_KEY, JSON.stringify({ at: Date.now(), payMode, fields, lines }));
+        if (!data) { localStorage.removeItem(DRAFT_KEY); return; }
+        localStorage.setItem(DRAFT_KEY, JSON.stringify({ at: Date.now(), draftId, label: draftLabel, paths: paths || [], data }));
       } catch (e) { /* تجاهل: التخزين ممكن يكون ممنوع */ }
     }
-    function scheduleDraft() { clearTimeout(draftTimer); draftTimer = setTimeout(saveDraft, 600); }
-    ["input", "change", "click"].forEach((ev) => document.getElementById("pi-form-group").addEventListener(ev, scheduleDraft));
-    window.addEventListener("pagehide", saveDraft);
-    document.addEventListener("visibilitychange", () => { if (document.hidden) saveDraft(); });
+    function readLocal() {
+      try {
+        const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null");
+        if (!d || !d.data || !Array.isArray(d.data.lines) || !d.data.lines.length) return null;
+        return d;
+      } catch (e) { return null; }
+    }
+    // تصغير صورة المسودة (أطول ضلع 1600، JPEG) قبل الرفع: الصور الصغيرة بتوفّر من حد التحميل المجاني
+    function compressForDraft(file) {
+      const rawExt = file.type === "application/pdf" ? "pdf" : (file.type.split("/")[1] || "bin").replace(/[^a-z0-9]/g, "").slice(0, 5) || "bin";
+      const raw = { blob: file, ext: rawExt, type: file.type };
+      if (!file.type.startsWith("image/") || /heic|heif/.test(file.type)) return Promise.resolve(raw);
+      return new Promise((resolve) => {
+        const img = new Image();
+        const u = URL.createObjectURL(file);
+        img.onload = () => {
+          try {
+            const max = 1600, s = Math.min(1, max / Math.max(img.width, img.height));
+            const c = document.createElement("canvas");
+            c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+            c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+            c.toBlob((b) => { URL.revokeObjectURL(u); resolve(b ? { blob: b, ext: "jpg", type: "image/jpeg" } : raw); }, "image/jpeg", 0.78);
+          } catch (e) { URL.revokeObjectURL(u); resolve(raw); }
+        };
+        img.onerror = () => { URL.revokeObjectURL(u); resolve(raw); };
+        img.src = u;
+      });
+    }
+    // يرفع الصور اللي لسا ما انرفعت، وبيرجّع مسارات كل الصور بالترتيب
+    async function syncDraftPhotos() {
+      const out = [];
+      for (const p of pages) {
+        if (!p.draftPath) {
+          const c = await compressForDraft(p.file);
+          const id = crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(36).slice(2);
+          const path = `drafts/${id}.${c.ext}`;
+          const { error } = await window.supabaseClient.storage.from(DRAFT_BUCKET).upload(path, c.blob, { contentType: c.type || undefined });
+          if (error) throw new Error("تعذّر رفع صورة المسودة: " + error.message);
+          p.draftPath = path;
+        }
+        out.push(p.draftPath);
+      }
+      return out;
+    }
+    async function removeDraftFiles(paths) {
+      const list = (paths || []).filter((p) => typeof p === "string" && p.startsWith("drafts/"));
+      if (list.length) { try { await window.supabaseClient.storage.from(DRAFT_BUCKET).remove(list); } catch (e) { /* تجاهل */ } }
+    }
+    let savedPaths = [];        // صور المسودة الحالية اللي بالسحابة
 
-    function restoreDraft() {
-      let d = null;
-      try { d = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null"); } catch (e) { /* تجاهل */ }
-      if (!d || !Array.isArray(d.lines) || !d.lines.length || Date.now() - d.at > 3 * 24 * 3600 * 1000) { clearDraft(); return false; }
-      lines = d.lines.map((l) => newLine(l));
+    async function persistDraft() {
+      if (editingId || draftLoading) return;
+      const data = collectDraft();
+      if (draftIsEmpty()) {
+        writeLocal(null);
+        if (draftId) { const id = draftId; draftId = null; draftLabel = ""; await dropDraftRow(id); setDraftStatus(""); }
+        return;
+      }
+      writeLocal(data, savedPaths);
+      setDraftStatus("عم تنحفظ المسودة…");
+      try {
+        const paths = await syncDraftPhotos();
+        const row = { data, photo_paths: paths, label: draftLabel || null, updated_at: new Date().toISOString() };
+        if (draftId) {
+          const { data: up, error } = await window.supabaseClient.from("purchase_invoice_drafts").update(row).eq("id", draftId).select("id");
+          if (error) throw error;
+          if (!up || !up.length) draftId = null; // انحذفت من جهاز ثاني: بنعمل وحدة جديدة
+        }
+        if (!draftId) {
+          const { data: ins, error } = await window.supabaseClient.from("purchase_invoice_drafts").insert(row).select("id").single();
+          if (error) throw error;
+          draftId = ins.id;
+        }
+        const gone = savedPaths.filter((p) => !paths.includes(p));
+        savedPaths = paths;
+        if (gone.length) removeDraftFiles(gone);
+        writeLocal(null);
+        setDraftStatus("☁ المسودة محفوظة بالسحابة");
+        await loadDrafts();
+      } catch (err) {
+        writeLocal(data, savedPaths);
+        setDraftStatus("ما انحفظت بالسحابة (محفوظة على هالجهاز وبنعيد المحاولة)", true);
+      }
+    }
+    function saveDraft() {
+      if (draftQueued) return draftChain;
+      draftQueued = true;
+      draftChain = draftChain.then(() => { draftQueued = false; return persistDraft(); }).catch(() => {});
+      return draftChain;
+    }
+    function scheduleDraft() { clearTimeout(draftTimer); draftTimer = setTimeout(saveDraft, 900); }
+    ["input", "change", "click"].forEach((ev) => document.getElementById("pi-form-group").addEventListener(ev, scheduleDraft));
+    // إغلاق الصفحة: الكتابة المحلية متزامنة (تنرفع للسحابة أول ما تفتح الصفحة)
+    function flushLocalNow() {
+      try { if (!editingId && !draftLoading && !draftIsEmpty()) writeLocal(collectDraft(), savedPaths); } catch (e) { /* تجاهل */ }
+    }
+    window.addEventListener("pagehide", flushLocalNow);
+    document.addEventListener("visibilitychange", () => { if (document.hidden) { flushLocalNow(); saveDraft(); } });
+    window.addEventListener("online", () => { if (readLocal()) saveDraft(); });
+
+    async function dropDraftRow(id) {
+      try {
+        const { data } = await window.supabaseClient.from("purchase_invoice_drafts").select("photo_paths").eq("id", id).maybeSingle();
+        const { error } = await window.supabaseClient.from("purchase_invoice_drafts").delete().eq("id", id);
+        if (error) throw error;
+        if (data) removeDraftFiles(data.photo_paths);
+      } catch (e) { /* تجاهل: ما بنوقف شي */ }
+      await loadDrafts();
+    }
+    // بعد حفظ الفاتورة النهائية (أو تفريغ النموذج): بنحذف مسودتها
+    function clearDraft() {
+      clearTimeout(draftTimer);
+      writeLocal(null);
+      draftChain = draftChain.then(async () => {
+        const id = draftId; draftId = null; draftLabel = ""; savedPaths = [];
+        setDraftStatus("");
+        if (id) await dropDraftRow(id);
+      }).catch(() => {});
+    }
+
+    const ago = (iso) => {
+      const mins = Math.max(1, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+      return mins < 60 ? "قبل " + mins + " دقيقة" : mins < 1440 ? "قبل " + Math.round(mins / 60) + " ساعة" : "قبل " + Math.round(mins / 1440) + " يوم";
+    };
+    function draftTitle(r) {
+      if (r.label) return r.label;
+      const f = (r.data && r.data.fields) || {};
+      const opt = f["pi-supplier"] ? document.querySelector('#pi-supplier option[value="' + f["pi-supplier"] + '"]') : null;
+      const who = opt ? opt.textContent : "";
+      return (who ? who + " · " : "") + (f["pi-date"] || "") || "مسودة بدون اسم";
+    }
+    function renderDrafts() {
+      if (!draftBox) return;
+      draftBox.hidden = !draftRows.length;
+      if (!draftRows.length) { draftBox.innerHTML = ""; return; }
+      draftBox.innerHTML = `<div class="pv-form-head"><h2>المسودات (${draftRows.length})</h2><span class="hint" style="margin:0;">محفوظة بالسحابة، بتفتحها من أي جهاز</span></div>` +
+        draftRows.map((r) => {
+          const n = ((r.data && r.data.lines) || []).filter((l) => l.itemKey || l.typed || l.unmatchedName || Number(l.qty)).length;
+          const ph = (r.photo_paths || []).length;
+          return `<div class="pi-draft-row${r.id === draftId ? " on" : ""}" data-draft="${r.id}">
+            <button type="button" class="pi-draft-open" data-act="open"><b>${olvEsc(draftTitle(r))}</b><small>${ago(r.updated_at)} · ${n} أصناف${ph ? " · " + ph + " صور" : ""}${r.id === draftId ? " · مفتوحة هلأ" : ""}</small></button>
+            <button type="button" class="btn small" data-act="rename" aria-label="غيّر اسم المسودة">اسم</button>
+            <button type="button" class="btn small" data-act="del" aria-label="احذف المسودة">حذف</button>
+          </div>`;
+        }).join("");
+    }
+    async function loadDrafts() {
+      const { data, error } = await window.supabaseClient.from("purchase_invoice_drafts").select("id, label, data, photo_paths, updated_at").order("updated_at", { ascending: false }).limit(50);
+      if (error) throw error;
+      draftRows = data || [];
+      renderDrafts();
+    }
+
+    // تعبئة النموذج من بيانات مسودة
+    function applyDraftData(d) {
+      lines = (d.lines || []).map((l) => newLine(l));
+      if (!lines.length) lines = [newLine()];
       Object.keys(d.fields || {}).forEach((id) => { if (DRAFT_IDS.includes(id)) document.getElementById(id).value = d.fields[id]; });
       payMode = ["cash", "credit", "partial"].includes(d.payMode) ? d.payMode : "";
       const radio = payMode ? document.querySelector('#pi-pay input[value="' + payMode + '"]') : null;
@@ -1384,27 +1543,93 @@
       document.querySelectorAll("#pi-pay label").forEach((l) => l.classList.toggle("on", l.dataset.pay === payMode));
       document.getElementById("pi-partial-wrap").hidden = payMode !== "partial";
       syncDrawerBox();
-      const banner = document.createElement("div");
-      banner.className = "pi-warn"; banner.id = "pi-draft-banner";
-      const mins = Math.max(1, Math.round((Date.now() - d.at) / 60000));
-      const ago = mins < 60 ? mins + " دقيقة" : mins < 1440 ? Math.round(mins / 60) + " ساعة" : Math.round(mins / 1440) + " يوم";
-      banner.innerHTML = `رجّعنا لك فاتورة لسا ما انحفظت (من قبل ${ago}). <button type="button" class="btn" id="pi-draft-drop" style="margin-inline-start:8px;">احذف المسودة</button>`;
-      document.getElementById("pi-supplier").closest(".field").before(banner);
-      document.getElementById("pi-draft-drop").addEventListener("click", () => {
-        if (!confirm("تحذف المسودة وتبدأ فاتورة فاضية؟")) return;
-        clearDraft();
-        banner.remove();
-        lines = [newLine()];
-        ["pi-no", "pi-notes", "pi-paper-total", "pi-paper-qty", "pi-partial", "pi-discount"].forEach((id) => { document.getElementById(id).value = ""; });
-        document.getElementById("pi-supplier").value = "";
-        document.querySelectorAll("#pi-pay input").forEach((r) => { r.checked = false; });
-        payMode = "";
-        document.querySelectorAll("#pi-pay label").forEach((l) => l.classList.remove("on"));
-        document.getElementById("pi-partial-wrap").hidden = true;
-        syncDrawerBox();
-        renderLines();
-      });
-      return true;
+    }
+    async function loadDraftPhotos(paths) {
+      const out = [];
+      for (const path of paths || []) {
+        try {
+          const { data: blob, error } = await window.supabaseClient.storage.from(DRAFT_BUCKET).download(path);
+          if (error || !blob) continue;
+          const type = blob.type || (path.endsWith(".pdf") ? "application/pdf" : "image/jpeg");
+          const file = new File([blob], path.split("/").pop(), { type });
+          out.push({ file, url: type.startsWith("image/") && !/heic|heif/.test(type) ? URL.createObjectURL(file) : null, draftPath: path });
+        } catch (e) { /* صورة ناقصة: بنكمّل بالباقي */ }
+      }
+      return out;
+    }
+    async function openDraft(id) {
+      await saveDraft(); // بنحفظ اللي عم تشتغل عليه قبل ما نبدّل
+      const { data: r, error } = await window.supabaseClient.from("purchase_invoice_drafts").select("*").eq("id", id).maybeSingle();
+      if (error) throw error;
+      if (!r) { await loadDrafts(); throw new Error("المسودة انحذفت من جهاز ثاني"); }
+      draftLoading = true;
+      try {
+        endEdit(); resetForm();
+        applyDraftData(r.data || {});
+        pages = await loadDraftPhotos(r.photo_paths);
+        draftId = r.id; draftLabel = r.label || ""; savedPaths = pages.map((p) => p.draftPath);
+        renderPages(); renderLines();
+        setDraftStatus("☁ المسودة محفوظة بالسحابة");
+        const old = document.getElementById("pi-draft-banner"); if (old) old.remove();
+        openForm(true);
+        renderDrafts();
+      } finally { draftLoading = false; }
+    }
+    draftBox.addEventListener("click", async (e) => {
+      const btn = e.target.closest("[data-act]"); if (!btn) return;
+      const id = btn.closest("[data-draft]").dataset.draft;
+      const r = draftRows.find((x) => x.id === id); if (!r) return;
+      try {
+        if (btn.dataset.act === "open") await openDraft(id);
+        else if (btn.dataset.act === "rename") {
+          const name = prompt("اسم المسودة (مثلًا: فاتورة الخضار)", draftTitle(r));
+          if (name === null) return;
+          const { error } = await window.supabaseClient.from("purchase_invoice_drafts").update({ label: name.trim() || null }).eq("id", id);
+          if (error) throw error;
+          if (id === draftId) draftLabel = name.trim();
+          await loadDrafts();
+        } else if (btn.dataset.act === "del") {
+          if (!confirm("تحذف هالمسودة نهائيًا؟")) return;
+          if (id === draftId) { draftId = null; draftLabel = ""; savedPaths = []; resetForm(); openForm(false); setDraftStatus(""); }
+          await dropDraftRow(id);
+        }
+      } catch (err) { olvShowError(document.getElementById("err"), err); }
+    });
+    // زر «احفظ كمسودة»: بيحفظ فورًا وبيسكّر النموذج
+    document.getElementById("pi-draft-save").addEventListener("click", async () => {
+      clearTimeout(draftTimer);
+      if (draftIsEmpty()) { olvToast("النموذج فاضي، ما في شي ينحفظ"); return; }
+      await saveDraft();
+      if (!draftId) { olvToast("ما انحفظت بالسحابة، محفوظة على هالجهاز لحد ما يرجع النت", { type: "warn" }); return; }
+      draftId = null; draftLabel = ""; savedPaths = [];
+      draftLoading = true; resetForm(); draftLoading = false;
+      setDraftStatus(""); openForm(false); renderDrafts();
+      olvToast("انحفظت المسودة بالسحابة ☁");
+    });
+
+    // عند فتح الصفحة: بنرفع أي مسودة محلية ما لحقت تنرفع، وبنعرض القائمة
+    async function initDrafts() {
+      const local = readLocal();
+      try {
+        if (local && Date.now() - local.at < 3 * 24 * 3600 * 1000) {
+          draftLoading = true;
+          applyDraftData(local.data);
+          draftId = local.draftId || null; draftLabel = local.label || "";
+          pages = []; savedPaths = local.paths || [];
+          if (savedPaths.length) pages = await loadDraftPhotos(savedPaths);
+          draftLoading = false;
+          renderPages(); renderLines();
+          await persistDraft();          // بترفعها للسحابة (وبتنحذف المحلية)
+          openForm(true);
+        } else if (local) writeLocal(null);
+        await loadDrafts();
+      } catch (err) {
+        draftLoading = false;
+        // السحابة مش متاحة (مثلًا ما في نت): بنرجّع المسودة المحلية زي ما كانت
+        if (local && draftIsEmpty()) applyDraftData(local.data);
+        if (local) { renderLines(); openForm(true); }
+        setDraftStatus("المسودات السحابية مش متاحة هلأ", true);
+      }
     }
 
     document.getElementById("pi-save").addEventListener("click", async () => {
@@ -2066,6 +2291,7 @@
       const b = document.getElementById("pi-edit-banner"); if (b) b.remove();
     }
     function resetForm() {
+      if (typeof draftId !== "undefined") { draftId = null; draftLabel = ""; savedPaths = []; }
       lines = [newLine()];
       ["pi-no", "pi-notes", "pi-paper-total", "pi-paper-qty", "pi-partial", "pi-discount"].forEach((id) => { document.getElementById(id).value = ""; });
       clearPages();
@@ -2351,7 +2577,7 @@
         await Promise.all([loadItems(), loadSuppliers()]);
         lines = [newLine()];
         const poId = new URLSearchParams(location.search).get("po");
-        if (!poId) { if (restoreDraft()) openForm(true); }
+        if (!poId) { await initDrafts(); }
         else { try { await prefillFromOrder(poId); openForm(true); } catch (err) { olvShowError(document.getElementById("err"), err); } }
         renderLines();
         await loadHistory();

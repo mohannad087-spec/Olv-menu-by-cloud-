@@ -246,3 +246,19 @@
 .pi-more-line > summary::-webkit-details-marker{display:none;}
 .pi-more-line[open] > summary{color:var(--gold-hi); font-weight:700;}
 .pi-more-body{display:flex; flex-direction:column; gap:6px; align-items:flex-start; padding-top:4px;}
+
+/* مسودات الفواتير بالسحابة */
+.pi-drafts{margin-bottom:14px;}
+.pi-draft-row{display:flex; align-items:center; gap:8px; padding:6px 0; border-top:1px solid var(--hair-soft);}
+.pi-draft-row.on{background:rgba(var(--gold-rgb),.08); border-radius:10px;}
+.pi-draft-open{flex:1; min-width:0; min-height:48px; display:block; text-align:right; background:none; border:0; color:inherit; font:inherit; cursor:pointer; padding:6px 8px; border-radius:10px;}
+.pi-draft-open:hover{background:rgba(var(--gold-rgb),.06);}
+.pi-draft-open:focus-visible{outline:2px solid var(--gold); outline-offset:-2px;}
+.pi-draft-open b{display:block; font-size:14.5px; font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.pi-draft-open small{display:block; margin-top:2px; color:var(--muted); font-size:12px;}
+.pi-draft-row .btn.small{min-height:44px;}
+.pi-draft-bar{display:flex; align-items:center; justify-content:space-between; gap:10px; margin:-4px 0 12px; flex-wrap:wrap;}
+.pi-draft-bar .hint{margin:0; font-size:12px;}
+.pi-draft-bar .hint.bad{color:var(--danger-hi);}
+.pi-draft-bar .btn{min-height:44px;}
+.pi-drafts[hidden]{display:none;}
