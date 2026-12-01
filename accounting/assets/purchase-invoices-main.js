@@ -1603,7 +1603,7 @@
       if (!draftId) { olvToast("ما انحفظت بالسحابة، محفوظة على هالجهاز لحد ما يرجع النت", { type: "warn" }); return; }
       draftId = null; draftLabel = ""; savedPaths = [];
       draftLoading = true; resetForm(); draftLoading = false;
-      setDraftStatus(""); openForm(false);
+      setDraftStatus(""); openForm(false); renderDrafts();
       olvToast("انحفظت المسودة بالسحابة ☁");
     });
 
