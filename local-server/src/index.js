@@ -30,6 +30,12 @@ if (!PAIR_KEY) { PAIR_KEY = crypto.randomBytes(6).toString("hex"); fs.writeFileS
 
 const store = createStore(DATA);
 
+// تجربة «الطباعة المحلية أولًا» (راجع localfirst.js). الإيقاف: "localFirst": false بـconfig.json وإعادة تشغيل السيرفر
+const { patchSaleCart, patchSendToTab } = require("./localfirst");
+const LOCAL_FIRST = cfg.localFirst === true;
+const LOCAL_FIRST_DELAY = Number.isFinite(Number(cfg.localFirstDelayMs)) ? Number(cfg.localFirstDelayMs) : 800;
+const METRICS_FILE = path.join(DATA, "metrics.jsonl");
+
 const TYPES = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8", ".webmanifest": "application/manifest+json",
@@ -101,6 +107,14 @@ async function serveSite(req, res, rel) {
   // ما لازم تخلي الصفحة تعتبر النت مقطوع: كانت تمنع تسجيل الدخول. وصفحة الدخول بدها نت أصلًا
   const offline = !(got && got.status === 200) && Date.now() - lastOnlineAt > 60000 && !/(^|\/)login\.html$/.test(rel);
   if (rel.endsWith(".html")) body = patchHtml(body, offline);
+  if (LOCAL_FIRST && rel === "accounting/assets/sale-cart.js") {
+    const r = patchSaleCart(body, LOCAL_FIRST_DELAY);
+    if (!r.patched) console.log(`[${new Date().toLocaleTimeString()}] local-first: ما لقيت نقطة التعديل بـsale-cart.js (الموقع تغيّر؟) — انرجّع الملف متل ما هو`);
+    body = r.body;
+    const t = patchSendToTab(String(body), LOCAL_FIRST_DELAY);
+    if (!t.patched) console.log(`[${new Date().toLocaleTimeString()}] local-first: ما لقيت نقطة التعديل بـsendToTab (الموقع تغيّر؟) — انرجّع الجزء متل ما هو`);
+    else body = Buffer.from(t.body);
+  }
   // no-cache: المتصفح بيسأل كل مرة، فالتحديثات بتوصل فورًا (والسيرفر قريب فما في بطء)
   res.writeHead(200, { "content-type": typeOf(rel), "cache-control": "no-cache" });
   res.end(body);
@@ -195,6 +209,14 @@ async function handleLocal(req, res, url) {
   if (req.method === "GET" && route === "dirty") return json(res, 200, { orders: store.dirtyList() });
   if (req.method !== "POST") return json(res, 404, { error: "مش موجود" });
   const body = await readBody(req);
+  if (route === "metric") {
+    // قياس فقط (زمن حفظ البيع بالسحابة وهل انبعتت نسخة محلية): سطر بملف، بدون أي تأثير على الطلبات
+    try {
+      if (fs.existsSync(METRICS_FILE) && fs.statSync(METRICS_FILE).size > 2 * 1024 * 1024) fs.renameSync(METRICS_FILE, METRICS_FILE + ".old");
+      fs.appendFileSync(METRICS_FILE, JSON.stringify({ at: new Date().toISOString(), ...body }) + "\n");
+    } catch (_) { /* قياس فقط */ }
+    return json(res, 200, { ok: true });
+  }
   if (route === "orders") {
     const o = store.addLocalOrder(body);
     console.log(`[${new Date().toLocaleTimeString()}] طلب بدون نت ${o.order_no} (${o.items.length} صنف) وصل للمطبخ`);
