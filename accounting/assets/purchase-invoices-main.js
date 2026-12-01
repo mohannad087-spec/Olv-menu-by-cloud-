@@ -1381,6 +1381,15 @@
     }
     function readLocal() {
       try {
+        // مسودة النسخة القديمة (محلية فقط): بنحوّلها للشكل الجديد وبترفع للسحابة
+        const old = JSON.parse(localStorage.getItem("olv_pi_draft_v1") || "null");
+        if (old && Array.isArray(old.lines) && old.lines.length) {
+          localStorage.removeItem("olv_pi_draft_v1");
+          const conv = { at: old.at || Date.now(), draftId: null, label: "", paths: [], data: { payMode: old.payMode, fields: old.fields || {}, lines: old.lines } };
+          localStorage.setItem(DRAFT_KEY, JSON.stringify(conv));
+        }
+      } catch (e) { /* تجاهل */ }
+      try {
         const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null");
         if (!d || !d.data || !Array.isArray(d.data.lines) || !d.data.lines.length) return null;
         return d;
