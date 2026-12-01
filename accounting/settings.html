@@ -1361,7 +1361,7 @@
               <td>${esc((printersList.find((p) => p.id === j.printer_id) || {}).name || PRINT_JOB_LABELS[j.job_type] || j.job_type)}${j.job_type === "cancel" || j.job_type === "test" ? ` — ${PRINT_JOB_LABELS[j.job_type]}` : ""}</td>
               <td style="color:${color};">${PRINT_STATUS_LABELS[j.status] || j.status}</td>
               <td>${j.error_message || "—"}</td>
-              <td>${j.status === "error" ? `<button class="btn small" data-retry="${j.id}" data-kind="error">إعادة المحاولة</button>` : (j.status === "stale" ? `<button class="btn small gold" data-retry="${j.id}" data-kind="stale">اطبع الآن</button> <button class="btn small" data-dismiss="${j.id}">تجاهل</button>` : "")}</td>
+              <td>${j.status === "error" ? `<button class="btn small" data-retry="${j.id}" data-kind="error">إعادة المحاولة</button> <button class="btn small" data-dismiss="${j.id}">تجاهل</button>` : (j.status === "stale" ? `<button class="btn small gold" data-retry="${j.id}" data-kind="stale">اطبع الآن</button> <button class="btn small" data-dismiss="${j.id}">تجاهل</button>` : "")}</td>
             </tr>
           `;
         }).join("");
