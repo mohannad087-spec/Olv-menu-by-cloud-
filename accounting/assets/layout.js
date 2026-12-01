@@ -444,6 +444,7 @@ function olvRenderNav(active) {
           <button type="button" class="olv-acct-item" id="olv-admin-link-btn" data-staff-hide>${olvIcon("link")}<span>إدارة المنيو</span></button>
           <button type="button" class="olv-acct-item" id="olv-staff-link-btn" data-staff-hide title="نسخ رابط شاشة الموظفين (صالح 14 يوم)">${olvIcon("link")}<span>رابط الموظفين</span></button>
           <a class="olv-acct-item" href="printer-check.html">${olvIcon("printer")}<span>فحص الطابعات</span></a>
+          <a class="olv-acct-item" href="monitor.html">${olvIcon("check")}<span>غرفة المراقبة</span></a>
           <a class="olv-acct-item" href="settings.html" data-staff-hide>${olvIcon("gear")}<span>الإعدادات</span></a>
           <a class="olv-acct-item" href="https://olv-menu.pages.dev" target="_blank" rel="noopener">${olvIcon("externalLink")}<span>موقع المنيو</span></a>
           <button type="button" class="olv-acct-item danger" id="olv-logout-btn">${olvIcon("logOut")}<span>خروج</span></button>
