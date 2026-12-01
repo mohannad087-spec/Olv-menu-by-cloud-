@@ -2259,18 +2259,23 @@
     function recipeFindings() {
       if (!recipeData) return [];
       const unitOf = new Map(items.filter((i) => i.kind === "ingredient").map((i) => [i.id, Number(i.unit_price) || 0]));
-      const newP = new Map(), moved = new Map();
+      const newP = new Map(), moved = new Map(), suspect = [];
       lines.forEach((l) => {
         const it = itemOf(l); if (!it || it.kind !== "ingredient" || !(Number(l.price) > 0) || !(Number(l.qty) > 0)) return;
         const np = stockPriceOf(l, it), op = unitOf.get(it.id) || 0;
         newP.set(it.id, np);
-        if (op > 0 && Math.abs(np - op) / op >= 0.05) moved.set(it.id, { name: it.name, op, np });
+        if (op > 0 && Math.abs(np - op) / op >= 0.05) {
+          // قفزة مستحيلة (×8 أو أقل من ثُمن): غالبًا غلط وحدة بالسطر، مش سعر حقيقي — ما نبني عليها حسابات المنيو
+          if (np / op >= 8 || np / op <= 0.125) { suspect.push({ name: it.name, op, np, unit: it.unit }); return; }
+          moved.set(it.id, { name: it.name, op, np });
+        }
       });
-      if (!moved.size) return [];
+      const pre = suspect.slice(0, 4).map((x) => ({ lvl: "warn", idx: -1, msg: `«${x.name}»: السعر صار ${money(x.np)} / ${x.unit} بدل ${money(x.op)} — غالبًا غلط بالوحدة أو الكمية، فما حسبت أثره على المنيو` }));
+      if (!moved.size) return pre;
       const affected = new Set();
       moved.forEach((_, id) => (recipeData.byIng.get(id) || new Set()).forEach((pid) => affected.add(pid)));
       const out = [], LOW = 40, TARGET = 35;
-      const rows = [];
+      const rows = [], badRecipes = [];
       affected.forEach((pid) => {
         const prod = recipeData.prods.get(pid), price = Number(prod.price);
         let oldC = 0, newC = 0, missing = false;
@@ -2279,6 +2284,8 @@
           oldC += x.q * op; newC += x.q * (newP.has(x.ing) ? newP.get(x.ing) : op);
         });
         if (missing || !(newC > 0)) return;
+        // وصفة تكلفتها أصلًا أكبر من 150% من السعر = بيانات وصفة غلط (وحدة/كمية)، مش تغيّر سعر
+        if (oldC > price * 1.5) { badRecipes.push(prod.name); return; }
         const oldPct = Math.round(oldC / price * 100), newPct = Math.round(newC / price * 100);
         if (newPct === oldPct) return;
         rows.push({ name: prod.name, price, oldPct, newPct, loss: newC >= price, sug: Math.round(Math.ceil(newC / (TARGET / 100) / 0.05 - 1e-9) * 0.05 * 100) / 100 });
@@ -2288,7 +2295,8 @@
       if (bad.length > 6) out.push({ lvl: "warn", idx: -1, msg: `و${bad.length - 6} أصناف ثانية ربحها بينزل — شوفها بصفحة «الأصناف والوصفات»` });
       const up = rows.filter((x) => x.newPct > x.oldPct).length - bad.length;
       if (up > 0) out.push({ lvl: "info", idx: -1, msg: `${up} صنف تكلفته بتزيد بس ما زال ربحه كويس` });
-      return out;
+      if (badRecipes.length) out.push({ lvl: "info", idx: -1, msg: `وصفة ${badRecipes.slice(0, 3).map((n) => "«" + n + "»").join("، ")}${badRecipes.length > 3 ? " وغيرها" : ""} تكلفتها أكبر من سعرها أصلًا — كمياتها غالبًا بوحدة غلط، صلّحها بـ«الأصناف والوصفات»` });
+      return pre.concat(out);
     }
     // أسعار نفس المادة عند موردين ثانيين (آخر 90 يوم): لتنبيه «عند مورد ثاني أرخص»
     const altCache = new Map(), altPending = new Set();
