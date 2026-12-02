@@ -423,12 +423,22 @@ const OlvMonitor = (function () {
     function chanSince(D, key) { return downSince[key] || (downSince[key] = D.netAt || D.now); }
 
     // ───────── العرض ─────────
-    grid.innerHTML = TILES.map((t) => '<div class="mt" id="mt-' + t.id + '" data-s="na" role="button" tabindex="0" aria-pressed="false" style="--t1:' + t.t[0] + ";--t2:" + t.t[1] + '"><div class="mt-in">' +
+    const INNER = (t) => '<div class="mt-in">' +
       '<div class="mt-f"><div class="mt-hd"><h3>' + t.title + '</h3><i class="mt-led"></i></div><div class="mt-art"></div><div class="mt-ft"><div class="mt-kpis"></div><span class="mt-badge"></span></div></div>' +
-      '<div class="mt-b"><div class="mt-hd"><h3>' + t.title + '</h3><span class="mt-badge"></span></div><div class="mt-rows"></div><div class="mt-tlbox"></div><div class="mt-last"></div><div class="mt-hint">اضغط للرجوع</div></div></div></div>').join("");
+      '<div class="mt-b"><div class="mt-hd"><h3>' + t.title + '</h3><span class="mt-badge"></span></div><div class="mt-rows"></div><div class="mt-tlbox"></div><div class="mt-last"></div><div class="mt-hint">اضغط للرجوع</div></div></div>';
+    if (o.adopt) {
+      // تبنّي عناصر جاهزة بالصفحة (الرئيسية): نملّي داخلها بدل ما ننشئها
+      TILES.forEach((t) => {
+        const el = document.getElementById("mt-" + t.id); if (!el) return;
+        el.classList.add("mt"); el.dataset.s = "na"; el.setAttribute("role", "button"); el.tabIndex = 0; el.setAttribute("aria-pressed", "false");
+        el.style.setProperty("--t1", t.t[0]); el.style.setProperty("--t2", t.t[1]); el.innerHTML = INNER(t);
+      });
+    } else {
+      grid.innerHTML = TILES.map((t) => '<div class="mt" id="mt-' + t.id + '" data-s="na" role="button" tabindex="0" aria-pressed="false" style="--t1:' + t.t[0] + ";--t2:" + t.t[1] + '">' + INNER(t) + "</div>").join("");
+    }
     TILES.forEach((t) => {
       const el = document.getElementById("mt-" + t.id);
-      const flip = () => { const on = el.classList.toggle("flip"); el.setAttribute("aria-pressed", on); };
+      const flip = () => { if (o.canFlip && !o.canFlip()) return; const on = el.classList.toggle("flip"); el.setAttribute("aria-pressed", on); };
       el.addEventListener("click", flip);
       el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flip(); } });
     });
@@ -489,5 +499,5 @@ const OlvMonitor = (function () {
     setInterval(refresh, 10000);
     return { refresh };
   }
-  return { mount };
+  return { mount, titles: [["print", "الطابعات"], ["router", "الراوتر"], ["net", "الإنترنت"], ["local", "سيرفر المحل"], ["bridge", "جسر الطباعة"], ["att", "جسر البصمة"], ["tablet", "تابلت الوايتر"]] };
 })();
