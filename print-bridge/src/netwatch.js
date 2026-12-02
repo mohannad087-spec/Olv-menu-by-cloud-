@@ -83,7 +83,9 @@ function start({ getPrinters, log }) {
 
   async function once() {
     const now = Date.now();
-    const printers = (getPrinters() || []).filter((p) => p.enabled && p.ip);
+    // الجسر بيحفظ الطابعات كـMap (id → طابعة)، فبناخد القيم؛ ولو وصلت مصفوفة بتشتغل كمان
+    const list = getPrinters();
+    const printers = (list instanceof Map ? [...list.values()] : list || []).filter((p) => p.enabled && p.ip);
     const [router, sb, cf, dnsMs, local, devs] = await Promise.all([
       firstAlive(ROUTER_IP, [80, 443, 53]),
       httpProbe(`${process.env.SUPABASE_URL}/auth/v1/health`),
