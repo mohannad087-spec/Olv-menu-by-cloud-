@@ -26,6 +26,7 @@ function log(...args) {
 
 // تسجيل نتيجة الطباعة بالسحابة مع إعادة محاولة بالخلفية (بيمنع الخطأ الكاذب «انقطع البرنامج أثناء الطباعة» وقت النت البطيء)
 const { createRecorder } = require("./record-retry");
+const netwatch = require("./netwatch");
 const recorder = createRecorder(supabase, log);
 
 async function loadPrinterSettings() {
@@ -362,3 +363,5 @@ log(`يفحص الطلبات الجديدة كل ${POLL_INTERVAL_MS / 1000} ثا
 localTick();
 housekeepingTick();
 pollTick();
+// مراقب الشبكة لغرفة المراقبة (راوتر/إنترنت/سيرفر المحل/طابعات): قراءة بس
+netwatch.start({ getPrinters: () => cachedPrinters, log });
