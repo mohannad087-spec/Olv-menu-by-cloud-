@@ -319,6 +319,53 @@
   @media (max-width:520px){ .s22.hero{min-height:340px;} .hero .hchart{margin-inline:-18px;} }
   @media (prefers-reduced-motion: reduce){ .hmk,.hero .hcard .pg i{animation:none!important;} .hero .hcard{transition:none;} .hero .hcard .pg i{transform:scaleX(1);} }
 
+
+  /* ---- شكل غرفة المراقبة للتايلات (2026-12): تدرّج لوني لكل تايل + نص أبيض + لمعة بتمر، بنفس الوظائف والرسومات ---- */
+  .bento .t:not(.hero):not(.netg){--m1:#4254e8; --m2:#7a46e6; color:#fff;}
+  .bento .t:nth-child(3){--m1:#e0367a; --m2:#f0731a;} .bento .t:nth-child(4){--m1:#0b86c9; --m2:#4254e8;}
+  .bento .t:nth-child(5){--m1:#7a46e6; --m2:#e0367a;} .bento .t:nth-child(6){--m1:#f0731a; --m2:#e0367a;}
+  .bento .t:nth-child(7){--m1:#0f9d83; --m2:#0b86c9;} .bento .t:nth-child(8){--m1:#4254e8; --m2:#7a46e6;}
+  .bento .t:nth-child(9){--m1:#7a46e6; --m2:#4254e8;} .bento .t:nth-child(10){--m1:#e0367a; --m2:#7a46e6;}
+  .bento .t:nth-child(11){--m1:#0b86c9; --m2:#0f9d83;}
+  :root .bento .t:not(.hero):not(.netg){background:linear-gradient(155deg,var(--m1),var(--m2) 60%,#15123a)!important; border:none!important;
+    box-shadow:0 22px 40px -18px color-mix(in srgb,var(--m1) 80%,transparent), inset 0 1px 0 rgba(255,255,255,.4)!important;}
+  :root .bento .t:not(.hero):not(.netg) .lbl, :root .bento .t:not(.hero):not(.netg) .mid, :root .bento .t:not(.hero):not(.netg) .nv, :root .bento .t:not(.hero):not(.netg) .cpct{color:#fff!important; -webkit-text-fill-color:#fff;}
+  :root .bento .t:not(.hero):not(.netg) .tag, :root .bento .t:not(.hero):not(.netg) .gnote, :root .bento .t:not(.hero):not(.netg) .cmp-vals, :root .bento .t:not(.hero):not(.netg) .dleg div, :root .bento .t:not(.hero):not(.netg) .legend{color:rgba(255,255,255,.88)!important;}
+  :root .bento .t:not(.hero):not(.netg) .dleg b, :root .bento .t:not(.hero):not(.netg) .cmp-vals b{color:#fff!important;}
+  :root .bento .t:not(.hero):not(.netg) .lbl > .icon{background:rgba(255,255,255,.2)!important; color:#fff!important;}
+  .bento .t:not(.hero):not(.netg)::before{content:""; position:absolute; inset:-40%; background:linear-gradient(115deg,transparent 42%,rgba(255,255,255,.25) 50%,transparent 58%); transform:translateX(-60%); animation:olv-mgloss 6s ease-in-out infinite; z-index:0; pointer-events:none;}
+  @keyframes olv-mgloss{0%,55%{transform:translateX(-60%)}100%{transform:translateX(60%)}}
+  .expd .jug{border-color:rgba(255,255,255,.45)!important; background:rgba(255,255,255,.12)!important;}
+  @media (prefers-reduced-motion:reduce){ .bento .t::before{animation:none!important;} }
+
+
+  /* ---- قلب التايلات + اختيار التايلات (2026-12) ---- */
+  .bento{perspective:1400px;}
+  .bento .t[hidden]{display:none!important;}
+  .bento .t > .hk-bk{position:absolute; inset:0; z-index:5; display:none; flex-direction:column; gap:7px; padding:16px; overflow:auto; color:#fff;
+    background:linear-gradient(160deg,color-mix(in srgb,var(--m1,#4254e8) 45%,#15123a),#15123a 85%);}
+  .bento .t.back > .hk-bk{display:flex;}
+  .bento .t.back > *:not(.hk-bk){visibility:hidden;}
+  .hk-bk h4{margin:0 0 2px; font-size:16px; font-weight:800; color:#fff;}
+  .hk-bk .r{display:flex; justify-content:space-between; align-items:baseline; gap:10px; padding:5px 10px; border-radius:10px; background:rgba(255,255,255,.1); font-size:12.5px;}
+  .hk-bk .r span{opacity:.85; font-weight:700;} .hk-bk .r b{font-weight:800; text-align:end; font-variant-numeric:tabular-nums;}
+  .hk-bk .bars{direction:ltr; display:flex; align-items:flex-end; gap:2px; height:44px; margin-top:2px;}
+  .hk-bk .bars i{flex:1; background:rgba(255,255,255,.85); border-radius:2px 2px 0 0; min-height:2px;}
+  .hk-bk .ax{direction:ltr; display:flex; justify-content:space-between; font-size:10.5px; font-weight:700; opacity:.7;}
+  .hk-bk .go{margin-top:auto; align-self:flex-start; color:#fff; font-weight:800; font-size:13px; text-decoration:underline;}
+  .hk-bk .hint{margin-top:auto; text-align:center; font-size:11px; opacity:.6;}
+  .hk-bk .tn-ok{color:#2be0b4;} .hk-bk .tn-bad{color:#ff8a90;}
+  .bento .t.mtile{background:none!important; border:none!important; box-shadow:none!important; padding:0; overflow:visible; display:block; animation:none; min-height:300px;}
+  .bento .t.mtile::before,.bento .t.mtile::after{display:none!important;}
+  .bento .t.mtile.mt{height:auto; perspective:1400px;}
+  .bento .t.mtile .mt-in{position:absolute; inset:0;}
+  .tpick{display:flex; flex-wrap:wrap; gap:8px; margin:0 0 14px; padding:12px; border-radius:16px; background:var(--ink-3);}
+  .tpick[hidden]{display:none;}
+  .tpick h3{flex-basis:100%; margin:0; font-size:14px; font-weight:800;}
+  .tpick label{display:flex; align-items:center; gap:7px; padding:7px 12px; border-radius:999px; background:var(--ink-2); border:1px solid var(--hair-soft); font-size:13px; font-weight:700; cursor:pointer; min-height:36px;}
+  .tpick input{accent-color:#4254e8; width:16px; height:16px;}
+  .tpick label.mon{border-color:#7a46e6;}
+
   #print-area{display:none;}
   @media print {
     body *{visibility:hidden;}
@@ -577,6 +624,13 @@
         <div class="mid" id="stat-count">—</div>
         <div class="tag" id="first-sale"></div>
       </section>
+      <div class="t mtile h2" id="mt-print" hidden></div>
+      <div class="t mtile h2" id="mt-router" hidden></div>
+      <div class="t mtile h2" id="mt-net" hidden></div>
+      <div class="t mtile h2" id="mt-local" hidden></div>
+      <div class="t mtile h2" id="mt-bridge" hidden></div>
+      <div class="t mtile h2" id="mt-att" hidden></div>
+      <div class="t mtile h2" id="mt-tablet" hidden></div>
     </div>
 
     <div class="group">
@@ -622,6 +676,8 @@
   <script defer src="assets/low-stock-poll.js"></script>
   <script defer src="assets/menu-stock-sync.js"></script>
   <script defer src="assets/print-health.js"></script>
+  <script defer src="assets/monitor-tiles.js"></script>
+  <script defer src="assets/home-flip.js"></script>
   <script>
     document.addEventListener("DOMContentLoaded", () => {
     olvRenderNav("dashboard");
@@ -811,6 +867,7 @@
           o.q += Number(x.qty); o.m += Number(x.qty) * Number(x.unit_price); by.set(x.product_name, o);
         });
         const top = [...by].sort((a, b) => b[1].q - a[1].q);
+        window.__homeBack.top = top;
         bestEl.innerHTML = top.length
           ? `<div class="ph">${olvIcon("coffee")}</div><div><b>${olvEsc(top[0][0])}</b><span>${whole(top[0][1].q)} مرة · ${olvFormatMoney(top[0][1].m)}${top[1] ? " · بعده " + olvEsc(top[1][0]) : ""}</span></div>`
           : `<div class="tag">لسا ما في مبيعات اليوم</div>`;
@@ -818,6 +875,7 @@
 
       const pe = ok(pending), ordEl = document.getElementById("orders");
       if (pe) {
+        window.__homeBack.pending = pe;
         const label = (o) => o.table_number ? "طاولة " + olvEsc(o.table_number) : (o.order_type ? olvEsc(o.order_type) : "طلب") + (o.order_no ? " #" + olvEsc(o.order_no) : "");
         const mins = (o) => Math.max(0, Math.round((Date.now() - new Date(o.created_at)) / 60000));
         ordEl.innerHTML = pe.length
@@ -829,6 +887,7 @@
 
       const lo = ok(low);
       if (lo) {
+        window.__homeBack.low = lo;
         const tile = document.getElementById("low-tile");
         document.getElementById("low-count").textContent = lo.length ? lo.length + (lo.length === 1 ? " مادة" : lo.length <= 10 ? " مواد" : " مادة") : "كله تمام";
         document.getElementById("low-names").textContent = lo.slice(0, 3).map((x) => x.name).join("، ") + (lo.length > 3 ? "…" : "");
@@ -888,6 +947,7 @@
         const totalSales = sales.reduce((s, r) => s + r._total, 0);
         const totalExpenses = (todayExpenses || []).reduce((s, r) => s + Number(r.amount), 0);
         const net = olvDayNet(totalSales, totalExpenses);
+        window.__homeBack = Object.assign(window.__homeBack || {}, { sales, totalSales, totalExpenses, net });
 
         countUp(document.getElementById("stat-sales"), totalSales, money);
         countUp(document.getElementById("stat-expenses"), totalExpenses, money);
@@ -910,6 +970,7 @@
           // خزان المصروفات اللي بيسرّب: طبقة لكل نوع (أكبر 3 + «أخرى»)
           const groups = {}; (todayExpenses || []).forEach((r) => { const n = (r.expense_categories && r.expense_categories.name) || "أخرى"; groups[n] = (groups[n] || 0) + Number(r.amount); });
           let cats = Object.entries(groups).sort((a, b) => b[1] - a[1]);
+          window.__homeBack.catsAll = cats;
           if (cats.length > 4) { const rest = cats.slice(3).reduce((s, c) => s + c[1], 0); cats = cats.slice(0, 3).concat([["أخرى", rest]]); }
           const COL = ["#4254e8", "#8b5cf6", "#e0367a", "#e08a00"], jug = document.getElementById("exp-jug"), legG = document.getElementById("exp-leg"), et = document.getElementById("exp-tile");
           const esc = (x) => String(x).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
@@ -959,6 +1020,7 @@
             const { data: yRows, error: yErr } = await window.supabaseClient.from("sales_entries").select("cash_amount, card_amount, delivery_amount, created_at").eq("entry_date", pDate).eq("status", "completed");
             if (yErr) throw yErr;
             const yTotal = (yRows || []).filter((r) => new Date(r.created_at).getTime() <= cutoff).reduce((a, r) => a + Number(r.cash_amount) + Number(r.card_amount) + Number(r.delivery_amount), 0);
+            window.__homeBack[pre] = { today: totalSales, prev: yTotal };
             document.getElementById(pre + "-today").textContent = money(totalSales);
             document.getElementById(pre + "-yest").textContent = money(yTotal);
             const pctEl = document.getElementById(pre + "-pct"), tileEl = document.getElementById(pre + "-tile"), M = Math.max(totalSales, yTotal);
@@ -1045,12 +1107,40 @@
       const tiles = [...bento.querySelectorAll(":scope > .t")];
       tiles.forEach((t, i) => { t.dataset.tid = t.id || ((t.className.match(/\bk-[a-z]+/) || [])[0]) || ("t" + i); });
       const SZ = [[0, 0], [1, 0], [1, 1], [0, 1]], SZN = ["صغير", "عريض", "كبير", "طويل"]; // [w2, h2]
-      const lay = { order: tiles.map((t) => t.dataset.tid), size: {} };
+      try { await olvRequireAuth(); } catch (_) {}
+      const canMon = window.olvRole !== "staff" && window.olvRole !== "waiter";
+      const lay = { order: tiles.map((t) => t.dataset.tid), size: {}, hidden: null }; // hidden=null: الافتراضي (تايلات المراقبة مخفية)
+      const isHid = (id) => (id.startsWith("mt-") && !canMon) || (lay.hidden ? lay.hidden.includes(id) : id.startsWith("mt-"));
       const defSize = (t) => { const w = t.classList.contains("w2") || t.classList.contains("s22") || t.classList.contains("s21") ? 1 : 0, h = t.classList.contains("h2") || t.classList.contains("s22") || t.classList.contains("s12") ? 1 : 0; return SZ.findIndex((x) => x[0] === w && x[1] === h); };
       tiles.forEach((t) => { lay.size[t.dataset.tid] = defSize(t); });
       const byId = (id) => tiles.find((t) => t.dataset.tid === id);
+      let monOn = false;
+      function ensureMon() {
+        if (monOn || typeof OlvMonitor === "undefined" || !tiles.some((t) => t.id.startsWith("mt-") && !t.hidden)) return;
+        monOn = true;
+        OlvMonitor.mount(bento, window.supabaseClient, { adopt: true, canFlip: () => !bento.classList.contains("lay-on") });
+      }
+      // قائمة اختيار التايلات (بتظهر مع «ترتيب التايلات»): شغّل أو طفّي أي تايل، ومعهم تايلات المراقبة
+      const monNames = Object.fromEntries((typeof OlvMonitor !== "undefined" ? OlvMonitor.titles : []).map((x) => ["mt-" + x[0], x[1]]));
+      const pick = document.createElement("div"); pick.className = "tpick"; pick.id = "tile-pick"; pick.hidden = true;
+      bento.parentNode.insertBefore(pick, bento);
+      function buildPick() {
+        const nameOf = (t) => monNames[t.dataset.tid] || ((t.querySelector(".lbl") || {}).textContent || t.dataset.tid).trim();
+        pick.innerHTML = "<h3>اختار التايلات اللي بدك تظهر بالرئيسية</h3>" + tiles.filter((t) => canMon || !t.id.startsWith("mt-")).map((t) => {
+          const mon = t.id.startsWith("mt-");
+          return '<label class="' + (mon ? "mon" : "") + '"><input type="checkbox" data-id="' + t.dataset.tid + '"' + (isHid(t.dataset.tid) ? "" : " checked") + "> " + olvEsc(nameOf(t)) + (mon ? " (مراقبة)" : "") + "</label>";
+        }).join("");
+      }
+      pick.addEventListener("change", (e) => {
+        const cb = e.target.closest("input[data-id]"); if (!cb) return;
+        const all = tiles.map((t) => t.dataset.tid), cur = all.filter((id) => isHid(id));
+        lay.hidden = cb.checked ? cur.filter((x) => x !== cb.dataset.id) : cur.concat([cb.dataset.id]);
+        paint(); save();
+      });
       const paint = () => {
         lay.order.forEach((id, i) => { const t = byId(id); if (t) t.style.order = i; });
+        tiles.forEach((t) => { t.hidden = isHid(t.dataset.tid); });
+        ensureMon();
         tiles.forEach((t) => { const k = lay.size[t.dataset.tid] || 0; t.classList.remove("s22", "s21", "s12"); t.classList.toggle("w2", !!SZ[k][0]); t.classList.toggle("h2", !!SZ[k][1]); const b = t.querySelector(".lay-sz"); if (b) b.textContent = "الحجم: " + SZN[k]; });
       };
       const db = window.supabaseClient; let uid = null, tm;
@@ -1064,6 +1154,7 @@
             const ids = tiles.map((t) => t.dataset.tid), ord = L.order.filter((x) => ids.includes(x));
             lay.order = ord.concat(ids.filter((x) => !ord.includes(x)));
             Object.keys(L.size || {}).forEach((k) => { if (ids.includes(k) && SZ[L.size[k]]) lay.size[k] = L.size[k]; });
+            if (Array.isArray(L.hidden)) lay.hidden = L.hidden.filter((x) => ids.includes(x));
             saved = true;
           }
         } catch (_) {}
@@ -1081,7 +1172,7 @@
         t.addEventListener("click", (e) => { if (bento.classList.contains("lay-on")) e.preventDefault(); });
       });
       paint();
-      btn.addEventListener("click", () => { const on = bento.classList.toggle("lay-on"); btn.textContent = on ? "تم" : "ترتيب التايلات"; rst.hidden = !on; });
+      btn.addEventListener("click", () => { const on = bento.classList.toggle("lay-on"); btn.textContent = on ? "تم" : "ترتيب التايلات"; rst.hidden = !on; if (on) buildPick(); pick.hidden = !on; });
       rst.addEventListener("click", async () => { if (uid) { try { await db.from("user_tile_layout").delete().eq("user_id", uid); } catch (_) {} } location.reload(); });
     });
   </script>
