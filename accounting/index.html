@@ -320,30 +320,11 @@
   @media (prefers-reduced-motion: reduce){ .hmk,.hero .hcard .pg i{animation:none!important;} .hero .hcard{transition:none;} .hero .hcard .pg i{transform:scaleX(1);} }
 
 
-  /* ---- شكل غرفة المراقبة للتايلات (2026-12): تدرّج لوني لكل تايل + نص أبيض + لمعة بتمر، بنفس الوظائف والرسومات ---- */
-  .bento .t:not(.hero):not(.netg){--m1:#4254e8; --m2:#7a46e6; color:#fff;}
-  .bento .t:nth-child(3){--m1:#e0367a; --m2:#f0731a;} .bento .t:nth-child(4){--m1:#0b86c9; --m2:#4254e8;}
-  .bento .t:nth-child(5){--m1:#7a46e6; --m2:#e0367a;} .bento .t:nth-child(6){--m1:#f0731a; --m2:#e0367a;}
-  .bento .t:nth-child(7){--m1:#0f9d83; --m2:#0b86c9;} .bento .t:nth-child(8){--m1:#4254e8; --m2:#7a46e6;}
-  .bento .t:nth-child(9){--m1:#7a46e6; --m2:#4254e8;} .bento .t:nth-child(10){--m1:#e0367a; --m2:#7a46e6;}
-  .bento .t:nth-child(11){--m1:#0b86c9; --m2:#0f9d83;}
-  :root .bento .t:not(.hero):not(.netg){background:linear-gradient(155deg,var(--m1),var(--m2) 60%,#15123a)!important; border:none!important;
-    box-shadow:0 22px 40px -18px color-mix(in srgb,var(--m1) 80%,transparent), inset 0 1px 0 rgba(255,255,255,.4)!important;}
-  :root .bento .t:not(.hero):not(.netg) .lbl, :root .bento .t:not(.hero):not(.netg) .mid, :root .bento .t:not(.hero):not(.netg) .nv, :root .bento .t:not(.hero):not(.netg) .cpct{color:#fff!important; -webkit-text-fill-color:#fff;}
-  :root .bento .t:not(.hero):not(.netg) .tag, :root .bento .t:not(.hero):not(.netg) .gnote, :root .bento .t:not(.hero):not(.netg) .cmp-vals, :root .bento .t:not(.hero):not(.netg) .dleg div, :root .bento .t:not(.hero):not(.netg) .legend{color:rgba(255,255,255,.88)!important;}
-  :root .bento .t:not(.hero):not(.netg) .dleg b, :root .bento .t:not(.hero):not(.netg) .cmp-vals b{color:#fff!important;}
-  :root .bento .t:not(.hero):not(.netg) .lbl > .icon{background:rgba(255,255,255,.2)!important; color:#fff!important;}
-  .bento .t:not(.hero):not(.netg)::before{content:""; position:absolute; inset:-40%; background:linear-gradient(115deg,transparent 42%,rgba(255,255,255,.25) 50%,transparent 58%); transform:translateX(-60%); animation:olv-mgloss 6s ease-in-out infinite; z-index:0; pointer-events:none;}
-  @keyframes olv-mgloss{0%,55%{transform:translateX(-60%)}100%{transform:translateX(60%)}}
-  .expd .jug{border-color:rgba(255,255,255,.45)!important; background:rgba(255,255,255,.12)!important;}
-  @media (prefers-reduced-motion:reduce){ .bento .t::before{animation:none!important;} }
-
-
   /* ---- قلب التايلات + اختيار التايلات (2026-12) ---- */
   .bento{perspective:1400px;}
   .bento .t[hidden]{display:none!important;}
   .bento .t > .hk-bk{position:absolute; inset:0; z-index:5; display:none; flex-direction:column; gap:7px; padding:16px; overflow:auto; color:#fff;
-    background:linear-gradient(160deg,color-mix(in srgb,var(--m1,#4254e8) 45%,#15123a),#15123a 85%);}
+    background:linear-gradient(160deg,color-mix(in srgb,var(--tc,#4254e8) 45%,#15123a),#15123a 85%);}
   .bento .t.back > .hk-bk{display:flex;}
   .bento .t.back > *:not(.hk-bk){visibility:hidden;}
   .hk-bk h4{margin:0 0 2px; font-size:16px; font-weight:800; color:#fff;}
@@ -357,6 +338,7 @@
   .hk-bk .tn-ok{color:#2be0b4;} .hk-bk .tn-bad{color:#ff8a90;}
   .bento .t.mtile{background:none!important; border:none!important; box-shadow:none!important; padding:0; overflow:visible; display:block; animation:none; min-height:300px;}
   .bento .t.mtile::before,.bento .t.mtile::after{display:none!important;}
+  .bento .t.mtile{grid-row:span 2!important; min-height:300px;}
   .bento .t.mtile.mt{height:auto; perspective:1400px;}
   .bento .t.mtile .mt-in{position:absolute; inset:0;}
   .tpick{display:flex; flex-wrap:wrap; gap:8px; margin:0 0 14px; padding:12px; border-radius:16px; background:var(--ink-3);}
