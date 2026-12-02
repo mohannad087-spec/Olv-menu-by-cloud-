@@ -139,11 +139,12 @@
     if (offs.length > 1) rot = setInterval(() => { const o = offIds(); if (!o.length) return; takeover(o[(o.indexOf(curId) + 1) % o.length], false); }, 10000);
   }
   function stageEl() { return $(".svr-stage"); }
-  function clearStage() { clearInterval(rot); rot = null; curId = null; if (overlay) stageEl().innerHTML = ""; }
+  function clearStage() { clearInterval(rot); rot = null; curId = null; if (overlay) { stageEl().innerHTML = ""; $(".svr-gw").style.display = ""; } }
   function takeover(id, instant) {
     const src = tileEl(id); if (!src) return;
     curId = id;
-    const st = stageEl(); st.innerHTML = '<div class="svr-shade"></div>';
+    $(".svr-gw").style.display = "none"; // الشبكة مخفية: تايل واحد بس بيتحرك (أخف على جهاز المحل)
+    const st = stageEl(); st.innerHTML = '';
     const big = document.createElement("div"); big.className = "svr-big" + (reduce ? "" : " in");
     const c = src.cloneNode(true); c.removeAttribute("id"); c.classList.remove("flip");
     big.appendChild(c); st.appendChild(big);
