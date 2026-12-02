@@ -579,6 +579,11 @@
       </section>
     </div>
 
+    <div class="group" id="mon-group" hidden>
+      <h2 style="display:flex;align-items:center;gap:10px"><span>غرفة المراقبة</span><a href="monitor.html" style="font-size:13px;font-weight:700;margin-inline-start:auto">فتح الصفحة الكاملة</a></h2>
+      <div class="mt-grid" id="mon-grid"></div>
+    </div>
+
     <div class="group">
       <h2></h2>
       <div class="table-wrap">
@@ -622,6 +627,7 @@
   <script defer src="assets/low-stock-poll.js"></script>
   <script defer src="assets/menu-stock-sync.js"></script>
   <script defer src="assets/print-health.js"></script>
+  <script defer src="assets/monitor-tiles.js"></script>
   <script>
     document.addEventListener("DOMContentLoaded", () => {
     olvRenderNav("dashboard");
@@ -1086,5 +1092,16 @@
     });
   </script>
   <footer class="olv-footer">© 2026 مهند — جميع الحقوق محفوظة</footer>
+  <script>
+    // تايلات المراقبة بالرئيسية: للمدير والمالك بس، نفس تصميم غرفة المراقبة
+    document.addEventListener("DOMContentLoaded", async () => {
+      try {
+        const session = await olvRequireAuth();
+        if (!session || window.olvRole === "staff" || window.olvRole === "waiter") return;
+        document.getElementById("mon-group").hidden = false;
+        OlvMonitor.mount(document.getElementById("mon-grid"), window.supabaseClient, {});
+      } catch (_) { /* قسم إضافي، ما بيعطّل الصفحة */ }
+    });
+  </script>
 </body>
 </html>
