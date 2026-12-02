@@ -3,12 +3,14 @@
 // اختصار التشغيل الفوري: Ctrl+Alt+M أو زر «تشغيل السكرين سيفر» بقائمة الحساب. للمالك والمدير بس، وما بيشتغل بصفحات البيع السريع والمطبخ والطلبات الواردة وطلبات الوايتر.
 (function () {
   if (window.OlvSaver) return;
+  // وضع مستقل (saver.html): بيشغّله سكرين سيفر ويندوز (ملف .scr)، وويندوز هو اللي بيقفله، فما في خمول ولا استيقاظ هون
+  const STANDALONE = !!window.OLV_SAVER_STANDALONE;
   const IDLE_MS = 2 * 60 * 1000;
   const SKIP = ["pos.html", "kitchen.html", "incoming-orders.html", "waiter-orders.html", "login.html", "monitor.html", "printer-check.html"];
   const page = (location.pathname.split("/").pop() || "index.html");
-  if (SKIP.includes(page)) return;
+  if (!STANDALONE && SKIP.includes(page)) return;
   // جهاز المحل بيفتح التطبيق من سيرفر المحل (127.0.0.1 أو عنوان الشبكة الداخلية): ما بدنا سكرين سيفر عليه حتى لو دخل مدير
-  if (/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname)) return;
+  if (!STANDALONE && /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname)) return;
 
   const CSS = `
   .svr{position:fixed; inset:0; z-index:2147483000; background:#0d0b26; overflow:hidden; direction:rtl; color:#fff; font-family:'Tajawal',sans-serif; opacity:0; transition:opacity .35s ease-out; cursor:none;}
@@ -35,7 +37,7 @@
   .svr-pill[data-s="off"]{border-color:rgba(255,90,100,.6); background:rgba(255,90,100,.14);}
   .svr-stage{position:absolute; inset:0; z-index:2; pointer-events:none;}
   .svr-shade{position:absolute; inset:0; background:rgba(6,5,22,.74);}
-  .svr-big{position:absolute; left:50%; top:50%; width:380px; height:400px; margin:-200px 0 0 -190px; transform:scale(1.6); will-change:transform,opacity;}
+  .svr-big{position:absolute; left:50%; top:50%; width:380px; height:400px; margin:-200px 0 0 -190px; transform:scale(1.6);}
   .svr-big .mt{transform:none; width:380px; height:400px;}
   .svr-big.in{animation:svr-bin .45s cubic-bezier(.23,1,.32,1);}
   @keyframes svr-bin{from{opacity:0;transform:scale(1.5)}to{opacity:1;transform:scale(1.6)}}
@@ -45,6 +47,7 @@
   .svr-flash.on{animation:svr-fl 1.2s ease-out;}
   @keyframes svr-fl{0%{opacity:1}100%{opacity:0}}
   .svr-vig{position:absolute; inset:0; pointer-events:none; z-index:3; opacity:0; background:radial-gradient(ellipse at center,transparent 55%,rgba(255,61,74,.4) 100%);} .svr-vig.on{opacity:1;}
+  .svr-hint[hidden]{display:none;}
   .svr-hint{position:absolute; inset:auto 0 76px 0; text-align:center; font-weight:700; font-size:17px; opacity:.6; transition:opacity 1s; z-index:1;}
   /* وقت السكرين سيفر: الصفحة اللي تحته بتنخفي وكل حركاتها بتوقف (عشان المتصفح يشتغل على السكرين سيفر بس) */
   html.olv-saver-on body > :not(.svr){visibility:hidden!important;}
@@ -58,7 +61,7 @@
   const reduce = window.matchMedia && matchMedia("(prefers-reduced-motion:reduce)").matches;
 
   function loadMonitor() {
-    if (window.OlvMonitor) return Promise.resolve();
+    if (typeof OlvMonitor !== "undefined") return Promise.resolve(); // const مش خاصية على window، فنفحصه بـtypeof
     return new Promise((res, rej) => {
       const s = document.createElement("script");
       s.src = "assets/monitor-tiles.js"; s.onload = res; s.onerror = rej;
@@ -67,7 +70,7 @@
   }
 
   async function show() {
-    if (active || !eligible() || document.hidden || !window.supabaseClient) return;
+    if (active || !eligible() || (document.hidden && !STANDALONE) || !window.supabaseClient) return;
     active = true;
     try { await loadMonitor(); } catch (e) { active = false; last = Date.now(); return; }
     if (!document.getElementById("svr-css")) { const st = document.createElement("style"); st.id = "svr-css"; st.textContent = CSS; document.head.appendChild(st); }
@@ -75,7 +78,7 @@
     overlay.className = "svr"; overlay.setAttribute("role", "presentation");
     overlay.innerHTML = '<div class="svr-bg"><div class="svr-orb a"></div><div class="svr-orb b"></div><div class="svr-orb c"></div></div>' +
       '<div class="svr-cv"><div class="svr-hd"><div class="svr-brand"><div class="svr-mark"><img src="assets/brand/olv-mark.png" alt=""></div><div><b>غرفة المراقبة</b><small>كل أنظمة المحل بنظرة</small></div></div><div class="svr-clock"><b class="svr-clk"></b><small class="svr-dt"></small></div></div>' +
-      '<div class="svr-body"><div class="svr-gw"></div><div class="svr-stage"></div></div><div class="svr-hint">حرّك الماوس أو المس الشاشة للرجوع</div><div class="svr-ft"></div><div class="svr-flash"></div><div class="svr-vig"></div><div class="svr-banner"></div></div>';
+      '<div class="svr-body"><div class="svr-gw"></div><div class="svr-stage"></div></div><div class="svr-hint"' + (STANDALONE ? ' hidden' : '') + '>حرّك الماوس أو المس الشاشة للرجوع</div><div class="svr-ft"></div><div class="svr-flash"></div><div class="svr-vig"></div><div class="svr-banner"></div></div>';
     document.body.appendChild(overlay);
     document.documentElement.style.overflow = "hidden";
     document.documentElement.classList.add("olv-saver-on");
@@ -190,6 +193,7 @@
 
   // ───── الخمول والاستيقاظ ─────
   function activity(e) {
+    if (STANDALONE) { if (e.type === "keydown" && e.key === "Escape") window.close(); return; }
     if (!active) { last = Date.now(); return; }
     if (Date.now() < grace) return;
     if (e.type === "pointermove" || e.type === "mousemove") {
@@ -201,7 +205,7 @@
   // اختصار: Ctrl+Alt+M بيشغّل السكرين سيفر فورًا (بدون ما تنتظر دقيقتين)
   document.addEventListener("keydown", (e) => { if (e.ctrlKey && e.altKey && (e.code === "KeyM")) { e.preventDefault(); if (!active) show(); } }, true);
   ["pointermove", "mousemove", "pointerdown", "mousedown", "keydown", "wheel", "touchstart", "scroll"].forEach((ev) => document.addEventListener(ev, activity, { passive: true, capture: true }));
-  setInterval(() => { if (!active && Date.now() - last >= IDLE_MS) show(); }, 1000);
+  if (!STANDALONE) setInterval(() => { if (!active && Date.now() - last >= IDLE_MS) show(); }, 1000);
 
   window.OlvSaver = { show, hide, isActive: () => active, setLast: (t) => { last = t; } };
 })();
