@@ -1079,8 +1079,17 @@ function olvWatchUpdates() {
   window.addEventListener("online", check);
 }
 
+// سكرين سيفر غرفة المراقبة (بعد دقيقتين خمول، للمالك والمدير): assets/monitor-saver.js
+function olvLoadSaver() {
+  if (document.querySelector("script[data-olv-saver]")) return;
+  const s = document.createElement("script");
+  s.src = "assets/monitor-saver.js"; s.defer = true; s.dataset.olvSaver = "1";
+  document.head.appendChild(s);
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   olvWatchUpdates();
+  olvLoadSaver();
   olvSkeletons();
   olvA11yTables();
   olvEmptyStates();

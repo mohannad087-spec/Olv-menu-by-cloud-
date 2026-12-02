@@ -69,6 +69,7 @@ const OlvMonitor = (function () {
 `;
   function mount(grid, client, o) {
     o = o || {};
+    const P = o.prefix || "mt-"; // بادئة معرّفات التايلات (السكرين سيفر بيستعمل "sv-" عشان ما يتعارض مع تايلات الرئيسية)
     if (!document.getElementById("mt-css")) { const st = document.createElement("style"); st.id = "mt-css"; st.textContent = CSS; document.head.appendChild(st); }
     const sb = () => client;
     const H = 3600000, DAY = 24 * H;
@@ -435,21 +436,21 @@ const OlvMonitor = (function () {
     if (o.adopt) {
       // تبنّي عناصر جاهزة بالصفحة (الرئيسية): نملّي داخلها بدل ما ننشئها
       TILES.forEach((t) => {
-        const el = document.getElementById("mt-" + t.id); if (!el) return;
+        const el = document.getElementById(P + t.id); if (!el) return;
         el.classList.add("mt"); el.dataset.s = "na"; el.setAttribute("role", "button"); el.tabIndex = 0; el.setAttribute("aria-pressed", "false");
         el.style.setProperty("--t1", t.t[0]); el.style.setProperty("--t2", t.t[1]); el.innerHTML = INNER(t);
       });
     } else {
-      grid.innerHTML = TILES.map((t) => '<div class="mt" id="mt-' + t.id + '" data-s="na" role="button" tabindex="0" aria-pressed="false" style="--t1:' + t.t[0] + ";--t2:" + t.t[1] + '">' + INNER(t) + "</div>").join("");
+      grid.innerHTML = TILES.map((t) => '<div class="mt" id="' + P + t.id + '" data-s="na" role="button" tabindex="0" aria-pressed="false" style="--t1:' + t.t[0] + ";--t2:" + t.t[1] + '">' + INNER(t) + "</div>").join("");
     }
     TILES.forEach((t) => {
-      const el = document.getElementById("mt-" + t.id);
+      const el = document.getElementById(P + t.id);
       let tm; const flip = () => { if (o.canFlip && !o.canFlip()) return; const on = el.classList.toggle("flip"); el.setAttribute("aria-pressed", on); clearTimeout(tm); if (on) tm = setTimeout(() => { el.classList.remove("flip"); el.setAttribute("aria-pressed", "false"); }, 7000); };
       el.addEventListener("click", flip);
       el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flip(); } });
     });
     // عمق منظور القلب بيتناسب مع حجم كل تايل
-    if (window.ResizeObserver) { const ro = new ResizeObserver((es) => es.forEach((e) => { const r = e.contentRect; e.target.style.setProperty("--pp", Math.round(Math.max(r.width, r.height) * 2.2) + "px"); })); TILES.forEach((t) => { const el = document.getElementById("mt-" + t.id); if (el) ro.observe(el); }); }
+    if (window.ResizeObserver) { const ro = new ResizeObserver((es) => es.forEach((e) => { const r = e.contentRect; e.target.style.setProperty("--pp", Math.round(Math.max(r.width, r.height) * 2.2) + "px"); })); TILES.forEach((t) => { const el = document.getElementById(P + t.id); if (el) ro.observe(el); }); }
     const sigs = {};
     const reduce = window.matchMedia && matchMedia("(prefers-reduced-motion:reduce)").matches;
     function tlHtml(tl, D) {
@@ -465,7 +466,7 @@ const OlvMonitor = (function () {
     function paintTile(t, D) {
       let r;
       try { r = t.calc(D); } catch (e) { r = { s: "na", label: "غير معروف", kpis: [], rows: [["خطأ", "تعذّر الحساب", "warn"]], tl: {}, last: "", sig: "err", art: () => emptyScene("تعذّر العرض") }; }
-      const el = document.getElementById("mt-" + t.id);
+      const el = document.getElementById(P + t.id);
       el.dataset.s = r.s;
       el.querySelectorAll(".mt-badge").forEach((b) => (b.textContent = r.label));
       el.querySelector(".mt-kpis").innerHTML = (r.kpis || []).map((k) => '<div class="mt-kpi"><b>' + esc(k[1]) + "</b><small>" + k[0] + "</small></div>").join("");
@@ -504,8 +505,8 @@ const OlvMonitor = (function () {
       }).join("");
     }
     refresh();
-    setInterval(refresh, 10000);
-    return { refresh };
+    const iv = setInterval(refresh, 10000);
+    return { refresh, stop() { clearInterval(iv); } };
   }
   return { mount, titles: [["print", "الطابعات"], ["router", "الراوتر"], ["net", "الإنترنت"], ["local", "سيرفر المحل"], ["bridge", "جسر الطباعة"], ["att", "جسر البصمة"], ["tablet", "تابلت الوايتر"]] };
 })();
