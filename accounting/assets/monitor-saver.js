@@ -1,6 +1,6 @@
 // سكرين سيفر غرفة المراقبة: بعد دقيقتين خمول داخل التطبيق بيطلع شبكة التايلات الحيّة،
 // ولو تايل انعطل بيطلع كبير فوق الكل مع تنبيه أحمر. أي حركة بترجّعك للصفحة.
-// للمالك والمدير بس، وما بيشتغل بصفحات البيع السريع والمطبخ والطلبات الواردة وطلبات الوايتر.
+// اختصار التشغيل الفوري: Ctrl+Alt+M أو زر «تشغيل السكرين سيفر» بقائمة الحساب. للمالك والمدير بس، وما بيشتغل بصفحات البيع السريع والمطبخ والطلبات الواردة وطلبات الوايتر.
 (function () {
   if (window.OlvSaver) return;
   const IDLE_MS = 2 * 60 * 1000;
@@ -189,6 +189,8 @@
     }
     hide();
   }
+  // اختصار: Ctrl+Alt+M بيشغّل السكرين سيفر فورًا (بدون ما تنتظر دقيقتين)
+  document.addEventListener("keydown", (e) => { if (e.ctrlKey && e.altKey && (e.code === "KeyM")) { e.preventDefault(); if (!active) show(); } }, true);
   ["pointermove", "pointerdown", "keydown", "wheel", "touchstart", "scroll"].forEach((ev) => document.addEventListener(ev, activity, { passive: true, capture: true }));
   setInterval(() => { if (!active && Date.now() - last >= IDLE_MS) show(); }, 1000);
 
