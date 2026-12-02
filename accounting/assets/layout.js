@@ -441,6 +441,7 @@ function olvRenderNav(active) {
         <div class="olv-acct-panel" id="olv-acct-panel" role="menu">
           <div class="olv-acct-head"><strong id="olv-acct-fullname">—</strong><span id="olv-acct-role"></span></div>
           <button type="button" class="olv-acct-item" id="theme-toggle-btn"></button>
+          <button type="button" class="olv-acct-item" id="olv-saver-btn" data-staff-hide title="تشغيل السكرين سيفر هلأ (اختصار: Ctrl+Alt+M)">${olvIcon("check")}<span>تشغيل السكرين سيفر</span></button>
           <button type="button" class="olv-acct-item" id="olv-admin-link-btn" data-staff-hide>${olvIcon("link")}<span>إدارة المنيو</span></button>
           <button type="button" class="olv-acct-item" id="olv-staff-link-btn" data-staff-hide title="نسخ رابط شاشة الموظفين (صالح 14 يوم)">${olvIcon("link")}<span>رابط الموظفين</span></button>
           <a class="olv-acct-item" href="printer-check.html">${olvIcon("printer")}<span>فحص الطابعات</span></a>
@@ -455,6 +456,8 @@ function olvRenderNav(active) {
   `;
   const adminLinkBtn = document.getElementById("olv-admin-link-btn");
   if (adminLinkBtn) adminLinkBtn.addEventListener("click", () => olvOpenMenuLink("/admin.html"));
+  const saverBtn = document.getElementById("olv-saver-btn");
+  if (saverBtn) saverBtn.addEventListener("click", () => { if (document.getElementById("olv-acct")?.classList.contains("open")) document.getElementById("olv-user-badge")?.click(); if (window.OlvSaver) OlvSaver.show(); else olvToast("السكرين سيفر مو متاح بهالصفحة", { type: "info" }); });
   const staffLinkBtn = document.getElementById("olv-staff-link-btn");
   if (staffLinkBtn) staffLinkBtn.addEventListener("click", () => olvOpenMenuLink("/waiter.html", { copy: true }));
   const logoutBtn = document.getElementById("olv-logout-btn");
@@ -1079,8 +1082,17 @@ function olvWatchUpdates() {
   window.addEventListener("online", check);
 }
 
+// سكرين سيفر غرفة المراقبة (بعد دقيقتين خمول، للمالك والمدير): assets/monitor-saver.js
+function olvLoadSaver() {
+  if (document.querySelector("script[data-olv-saver]")) return;
+  const s = document.createElement("script");
+  s.src = "assets/monitor-saver.js"; s.defer = true; s.dataset.olvSaver = "1";
+  document.head.appendChild(s);
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   olvWatchUpdates();
+  olvLoadSaver();
   olvSkeletons();
   olvA11yTables();
   olvEmptyStates();
