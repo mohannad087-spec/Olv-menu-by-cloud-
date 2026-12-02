@@ -27,6 +27,11 @@
   .mr-card .dt{font-size:13px; color:var(--muted); line-height:1.6; min-height:21px;}
   .mr-card .age{font-size:12px; color:var(--muted);}
   .mr-sec{margin-top:16px;}
+  .mr-out{display:grid; gap:8px;}
+  .mr-out .row{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 12px; padding:10px 12px; border-radius:12px; background:var(--ink-3); font-size:14px;}
+  .mr-out .row b{font-weight:800;} .mr-out .row .dur{font-weight:800; color:var(--danger-hi); grid-row:1 / span 2; grid-column:2; align-self:center;}
+  .mr-out .row small{color:var(--muted); font-size:12.5px;}
+  .mr-out .empty{color:var(--muted); padding:8px 2px; font-size:14px;}
   @media (prefers-reduced-motion:reduce){.mr-led::before{animation:none}}
 </style>
 <link rel="manifest" href="manifest.webmanifest">
@@ -88,11 +93,16 @@
 
     <header class="mr-head">
       <h1>غرفة المراقبة</h1>
-      <div class="mr-sub">حالة أنظمة المحل بمكان واحد: الإنترنت، قاعدة البيانات، برنامج الطباعة، البصمة، وسيرفر المحل. بتتحدث لحالها كل ١٠ ثواني، وهالصفحة للعرض بس.</div>
+      <div class="mr-sub">حالة أنظمة المحل بمكان واحد: الإنترنت، قاعدة البيانات، برنامج الطباعة، البصمة، سيرفر المحل، وتابلت الوايتر. بتتحدث لحالها كل ١٠ ثواني، وهالصفحة للعرض بس.</div>
     </header>
 
     <div class="mr-sum" id="sum" data-s="na">جاري الفحص...</div>
     <div class="mr-grid" id="grid"></div>
+
+    <section class="group mr-sec">
+      <h2 id="out-title"></h2>
+      <div id="outages" class="mr-out">جاري التحميل...</div>
+    </section>
 
     <section class="group mr-sec">
       <h2 id="flow-title"></h2>
@@ -118,6 +128,7 @@
     olvRenderNav("monitor");
     const $ = (id) => document.getElementById(id);
     const sb = () => window.supabaseClient;
+    $("out-title").innerHTML = olvIcon("clock") + " سجل انقطاع التابلت";
     $("flow-title").innerHTML = olvIcon("printer") + " حركة الطباعة المباشرة";
 
     const session = await olvRequireAuth();
@@ -184,12 +195,25 @@
       } catch (e) { return { s: "bad", text: "ما ردّ", detail: "سيرفر المحل مطفي أو مش متاح" }; }
     }
 
+    async function checkTablet() {
+      const { data, error } = await sb().from("device_heartbeats").select("label, last_seen").order("last_seen", { ascending: false });
+      if (error) return { s: "na", text: "غير مفعّل", detail: "شغّل ملف schema-device-heartbeat.sql أول" };
+      if (!data || !data.length) return { s: "na", text: "ما وصل نبض", detail: "افتح صفحة الوايتر على التابلت عشان يبدأ يبعت نبض" };
+      const last = new Date(data[0].last_seen).getTime();
+      const age = (Date.now() - last) / 1000;
+      const who = data[0].label || "التابلت";
+      if (age < 150) return { s: "ok", text: "متصل", detail: who + " شغّال وعم يبعت", at: last };
+      if (age < 600) return { s: "warn", text: "انقطع من شوي", detail: who + ": الشاشة مسكّرة أو النت قطع", at: last };
+      return { s: "bad", text: "أوفلاين", detail: who + ": من أكتر من ١٠ دقايق ما ردّ، افحص التابلت والواي فاي", at: last };
+    }
+
     const CARDS = [
       { id: "net", name: "الإنترنت", run: checkInternet },
       { id: "db", name: "قاعدة البيانات", run: checkDb },
       { id: "print", name: "برنامج الطباعة", run: checkPrintBridge },
       { id: "att", name: "برنامج البصمة", run: checkAttendance },
       { id: "local", name: "سيرفر المحل", run: checkLocalServer },
+      { id: "tablet", name: "تابلت الوايتر", run: checkTablet },
     ];
     $("grid").innerHTML = CARDS.map((c) => `<div class="mr-card" id="c-${c.id}" data-s="na"><div class="hd"><h3>${c.name}</h3><i class="mr-led"></i></div><div class="st">جاري الفحص...</div><div class="dt"></div><div class="age"></div></div>`).join("");
 
@@ -210,8 +234,20 @@
       else if (warn) { sum.dataset.s = "warn"; sum.innerHTML = olvIcon("warning") + " الأنظمة شغّالة بس في " + warn + " بدها انتباه"; }
       else { sum.dataset.s = "ok"; sum.innerHTML = olvIcon("check") + " كل الأنظمة شغّالة تمام"; }
     }
-    await refresh();
-    setInterval(refresh, 10000);
+    const fmt = (ms) => new Date(ms).toLocaleString("ar-JO", { weekday: "short", hour: "numeric", minute: "2-digit", hour12: true });
+    const dur = (a, b) => { const m = Math.round((b - a) / 60000); return m < 60 ? m + " دقيقة" : Math.floor(m / 60) + " س " + (m % 60) + " د"; };
+    async function loadOutages() {
+      const box = $("outages");
+      const { data, error } = await sb().from("device_outages").select("label, offline_from, online_at").order("online_at", { ascending: false }).limit(10);
+      if (error) { box.innerHTML = '<div class="empty">السجل غير مفعّل بعد.</div>'; return; }
+      if (!data || !data.length) { box.innerHTML = '<div class="empty">ما سُجّل أي انقطاع للتابلت. ممتاز.</div>'; return; }
+      box.innerHTML = data.map((o) => {
+        const a = new Date(o.offline_from).getTime(), b = new Date(o.online_at).getTime();
+        return `<div class="row"><b>${olvEsc(o.label || "التابلت")}</b><span class="dur">${dur(a, b)}</span><small>انقطع ${fmt(a)} ورجع ${fmt(b)}</small></div>`;
+      }).join("");
+    }
+    await Promise.all([refresh(), loadOutages()]);
+    setInterval(() => { refresh(); loadOutages(); }, 10000);
     });
   </script>
 </body>
