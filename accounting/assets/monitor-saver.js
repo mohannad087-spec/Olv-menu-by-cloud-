@@ -7,6 +7,8 @@
   const SKIP = ["pos.html", "kitchen.html", "incoming-orders.html", "waiter-orders.html", "login.html", "monitor.html", "printer-check.html"];
   const page = (location.pathname.split("/").pop() || "index.html");
   if (SKIP.includes(page)) return;
+  // جهاز المحل بيفتح التطبيق من سيرفر المحل (127.0.0.1 أو عنوان الشبكة الداخلية): ما بدنا سكرين سيفر عليه حتى لو دخل مدير
+  if (/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname)) return;
 
   const CSS = `
   .svr{position:fixed; inset:0; z-index:2147483000; background:#0d0b26; overflow:hidden; direction:rtl; color:#fff; font-family:'Tajawal',sans-serif; opacity:0; transition:opacity .35s ease-out; cursor:none;}
