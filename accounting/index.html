@@ -319,6 +319,25 @@
   @media (max-width:520px){ .s22.hero{min-height:340px;} .hero .hchart{margin-inline:-18px;} }
   @media (prefers-reduced-motion: reduce){ .hmk,.hero .hcard .pg i{animation:none!important;} .hero .hcard{transition:none;} .hero .hcard .pg i{transform:scaleX(1);} }
 
+
+  /* ---- شكل غرفة المراقبة للتايلات (2026-12): تدرّج لوني لكل تايل + نص أبيض + لمعة بتمر، بنفس الوظائف والرسومات ---- */
+  .bento .t:not(.hero):not(.netg){--m1:#4254e8; --m2:#7a46e6; color:#fff;}
+  .bento .t:nth-child(3){--m1:#e0367a; --m2:#f0731a;} .bento .t:nth-child(4){--m1:#0b86c9; --m2:#4254e8;}
+  .bento .t:nth-child(5){--m1:#7a46e6; --m2:#e0367a;} .bento .t:nth-child(6){--m1:#f0731a; --m2:#e0367a;}
+  .bento .t:nth-child(7){--m1:#0f9d83; --m2:#0b86c9;} .bento .t:nth-child(8){--m1:#4254e8; --m2:#7a46e6;}
+  .bento .t:nth-child(9){--m1:#7a46e6; --m2:#4254e8;} .bento .t:nth-child(10){--m1:#e0367a; --m2:#7a46e6;}
+  .bento .t:nth-child(11){--m1:#0b86c9; --m2:#0f9d83;}
+  :root .bento .t:not(.hero):not(.netg){background:linear-gradient(155deg,var(--m1),var(--m2) 60%,#15123a)!important; border:none!important;
+    box-shadow:0 22px 40px -18px color-mix(in srgb,var(--m1) 80%,transparent), inset 0 1px 0 rgba(255,255,255,.4)!important;}
+  :root .bento .t:not(.hero):not(.netg) .lbl, :root .bento .t:not(.hero):not(.netg) .mid, :root .bento .t:not(.hero):not(.netg) .nv, :root .bento .t:not(.hero):not(.netg) .cpct{color:#fff!important; -webkit-text-fill-color:#fff;}
+  :root .bento .t:not(.hero):not(.netg) .tag, :root .bento .t:not(.hero):not(.netg) .gnote, :root .bento .t:not(.hero):not(.netg) .cmp-vals, :root .bento .t:not(.hero):not(.netg) .dleg div, :root .bento .t:not(.hero):not(.netg) .legend{color:rgba(255,255,255,.88)!important;}
+  :root .bento .t:not(.hero):not(.netg) .dleg b, :root .bento .t:not(.hero):not(.netg) .cmp-vals b{color:#fff!important;}
+  :root .bento .t:not(.hero):not(.netg) .lbl > .icon{background:rgba(255,255,255,.2)!important; color:#fff!important;}
+  .bento .t:not(.hero):not(.netg)::before{content:""; position:absolute; inset:-40%; background:linear-gradient(115deg,transparent 42%,rgba(255,255,255,.25) 50%,transparent 58%); transform:translateX(-60%); animation:olv-mgloss 6s ease-in-out infinite; z-index:0; pointer-events:none;}
+  @keyframes olv-mgloss{0%,55%{transform:translateX(-60%)}100%{transform:translateX(60%)}}
+  .expd .jug{border-color:rgba(255,255,255,.45)!important; background:rgba(255,255,255,.12)!important;}
+  @media (prefers-reduced-motion:reduce){ .bento .t::before{animation:none!important;} }
+
   #print-area{display:none;}
   @media print {
     body *{visibility:hidden;}
@@ -579,11 +598,6 @@
       </section>
     </div>
 
-    <div class="group" id="mon-group" hidden>
-      <h2 style="display:flex;align-items:center;gap:10px"><span>غرفة المراقبة</span><a href="monitor.html" style="font-size:13px;font-weight:700;margin-inline-start:auto">فتح الصفحة الكاملة</a></h2>
-      <div class="mt-grid" id="mon-grid"></div>
-    </div>
-
     <div class="group">
       <h2></h2>
       <div class="table-wrap">
@@ -627,7 +641,6 @@
   <script defer src="assets/low-stock-poll.js"></script>
   <script defer src="assets/menu-stock-sync.js"></script>
   <script defer src="assets/print-health.js"></script>
-  <script defer src="assets/monitor-tiles.js"></script>
   <script>
     document.addEventListener("DOMContentLoaded", () => {
     olvRenderNav("dashboard");
@@ -1092,16 +1105,5 @@
     });
   </script>
   <footer class="olv-footer">© 2026 مهند — جميع الحقوق محفوظة</footer>
-  <script>
-    // تايلات المراقبة بالرئيسية: للمدير والمالك بس، نفس تصميم غرفة المراقبة
-    document.addEventListener("DOMContentLoaded", async () => {
-      try {
-        const session = await olvRequireAuth();
-        if (!session || window.olvRole === "staff" || window.olvRole === "waiter") return;
-        document.getElementById("mon-group").hidden = false;
-        OlvMonitor.mount(document.getElementById("mon-grid"), window.supabaseClient, {});
-      } catch (_) { /* قسم إضافي، ما بيعطّل الصفحة */ }
-    });
-  </script>
 </body>
 </html>
