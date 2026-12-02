@@ -27,6 +27,15 @@ const KEY_FILE = path.join(DATA, "pair-key.txt");
 let PAIR_KEY;
 try { PAIR_KEY = fs.readFileSync(KEY_FILE, "utf8").trim(); } catch (_) { /* أول تشغيل */ }
 if (!PAIR_KEY) { PAIR_KEY = crypto.randomBytes(6).toString("hex"); fs.writeFileSync(KEY_FILE, PAIR_KEY); }
+// رمز ربط قصير (6 خانات) لرابط أقصر: /t/<الرمز>. نفس فكرة المفتاح الطويل، بس أسهل بالكتابة على التابلت
+const SHORT_FILE = path.join(DATA, "pair-short.txt");
+let SHORT_KEY;
+try { SHORT_KEY = fs.readFileSync(SHORT_FILE, "utf8").trim(); } catch (_) { /* أول تشغيل */ }
+if (!SHORT_KEY) {
+  const abc = "abcdefghjkmnpqrstuvwxyz23456789";
+  SHORT_KEY = Array.from(crypto.randomBytes(6), (b) => abc[b % abc.length]).join("");
+  fs.writeFileSync(SHORT_FILE, SHORT_KEY);
+}
 
 const store = createStore(DATA);
 
@@ -232,6 +241,19 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, "http://local");
     if (url.pathname.startsWith("/_local/")) return await handleLocal(req, res, url);
+    if (url.pathname.startsWith("/t/")) {
+      if (url.pathname.slice(3).toLowerCase() !== SHORT_KEY) {
+        res.writeHead(403, { "content-type": "text/html; charset=utf-8" });
+        res.end('<meta charset="utf-8"><div dir="rtl" style="font-family:sans-serif;padding:24px">رمز الربط غلط.</div>');
+        return;
+      }
+      res.writeHead(302, {
+        "set-cookie": `olv_local=${PAIR_KEY}; Path=/; Max-Age=315360000; SameSite=Strict; HttpOnly`,
+        location: "/accounting/login.html",
+      });
+      res.end();
+      return;
+    }
     if (req.method !== "GET" && req.method !== "HEAD") { res.writeHead(405); res.end(); return; }
     if (url.pathname === "/" || url.pathname === "/accounting" || url.pathname === "/accounting/") {
       res.writeHead(302, { location: "/accounting/index.html" });
