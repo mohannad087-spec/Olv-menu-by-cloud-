@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>سكرين سيفر OLV</title>
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;700;800&display=swap" rel="stylesheet">
+<!-- صفحة مستقلة لسكرين سيفر ويندوز (windows-screensaver/): بتفتح بنافذة ملء الشاشة، وويندوز هو اللي بيسكّرها بأي حركة -->
+<style>
+  html,body{margin:0; height:100%; background:#0d0b26; color:#fff; font-family:'Tajawal',sans-serif; overflow:hidden; cursor:none;}
+  #msg{position:fixed; inset:0; display:grid; place-items:center; text-align:center; font-size:28px; font-weight:800; line-height:1.8; padding:0 40px;}
+  #msg small{display:block; opacity:.7; font-size:18px; font-weight:700;}
+</style>
+</head>
+<body>
+  <div id="msg">جاري التحميل...</div>
+  <script>window.OLV_SAVER_STANDALONE = true;</script>
+  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="config.js"></script>
+  <script defer src="assets/offline-queue.js"></script>
+  <script defer src="assets/supabase-client.js"></script>
+  <script defer src="assets/auth-guard.js"></script>
+  <script defer src="assets/monitor-tiles.js"></script>
+  <script defer src="assets/monitor-saver.js"></script>
+  <script>
+    document.addEventListener("DOMContentLoaded", async () => {
+      const msg = document.getElementById("msg");
+      const say = (a, b) => { msg.innerHTML = a + "<small>" + b + "</small>"; };
+      try {
+        const sb = window.supabaseClient;
+        const { data } = await sb.auth.getSession();
+        const session = data && data.session;
+        if (!session) return say("ما في تسجيل دخول", "افتح إعدادات سكرين سيفر ويندوز وسجّل دخول بحساب المالك أو المدير");
+        const { data: prof } = await sb.from("profiles").select("role").eq("id", session.user.id).single();
+        window.olvRole = prof && prof.role;
+        if (window.olvRole !== "owner" && window.olvRole !== "manager") return say("هالحساب مش مالك ولا مدير", "السكرين سيفر للمالك والمدير بس");
+        await OlvSaver.show();
+        msg.remove();
+      } catch (e) { say("تعذّر تشغيل السكرين سيفر", String(e && e.message || e)); }
+    });
+  </script>
+</body>
+</html>
