@@ -3,6 +3,7 @@
 // وبيسجّل كل انقطاع (من متى لمتى) بجدول device_outages. للقراءة والمراقبة بس: ما بيغيّر أي إعداد.
 const net = require("net");
 const dns = require("dns").promises;
+const { execFile } = require("child_process");
 const { supabase } = require("./supabase");
 
 const EVERY_MS = Number(process.env.NETWATCH_MS || 15000);
@@ -22,6 +23,21 @@ function tcpProbe(ip, port, timeout = 1500) {
     s.setTimeout(timeout, () => end(false));
     s.once("error", (e) => end(e && e.code === "ECONNREFUSED"));
     s.connect(port, ip, () => end(true));
+  });
+}
+
+// فحص الطابعات بالـping (ICMP) مش بفتح اتصال على منفذ الطباعة 9100: الطابعة بتقبل اتصال واحد بنفس الوقت، وأي اتصال فحص
+// ممكن يتصادم مع طباعة حقيقية أو يعلّق المنفذ. الـping ما بيلمس المنفذ أبدًا. الرد الحقيقي لازم يكون فيه TTL=
+// (رسالة «Destination host unreachable» من الراوتر مش رد من الطابعة)
+function pingProbe(ip, timeout = 1500) {
+  return new Promise((resolve) => {
+    const args = process.platform === "win32" ? ["-n", "1", "-w", String(timeout), ip] : ["-c", "1", "-W", String(Math.ceil(timeout / 1000)), ip];
+    execFile("ping", args, { timeout: timeout + 2000, windowsHide: true }, (err, stdout) => {
+      const out = String(stdout || "");
+      if (!/TTL=/i.test(out)) return resolve({ ok: false, ms: null });
+      const m = /time[=<]\s*([\d.]+)\s*ms/i.exec(out);
+      resolve({ ok: true, ms: m ? Math.round(Number(m[1])) : 1 });
+    });
   });
 }
 
@@ -81,7 +97,7 @@ function start({ getPrinters, log }) {
           return { ok: !!j.ok, ms: Date.now() - t0, online: !!j.online, paired: !!j.paired, print_pending: Number(j.print_pending) || 0 };
         } catch (_) { return { ok: false, ms: null, online: false, paired: false, print_pending: 0 }; }
       })(),
-      Promise.all(printers.map(async (p) => { const r = await tcpProbe(p.ip, p.port || 9100, 2000); return { id: p.id, name: p.name, ok: r.ok, ms: r.ms }; })),
+      Promise.all(printers.map(async (p) => { const r = await pingProbe(p.ip, 1500); return { id: p.id, name: p.name, ok: r.ok, ms: r.ms }; })),
     ]);
     const internetOk = sb.ok || cf.ok;
     track("net:router", "الراوتر", router.ok, now);
