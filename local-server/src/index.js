@@ -93,6 +93,8 @@ try { SUPABASE_JS = require.resolve("@supabase/supabase-js/dist/umd/supabase.js"
 function patchHtml(buf, offline) {
   return Buffer.from(String(buf)
     .replace(/https:\/\/cdn\.jsdelivr\.net\/npm\/@supabase\/supabase-js@2[^"']*/g, "/_local/supabase.js")
+    // خط Tajawal من نسخة محفوظة على هالكمبيوتر (راجع «الخط» تحت): بدون نت أو والنت واقف ما بيعلّق ولا بيتغيّر شكل الصفحة
+    .replace(/https:\/\/fonts\.googleapis\.com\/css2\?/g, "/_fonts/css2?")
     .replace(/<head>/i, `<head><script>window.OLV_LOCAL=true;${offline ? "window.OLV_LOCAL_OFFLINE=true;" : ""}</script>`));
 }
 
@@ -127,6 +129,77 @@ async function serveSite(req, res, rel) {
   // no-cache: المتصفح بيسأل كل مرة، فالتحديثات بتوصل فورًا (والسيرفر قريب فما في بطء)
   res.writeHead(200, { "content-type": typeOf(rel), "cache-control": "no-cache" });
   res.end(body);
+}
+
+// ---------- الخط (Tajawal) ----------
+// صفحات البرنامج بتطلب الخط من Google. النت مقطوع أو واقف (الراوتر شغّال والبيانات لا) الطلب بيعلّق أو بيفشل
+// فالصفحة بتطلع بخط النظام. منمرّر طلب الخط من هون: أول مرة بنجيبه من Google وبنحفظه، وبعدها من الكمبيوتر.
+// /_fonts/css2?... ← ملف الـCSS (بنبدّل روابط fonts.gstatic.com بروابط /_fonts/gs/...)، و/_fonts/gs/... ← ملفات الخط نفسها
+const FONTS = path.join(DATA, "fonts-cache");
+const FONT_CSS_BASE = process.env.OLV_FONTS_CSS_BASE || "https://fonts.googleapis.com/css2?";
+const FONT_FILE_BASE = process.env.OLV_FONTS_FILE_BASE || "https://fonts.gstatic.com/";
+// Google بيرجّع صيغة الخط حسب المتصفح: بنطلب كأنو Chrome حديث (woff2) لأنو كل المتصفحات الحديثة بتدعمها
+const FONT_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+const FONT_CSS_FRESH_MS = 12 * 3600 * 1000;
+const DEFAULT_FONT_QUERY = "family=Tajawal:wght@300;400;500;700;800&display=swap";
+let fontsDownUntil = 0;
+
+async function fontFetch(url, timeoutMs) {
+  if (Date.now() < fontsDownUntil) return null;
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), headers: { "user-agent": FONT_UA } });
+    if (!res.ok) return null;
+    return Buffer.from(await res.arrayBuffer());
+  } catch (_) {
+    fontsDownUntil = Date.now() + 20000; // بدون نت/واقف: منروح للمحفوظ فورًا لـ20 ثانية بدل ما نستنى كل مرة
+    return null;
+  }
+}
+function writeAtomic(file, body) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file + ".tmp", body);
+  fs.renameSync(file + ".tmp", file);
+}
+const safeFontPath = (p) => /^[\w\-./]{1,200}$/.test(p) && !p.split("/").some((seg) => seg === ".." || seg === "" || seg.startsWith("."));
+
+// ملف خط واحد (woff2): من المحفوظ، وإلا من Google وبنحفظه
+async function getFontFile(p) {
+  if (!safeFontPath(p)) return null;
+  const file = path.join(FONTS, "gs", p);
+  try { return fs.readFileSync(file); } catch (_) { /* مش محفوظ */ }
+  const body = await fontFetch(FONT_FILE_BASE + p, 8000);
+  if (body) { try { writeAtomic(file, body); } catch (_) { /* ما ضرّ */ } }
+  return body;
+}
+// ملف الـCSS: محفوظ وطازج (12 ساعة) أو من Google، وإذا ما قدرنا المحفوظ حتى لو قديم. وبنحمّل ملفات الخط بالخلفية حتى تكون جاهزة قبل الانقطاع
+async function getFontCss(query) {
+  if (!/^[\w:;@,.+=&%\-]{1,300}$/.test(query)) return null;
+  const file = path.join(FONTS, "css-" + crypto.createHash("sha1").update(query).digest("hex").slice(0, 16) + ".css");
+  let st = null;
+  try { st = fs.statSync(file); } catch (_) { /* مش محفوظ */ }
+  if (st && Date.now() - st.mtimeMs < FONT_CSS_FRESH_MS) return fs.readFileSync(file);
+  const up = await fontFetch(FONT_CSS_BASE + query, 6000);
+  if (up) {
+    const css = Buffer.from(String(up).replace(/https:\/\/fonts\.gstatic\.com\//g, "/_fonts/gs/"));
+    try { writeAtomic(file, css); } catch (_) { /* ما ضرّ */ }
+    for (const m of String(css).matchAll(/\/_fonts\/gs\/([\w\-./]+)/g)) getFontFile(m[1]).catch(() => {});
+    return css;
+  }
+  return st ? fs.readFileSync(file) : null;
+}
+async function serveFonts(req, res, url) {
+  const route = url.pathname.slice("/_fonts/".length);
+  let body = null, headers = null;
+  if (route === "css2") {
+    body = await getFontCss(url.search.replace(/^\?/, ""));
+    headers = { "content-type": "text/css; charset=utf-8", "cache-control": "no-cache" };
+  } else if (route.startsWith("gs/")) {
+    body = await getFontFile(route.slice(3));
+    headers = { "content-type": typeOf(route), "cache-control": "public, max-age=31536000, immutable" };
+  } else { res.writeHead(404); res.end(); return; }
+  if (!body) { res.writeHead(503, { "cache-control": "no-store" }); res.end(); return; } // الصفحة بتكمّل بخط النظام
+  res.writeHead(200, headers);
+  res.end(req.method === "HEAD" ? undefined : body);
 }
 
 // تحضير مسبق: منحفظ الصفحات المهمة وكل ملفاتها، حتى لو ما حدا فتحها قبل الانقطاع
@@ -241,6 +314,7 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, "http://local");
     if (url.pathname.startsWith("/_local/")) return await handleLocal(req, res, url);
+    if (url.pathname.startsWith("/_fonts/") && (req.method === "GET" || req.method === "HEAD")) return await serveFonts(req, res, url);
     if (url.pathname.startsWith("/t/")) {
       if (url.pathname.slice(3).toLowerCase() !== SHORT_KEY) {
         res.writeHead(403, { "content-type": "text/html; charset=utf-8" });
@@ -288,7 +362,8 @@ server.listen(PORT, "0.0.0.0", () => {
   console.log(`  وبعدها البرنامج دايمًا على: http://${ip}:${PORT}`);
   console.log("");
   warmCache().catch(() => {});
-  setInterval(() => warmCache().catch(() => {}), 20 * 60 * 1000);
+  getFontCss(DEFAULT_FONT_QUERY).catch(() => {});
+  setInterval(() => { warmCache().catch(() => {}); getFontCss(DEFAULT_FONT_QUERY).catch(() => {}); }, 20 * 60 * 1000);
   setInterval(() => store.prune(), 10 * 60 * 1000);
 });
 
