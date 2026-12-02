@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>الطاولات — محاسبة OLV</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@300;400;500;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@300;400;500;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@300;400;500;700;800&display=swap" rel="stylesheet"></noscript>
 <link rel="stylesheet" href="assets/theme.css">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#fbf9ff">
@@ -1455,7 +1456,8 @@
         olvUndoDelete(d, {
           msg: "انحذفت الطاولة",
           run: () => db.from("restaurant_tables").delete().eq("id", id),
-          after: async () => { await load(); renderManage(); },
+          // حذف آخر طاولة: الرد الفاضي بعده حقيقي، فبنمسح النسخة حتى ما تنعرض الطاولة المحذوفة
+          after: async () => { if (regTables.length <= 1) lsSet(CACHE_KEY, null); await load(); renderManage(); },
         });
       }
     });
@@ -1506,7 +1508,14 @@
     const queueCount = () => (window.olvGetOfflineQueueCount ? window.olvGetOfflineQueueCount() : 0);
     function showBanner(text) { banner.textContent = text || ""; banner.hidden = !text; }
     function saveTablesCache() {
+      // ما منكتب أبدًا نسخة فاضية من الطاولات فوق نسخة فيها طاولات (رد فاضي من السحابة وقت انقطاع/انتهاء جلسة = مش حقيقي)
+      if (!regTables.length) { const old = lsGet(CACHE_KEY, null); if (old && old.regTables && old.regTables.length) return; }
       lsSet(CACHE_KEY, { at: Date.now(), regTables, occ: Array.from(occ.entries()), sales, reservations });
+    }
+    // خطأ بالتحميل بدون نسخة محفوظة: الصندوق الأحمر مرة وحدة (المؤقت كل 30 ثانية ما يكرر صوت الخطأ)
+    function reportLoadError(err) {
+      if (errBox.style.display === "block") return;
+      olvShowError(errBox, err);
     }
     // حسابات انسدّدت بدون نت: بنخبّيها لحد ما الطابور يرفعها للسحابة
     function hideSettledLocally() {
@@ -1519,9 +1528,12 @@
       lsSet(SETTLED_KEY, Array.from(new Set(lsGet(SETTLED_KEY, []).concat(ids))));
       return true;
     }
-    async function loadFromCache(err) {
+    // offlineMode: بنعرض النسخة المحفوظة؛ فحص خفيف كل 5 ثواني لحد ما يرجع الاتصال فنحدّث فورًا (مش ننتظر مؤقت الـ30 ثانية)
+    let offlineMode = false;
+    async function loadFromCache(err, kind) {
       const c = lsGet(CACHE_KEY, null);
-      if (!c) { showBanner(""); olvShowError(errBox, err); return; }
+      if (!c) { showBanner(""); reportLoadError(err); return; }
+      offlineMode = true;
       regTables = c.regTables || [];
       occ = new Map(c.occ || []);
       sales = c.sales || [];
@@ -1539,7 +1551,7 @@
       }
       hideSettledLocally();
       errBox.style.display = "none";
-      showBanner(`بدون نت — البيانات من آخر تحديث ${clock(c.at)}${localNote}`);
+      showBanner(`${kind === "err" ? "تعذّر التحديث من السحابة" : "بدون نت"} — البيانات من آخر تحديث ${clock(c.at)}${localNote}`);
       render();
     }
     window.addEventListener("online", () => load());
@@ -1570,6 +1582,12 @@
         ]);
         if (tRes.error) throw tRes.error;
         if (oRes.error) throw oRes.error;
+        // جلسة منتهية/منقطعة: PostgREST بيرجّع 200 مع [] (RLS) مش خطأ. لو عندنا نسخة فيها طاولات منعتبره فشل اتصال
+        // ومنعرض النسخة، بدل «ما في طاولات» وكتابة فاضي فوق النسخة
+        if (!(tRes.data || []).length) {
+          const c = lsGet(CACHE_KEY, null);
+          if (c && c.regTables && c.regTables.length) { const e = new Error("رد فاضي من السحابة (الجلسة غالبًا منتهية)"); e.emptyReply = true; throw e; }
+        }
         // العمود tab_open موجود بس بعد تشغيل schema-table-tabs.sql: قبلها الصفحة بتشتغل متل الأول
         if (sRes.error && /tab_open/.test(sRes.error.message || "")) {
           const old = await db.from("sales_entries")
@@ -1590,6 +1608,7 @@
         resReady = !rRes.error;
         reservations = rRes.error ? [] : (rRes.data || []);
         lastPollAt = Date.now();
+        offlineMode = false;
         errBox.style.display = "none";
         saveTablesCache();
         hideSettledLocally();
@@ -1598,8 +1617,10 @@
         renderLive();
         loadNudges();
       } catch (err) {
-        if (typeof olvIsNetworkError === "function" && (olvIsNetworkError(err) || err.name === "AbortError")) await loadFromCache(err);
-        else olvShowError(errBox, err);
+        // أي فشل (انقطاع، جلسة منتهية 401، 5xx، رد HTML من البروكسي) ومعنا نسخة: منعرضها مع الشريط، والصندوق الأحمر بس لو ما في نسخة
+        console.warn("تحميل الطاولات فشل:", err);
+        const net = (typeof olvIsNetworkError === "function" && olvIsNetworkError(err)) || err.name === "AbortError" || err.emptyReply;
+        await loadFromCache(err, net ? "net" : "err");
       } finally {
         loading = false;
         if (again) load();
@@ -1640,6 +1661,13 @@
       // احتياط لو البث انقطع، والوقت عالبطاقات بيمشي كل 30 ثانية
       setInterval(() => { if (!live || Date.now() - lastPollAt > 60000) load(); else render(); }, 30000);
       document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") load(); });
+      // وقت العرض من النسخة: أول ما السحابة ترد منجدّد الجلسة وبنحدّث فورًا
+      setInterval(async () => {
+        if (!offlineMode || document.hidden || loading) return;
+        if (typeof olvProbeCloud === "function" && !(await olvProbeCloud())) return;
+        try { if (typeof olvAuthRelease === "function") await olvAuthRelease(); } catch (_) { /* بنحاول بالتحميل نفسه */ }
+        load();
+      }, 5000);
       setInterval(() => { if (!document.hidden) loadNudges(); }, 8000);
     })();
     });
