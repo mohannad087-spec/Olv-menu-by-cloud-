@@ -7,15 +7,16 @@
   const SKIP = ["pos.html", "kitchen.html", "incoming-orders.html", "waiter-orders.html", "login.html", "monitor.html", "printer-check.html"];
   const page = (location.pathname.split("/").pop() || "index.html");
   if (SKIP.includes(page)) return;
+  // جهاز المحل بيفتح التطبيق من سيرفر المحل (127.0.0.1 أو عنوان الشبكة الداخلية): ما بدنا سكرين سيفر عليه حتى لو دخل مدير
+  if (/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname)) return;
 
   const CSS = `
-  .svr{position:fixed; inset:0; z-index:2147483000; background:#0d0b26; overflow:hidden; direction:rtl; color:#fff; font-family:'Tajawal',sans-serif; opacity:0; transition:opacity .6s cubic-bezier(.23,1,.32,1); cursor:none;}
+  .svr{position:fixed; inset:0; z-index:2147483000; background:#0d0b26; overflow:hidden; direction:rtl; color:#fff; font-family:'Tajawal',sans-serif; opacity:0; transition:opacity .35s ease-out; cursor:none;}
   .svr.on{opacity:1;}
   .svr *{box-sizing:border-box;}
   .svr-bg{position:absolute; inset:0; overflow:hidden; background:radial-gradient(120% 90% at 50% 0%,#1b1760 0%,#0d0b26 60%,#08071a 100%);}
-  .svr-orb{position:absolute; width:50vw; height:50vw; border-radius:50%; filter:blur(90px); opacity:.36; will-change:transform; animation:svr-orb 40s ease-in-out infinite alternate;}
-  .svr-orb.a{background:#4254e8; left:-10vw; top:-14vw;} .svr-orb.b{background:#e0367a; right:-12vw; bottom:-20vw; opacity:.26; animation-duration:52s; animation-delay:-14s;} .svr-orb.c{background:#0f9d83; left:32vw; top:24vh; width:36vw; height:36vw; opacity:.18; animation-duration:64s;}
-  @keyframes svr-orb{to{transform:translate(10vw,8vh) scale(1.12)}}
+  .svr-orb{position:absolute; width:60vw; height:60vw; border-radius:50%; opacity:.5;}
+  .svr-orb.a{background:radial-gradient(circle,rgba(66,84,232,.75),transparent 68%); left:-14vw; top:-18vw;} .svr-orb.b{background:radial-gradient(circle,rgba(224,54,122,.6),transparent 68%); right:-16vw; bottom:-26vw;} .svr-orb.c{background:radial-gradient(circle,rgba(15,157,131,.5),transparent 68%); left:30vw; top:20vh; width:40vw; height:40vw;}
   .svr-cv{position:absolute; left:50%; top:50%; width:1600px; height:900px; transform-origin:0 0; direction:rtl;}
   .svr-hd{position:absolute; inset:0 0 auto 0; height:96px; display:flex; align-items:center; justify-content:space-between; padding:0 56px;}
   .svr-brand{display:flex; align-items:center; gap:16px;}
@@ -23,13 +24,11 @@
   .svr-brand b{font-size:26px; font-weight:800;} .svr-brand small{display:block; opacity:.65; font-size:15px; font-weight:700;}
   .svr-clock{text-align:end;} .svr-clock b{display:block; font-size:46px; font-weight:800; font-variant-numeric:tabular-nums; line-height:1;} .svr-clock small{opacity:.65; font-size:16px; font-weight:700;}
   .svr-body{position:absolute; inset:96px 0 70px 0;}
-  .svr-gw{position:absolute; inset:0; animation:svr-drift 80s ease-in-out infinite alternate; will-change:transform;}
-  @keyframes svr-drift{from{transform:translate(-16px,-8px)}to{transform:translate(16px,8px)}}
-  .svr-tw{position:absolute;} .svr-fl{animation:svr-flo var(--d,9s) ease-in-out infinite alternate; animation-delay:var(--dl,0s); will-change:transform;}
-  @keyframes svr-flo{from{transform:translateY(-9px)}to{transform:translateY(9px)}}
+  .svr-gw{position:absolute; inset:0; transition:transform 9s ease-in-out;}
+  .svr-tw{position:absolute;}
   .svr .mt{width:380px; height:400px; cursor:default; transform:scale(.84); transform-origin:0 0; pointer-events:none;}
-  .svr-tw.alert .mt{box-shadow:0 0 0 4px #ff5a64,0 0 60px 6px rgba(255,61,74,.7); border-radius:26px; animation:svr-ap 1.4s ease-in-out infinite;}
-  @keyframes svr-ap{50%{box-shadow:0 0 0 4px #ff8a90,0 0 90px 16px rgba(255,61,74,.85)}}
+  .svr-tw.alert .mt{box-shadow:0 0 0 4px #ff5a64; border-radius:26px;}
+  .svr .mt-f::before{display:none;} .svr .mt-led::before{animation:none;} .svr .m-glow{filter:none;} .svr .mt-f,.svr .mt-b{box-shadow:none;}
   .svr-ft{position:absolute; inset:auto 0 0 0; height:70px; display:flex; align-items:center; justify-content:center; gap:12px; padding:0 56px;}
   .svr-pill{display:flex; align-items:center; gap:8px; padding:6px 14px; border-radius:999px; background:rgba(255,255,255,.08); font-weight:700; font-size:15px; border:1px solid rgba(255,255,255,.12);}
   .svr-pill i{width:10px; height:10px; border-radius:50%; background:#b2abd0;} .svr-pill[data-s="ok"] i{background:#2be0b4; box-shadow:0 0 10px #2be0b4;} .svr-pill[data-s="warn"] i{background:#ffb340; box-shadow:0 0 10px #ffb340;} .svr-pill[data-s="off"] i{background:#ff5a64; box-shadow:0 0 10px #ff5a64;}
@@ -42,13 +41,12 @@
   @keyframes svr-bin{from{opacity:0;transform:scale(1.5)}to{opacity:1;transform:scale(1.6)}}
   .svr-banner{position:absolute; left:50%; top:104px; transform:translate(-50%,-30px); opacity:0; background:#ff3d4a; color:#fff; font-weight:800; font-size:26px; padding:12px 30px; border-radius:999px; box-shadow:0 12px 40px -8px rgba(255,61,74,.7); z-index:5; white-space:nowrap;}
   .svr-banner.on{opacity:1; transform:translate(-50%,0); transition:transform .22s cubic-bezier(.23,1,.32,1),opacity .15s;}
-  .svr-flash{position:absolute; inset:0; pointer-events:none; z-index:4;}
+  .svr-flash{position:absolute; inset:0; pointer-events:none; z-index:4; opacity:0; background:radial-gradient(ellipse at center,transparent 45%,rgba(255,61,74,.85) 100%);}
   .svr-flash.on{animation:svr-fl 1.2s ease-out;}
-  @keyframes svr-fl{0%{box-shadow:inset 0 0 220px 80px rgba(255,61,74,.85)}100%{box-shadow:inset 0 0 160px 30px rgba(255,61,74,0)}}
-  .svr-vig{position:absolute; inset:0; pointer-events:none; z-index:3; opacity:0;} .svr-vig.on{opacity:1; box-shadow:inset 0 0 200px 20px rgba(255,61,74,.35); animation:svr-vp 2.4s ease-in-out infinite;}
-  @keyframes svr-vp{50%{box-shadow:inset 0 0 260px 40px rgba(255,61,74,.5)}}
+  @keyframes svr-fl{0%{opacity:1}100%{opacity:0}}
+  .svr-vig{position:absolute; inset:0; pointer-events:none; z-index:3; opacity:0; background:radial-gradient(ellipse at center,transparent 55%,rgba(255,61,74,.4) 100%);} .svr-vig.on{opacity:1;}
   .svr-hint{position:absolute; inset:auto 0 76px 0; text-align:center; font-weight:700; font-size:17px; opacity:.6; transition:opacity 1s; z-index:1;}
-  @media (prefers-reduced-motion:reduce){.svr,.svr-big.in{transition:none; animation:none!important} .svr-orb,.svr-fl,.svr-gw,.svr-vig.on,.svr-tw.alert .mt{animation:none!important}}
+  @media (prefers-reduced-motion:reduce){.svr,.svr-gw{transition:none} .svr-big.in,.svr-flash.on{animation:none!important}}
   `;
 
   let overlay = null, mon = null, obs = null, timers = [], last = Date.now(), active = false, grace = 0, lastXY = null;
@@ -90,19 +88,18 @@
         const el = document.getElementById("sv-" + id); if (!el) return;
         const tw = document.createElement("div"); tw.className = "svr-tw"; tw.dataset.id = id;
         tw.style.cssText = "left:" + (x0 + i * (W + gap)) + "px;top:" + y0 + "px;width:" + W + "px;height:" + Hh + "px";
-        const fl = document.createElement("div"); fl.className = "svr-fl";
-        fl.style.setProperty("--d", (7 + ((i + ri * 4) * 1.7) % 5).toFixed(1) + "s"); fl.style.setProperty("--dl", "-" + ((i + ri * 3) * 1.9).toFixed(1) + "s");
-        fl.appendChild(el); tw.appendChild(fl); gw.appendChild(tw);
+        tw.appendChild(el); gw.appendChild(tw);
       });
     });
     tmp.remove();
     tickClock(); timers.push(setInterval(tickClock, 5000));
+    timers.push(setInterval(() => { const g = $(".svr-gw"); if (g) g.style.transform = "translate(" + Math.round(Math.random() * 28 - 14) + "px," + Math.round(Math.random() * 16 - 8) + "px)"; }, 45000));
     seen = new Set(); curId = null;
     // نراقب تغيّر حالة أي تايل (data-s) ومحتواه
     obs = new MutationObserver(onChange);
     obs.observe(gw, { attributes: true, attributeFilter: ["data-s"], subtree: true, childList: true, characterData: true });
     onChange();
-    grace = Date.now() + 900; lastXY = null;
+    grace = Date.now() + 600; lastXY = null;
     requestAnimationFrame(() => overlay && overlay.classList.add("on"));
     timers.push(setTimeout(() => { const h = $(".svr-hint"); if (h) h.style.opacity = 0; }, 8000));
   }
@@ -144,11 +141,12 @@
     if (offs.length > 1) rot = setInterval(() => { const o = offIds(); if (!o.length) return; takeover(o[(o.indexOf(curId) + 1) % o.length], false); }, 10000);
   }
   function stageEl() { return $(".svr-stage"); }
-  function clearStage() { clearInterval(rot); rot = null; curId = null; if (overlay) stageEl().innerHTML = ""; }
+  function clearStage() { clearInterval(rot); rot = null; curId = null; if (overlay) { stageEl().innerHTML = ""; $(".svr-gw").style.display = ""; } }
   function takeover(id, instant) {
     const src = tileEl(id); if (!src) return;
     curId = id;
-    const st = stageEl(); st.innerHTML = '<div class="svr-shade"></div>';
+    $(".svr-gw").style.display = "none"; // الشبكة مخفية: تايل واحد بس بيتحرك (أخف على جهاز المحل)
+    const st = stageEl(); st.innerHTML = '';
     const big = document.createElement("div"); big.className = "svr-big" + (reduce ? "" : " in");
     const c = src.cloneNode(true); c.removeAttribute("id"); c.classList.remove("flip");
     big.appendChild(c); st.appendChild(big);
@@ -174,7 +172,7 @@
     if (mon) { mon.stop(); mon = null; }
     window.removeEventListener("resize", fit);
     const o = overlay; overlay = null;
-    if (o) { o.classList.remove("on"); setTimeout(() => o.remove(), reduce ? 0 : 450); }
+    if (o) o.remove();
     document.documentElement.style.overflow = "";
     last = Date.now();
   }
@@ -185,13 +183,13 @@
     if (Date.now() < grace) return;
     if (e.type === "pointermove" || e.type === "mousemove") {
       if (!lastXY) { lastXY = [e.clientX, e.clientY]; return; }
-      if (Math.hypot(e.clientX - lastXY[0], e.clientY - lastXY[1]) < 8) return;
+      if (Math.hypot(e.clientX - lastXY[0], e.clientY - lastXY[1]) < 3) return;
     }
     hide();
   }
   // اختصار: Ctrl+Alt+M بيشغّل السكرين سيفر فورًا (بدون ما تنتظر دقيقتين)
   document.addEventListener("keydown", (e) => { if (e.ctrlKey && e.altKey && (e.code === "KeyM")) { e.preventDefault(); if (!active) show(); } }, true);
-  ["pointermove", "pointerdown", "keydown", "wheel", "touchstart", "scroll"].forEach((ev) => document.addEventListener(ev, activity, { passive: true, capture: true }));
+  ["pointermove", "mousemove", "pointerdown", "mousedown", "keydown", "wheel", "touchstart", "scroll"].forEach((ev) => document.addEventListener(ev, activity, { passive: true, capture: true }));
   setInterval(() => { if (!active && Date.now() - last >= IDLE_MS) show(); }, 1000);
 
   window.OlvSaver = { show, hide, isActive: () => active, setLast: (t) => { last = t; } };
