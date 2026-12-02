@@ -84,12 +84,14 @@
     };
     if (reduce()) { swap(); return; }
     t._fl = true;
+    // عمق المنظور بيتناسب مع حجم التايل (أكبر بُعد × 2.2) عشان الحركة تطلع متناسقة على الصغير والكبير
+    const P = Math.round(Math.max(t.offsetWidth, t.offsetHeight) * 2.2);
     t.style.transition = "transform .22s ease-in";
-    t.style.transform = "perspective(1000px) rotateY(90deg)";
+    t.style.transform = "perspective(" + P + "px) rotateY(90deg)";
     setTimeout(() => {
       swap();
       t.style.transition = "none";
-      t.style.transform = "perspective(1000px) rotateY(-90deg)";
+      t.style.transform = "perspective(" + P + "px) rotateY(-90deg)";
       void t.offsetWidth;
       t.style.transition = "transform .3s cubic-bezier(.2,.9,.3,1.15)";
       t.style.transform = "";
