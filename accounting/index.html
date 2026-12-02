@@ -321,7 +321,6 @@
 
 
   /* ---- قلب التايلات + اختيار التايلات (2026-12) ---- */
-  .bento{perspective:1400px;}
   .bento .t[hidden]{display:none!important;}
   .bento .t > .hk-bk{position:absolute; inset:0; z-index:5; display:none; flex-direction:column; gap:7px; padding:16px; overflow:auto; color:#fff;
     background:linear-gradient(160deg,color-mix(in srgb,var(--tc,#4254e8) 45%,#15123a),#15123a 85%);}
@@ -339,7 +338,7 @@
   .bento .t.mtile{background:none!important; border:none!important; box-shadow:none!important; padding:0; overflow:visible; display:block; animation:none; min-height:300px;}
   .bento .t.mtile::before,.bento .t.mtile::after{display:none!important;}
   .bento .t.mtile{grid-row:span 2!important; min-height:300px;}
-  .bento .t.mtile.mt{height:auto; perspective:1400px;}
+  .bento .t.mtile.mt{height:auto; perspective:var(--pp,1400px);}
   .bento .t.mtile .mt-in{position:absolute; inset:0;}
   .tpick{display:flex; flex-wrap:wrap; gap:8px; margin:0 0 14px; padding:12px; border-radius:16px; background:var(--ink-3);}
   .tpick[hidden]{display:none;}

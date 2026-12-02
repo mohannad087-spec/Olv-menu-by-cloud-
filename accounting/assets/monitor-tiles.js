@@ -3,7 +3,7 @@ const OlvMonitor = (function () {
   const CSS = `
   /* التايلات: وجه أمامي برسمة حيّة + وجه خلفي بالتفاصيل */
   .mt-grid{display:grid; grid-template-columns:repeat(auto-fit,minmax(290px,1fr)); gap:16px; margin-bottom:6px;}
-  .mt{--c:#2be0b4; --t1:#4254e8; --t2:#7a46e6; position:relative; height:400px; perspective:1400px; cursor:pointer; outline:none; -webkit-tap-highlight-color:transparent; user-select:none;}
+  .mt{--c:#2be0b4; --t1:#4254e8; --t2:#7a46e6; position:relative; height:400px; perspective:var(--pp,1400px); cursor:pointer; outline:none; -webkit-tap-highlight-color:transparent; user-select:none;}
   .mt[data-s="warn"]{--c:#ffb340;} .mt[data-s="off"]{--c:#ff5a64;} .mt[data-s="na"]{--c:#b2abd0;}
   .mt-in{position:absolute; inset:0; transform-style:preserve-3d; transition:transform .8s cubic-bezier(.3,1.25,.4,1);}
   .mt.flip .mt-in{transform:rotateY(180deg);}
@@ -442,6 +442,8 @@ const OlvMonitor = (function () {
       el.addEventListener("click", flip);
       el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flip(); } });
     });
+    // عمق منظور القلب بيتناسب مع حجم كل تايل
+    if (window.ResizeObserver) { const ro = new ResizeObserver((es) => es.forEach((e) => { const r = e.contentRect; e.target.style.setProperty("--pp", Math.round(Math.max(r.width, r.height) * 2.2) + "px"); })); TILES.forEach((t) => { const el = document.getElementById("mt-" + t.id); if (el) ro.observe(el); }); }
     const sigs = {};
     const reduce = window.matchMedia && matchMedia("(prefers-reduced-motion:reduce)").matches;
     function tlHtml(tl, D) {
