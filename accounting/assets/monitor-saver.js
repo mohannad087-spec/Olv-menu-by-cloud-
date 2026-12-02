@@ -46,10 +46,13 @@
   @keyframes svr-fl{0%{opacity:1}100%{opacity:0}}
   .svr-vig{position:absolute; inset:0; pointer-events:none; z-index:3; opacity:0; background:radial-gradient(ellipse at center,transparent 55%,rgba(255,61,74,.4) 100%);} .svr-vig.on{opacity:1;}
   .svr-hint{position:absolute; inset:auto 0 76px 0; text-align:center; font-weight:700; font-size:17px; opacity:.6; transition:opacity 1s; z-index:1;}
+  /* وقت السكرين سيفر: الصفحة اللي تحته بتنخفي وكل حركاتها بتوقف (عشان المتصفح يشتغل على السكرين سيفر بس) */
+  html.olv-saver-on body > :not(.svr){visibility:hidden!important;}
+  html.olv-saver-on body > :not(.svr), html.olv-saver-on body > :not(.svr) *{animation-play-state:paused!important; transition:none!important;}
   @media (prefers-reduced-motion:reduce){.svr,.svr-gw{transition:none} .svr-big.in,.svr-flash.on{animation:none!important}}
   `;
 
-  let overlay = null, mon = null, obs = null, timers = [], last = Date.now(), active = false, grace = 0, lastXY = null;
+  let pausedSvgs = [], overlay = null, mon = null, obs = null, timers = [], last = Date.now(), active = false, grace = 0, lastXY = null;
   const $ = (s, r) => (r || overlay).querySelector(s);
   const eligible = () => window.olvRole === "owner" || window.olvRole === "manager";
   const reduce = window.matchMedia && matchMedia("(prefers-reduced-motion:reduce)").matches;
@@ -75,6 +78,9 @@
       '<div class="svr-body"><div class="svr-gw"></div><div class="svr-stage"></div></div><div class="svr-hint">حرّك الماوس أو المس الشاشة للرجوع</div><div class="svr-ft"></div><div class="svr-flash"></div><div class="svr-vig"></div><div class="svr-banner"></div></div>';
     document.body.appendChild(overlay);
     document.documentElement.style.overflow = "hidden";
+    document.documentElement.classList.add("olv-saver-on");
+    pausedSvgs = [...document.querySelectorAll("svg")].filter((v) => !overlay.contains(v) && v.pauseAnimations);
+    pausedSvgs.forEach((v) => { try { v.pauseAnimations(); } catch (e) {} });
     fit(); window.addEventListener("resize", fit);
 
     // التايلات الحقيقية: نفس رسومات صفحة المراقبة وبياناتها، بمعرّفات sv- حتى ما تتعارض مع الرئيسية
@@ -166,15 +172,20 @@
   function hide() {
     if (!active) return;
     active = false;
-    cancelAnimationFrame(ptimer); clearInterval(rot); rot = null;
-    timers.forEach((t) => { clearTimeout(t); clearInterval(t); }); timers = [];
-    if (obs) { obs.disconnect(); obs = null; }
-    if (mon) { mon.stop(); mon = null; }
-    window.removeEventListener("resize", fit);
+    // أول شي: نشيل الشاشة ونرجّع الصفحة، وبعدين ننضّف (كل خطوة بـtry عشان خطأ بوحدة ما يبقّي السكرين سيفر ظاهر)
     const o = overlay; overlay = null;
-    if (o) o.remove();
+    try { if (o) o.remove(); } catch (e) {}
     document.documentElement.style.overflow = "";
+    document.documentElement.classList.remove("olv-saver-on");
     last = Date.now();
+    const safe = (f) => { try { f(); } catch (e) {} };
+    safe(() => cancelAnimationFrame(ptimer));
+    safe(() => { clearInterval(rot); rot = null; });
+    safe(() => { timers.forEach((t) => { clearTimeout(t); clearInterval(t); }); timers = []; });
+    safe(() => { if (obs) { obs.disconnect(); obs = null; } });
+    safe(() => { if (mon && mon.stop) mon.stop(); mon = null; });
+    safe(() => window.removeEventListener("resize", fit));
+    safe(() => { pausedSvgs.forEach((v) => { try { v.unpauseAnimations(); } catch (e) {} }); pausedSvgs = []; });
   }
 
   // ───── الخمول والاستيقاظ ─────
