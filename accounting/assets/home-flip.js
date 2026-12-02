@@ -72,31 +72,27 @@
   const tidOf = (t, i) => t.id || ((t.className.match(/\bk-[a-z]+/) || [])[0]) || "t" + i;
   const reduce = () => window.matchMedia && matchMedia("(prefers-reduced-motion:reduce)").matches;
 
+  // قلب سريع بتلاشي + تكبير خفيف (transform/opacity بس)، والتايل برجع لحاله بعد ٧ ثواني أو بكبسة
   function flip(t) {
-    if (t._fl) return;
     const toBack = !t.classList.contains("back");
+    clearTimeout(t._tm);
     const swap = () => {
       t.classList.toggle("back", toBack);
+      t.setAttribute("aria-pressed", String(toBack));
       if (toBack) {
         const f = BACKS[t.dataset.tid], bk = t.querySelector(":scope > .hk-bk");
         if (bk) bk.innerHTML = f ? f(window.__homeBack || {}) : "<h4>تفاصيل</h4>" + hint;
+        t._tm = setTimeout(() => { if (t.classList.contains("back") && !document.getElementById("bento").classList.contains("lay-on")) flip(t); }, 7000);
       }
     };
-    if (reduce()) { swap(); return; }
-    t._fl = true;
-    // عمق المنظور بيتناسب مع حجم التايل (أكبر بُعد × 2.2) عشان الحركة تطلع متناسقة على الصغير والكبير
-    const P = Math.round(Math.max(t.offsetWidth, t.offsetHeight) * 2.2);
-    t.style.transition = "transform .22s ease-in";
-    t.style.transform = "perspective(" + P + "px) rotateY(90deg)";
-    setTimeout(() => {
+    if (reduce() || !t.animate) { swap(); return; }
+    t._fl = (t._fl || 0) + 1; const id = t._fl;
+    t.animate([{ opacity: 1, transform: "scale(1)" }, { opacity: 0, transform: "scale(.96)" }], { duration: 110, easing: "cubic-bezier(.23,1,.32,1)", fill: "forwards" }).finished.then(() => {
+      if (id !== t._fl) return;
       swap();
-      t.style.transition = "none";
-      t.style.transform = "perspective(" + P + "px) rotateY(-90deg)";
-      void t.offsetWidth;
-      t.style.transition = "transform .3s cubic-bezier(.2,.9,.3,1.15)";
-      t.style.transform = "";
-      setTimeout(() => { t.style.transition = ""; t._fl = false; }, 320);
-    }, 220);
+      t.getAnimations().forEach((x) => x.cancel());
+      t.animate([{ opacity: 0, transform: "scale(.96)" }, { opacity: 1, transform: "scale(1)" }], { duration: 180, easing: "cubic-bezier(.23,1,.32,1)" });
+    }).catch(() => {});
   }
 
   function init() {
