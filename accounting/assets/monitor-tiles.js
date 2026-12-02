@@ -3,15 +3,21 @@ const OlvMonitor = (function () {
   const CSS = `
   /* التايلات: وجه أمامي برسمة حيّة + وجه خلفي بالتفاصيل */
   .mt-grid{display:grid; grid-template-columns:repeat(auto-fit,minmax(290px,1fr)); gap:16px; margin-bottom:6px;}
-  .mt{--c:#2be0b4; --t1:#4254e8; --t2:#7a46e6; position:relative; height:400px; perspective:var(--pp,1400px); cursor:pointer; outline:none; -webkit-tap-highlight-color:transparent; user-select:none;}
+  .mt{--c:#2be0b4; --t1:#4254e8; --t2:#7a46e6; position:relative; height:400px; cursor:pointer; outline:none; -webkit-tap-highlight-color:transparent; user-select:none;}
   .mt[data-s="warn"]{--c:#ffb340;} .mt[data-s="off"]{--c:#ff5a64;} .mt[data-s="na"]{--c:#b2abd0;}
-  .mt-in{position:absolute; inset:0; transform-style:preserve-3d; transition:transform .8s cubic-bezier(.3,1.25,.4,1);}
-  .mt.flip .mt-in{transform:rotateY(180deg);}
+  .mt-in{position:absolute; inset:0;}
+  /* قلب بسيط وسريع (2026-12): تبديل بين الوجهين بتلاشي + تكبير خفيف، بدون دوران ثلاثي الأبعاد */
+  .mt-f,.mt-b{transition:opacity .2s cubic-bezier(.23,1,.32,1),transform .22s cubic-bezier(.23,1,.32,1);}
+  .mt-f{opacity:1; transform:none;}
+  .mt-b{opacity:0; transform:scale(.96); pointer-events:none;}
+  .mt.flip .mt-f{opacity:0; transform:scale(.96); pointer-events:none;}
+  .mt.flip .mt-b{opacity:1; transform:none; pointer-events:auto;}
+  @media (prefers-reduced-motion:reduce){.mt-f,.mt-b{transition:opacity .15s ease; transform:none!important;}}
   .mt:focus-visible .mt-in{outline:3px solid #fff; outline-offset:3px; border-radius:28px;}
-  .mt-f,.mt-b{position:absolute; inset:0; border-radius:26px; padding:16px; color:#fff; overflow:hidden; isolation:isolate; backface-visibility:hidden; -webkit-backface-visibility:hidden; background:linear-gradient(155deg,var(--t1),var(--t2) 60%,#15123a); box-shadow:0 22px 40px -18px color-mix(in srgb,var(--t1) 80%,transparent), inset 0 1px 0 rgba(255,255,255,.4);}
+  .mt-f,.mt-b{position:absolute; inset:0; border-radius:26px; padding:16px; color:#fff; overflow:hidden; isolation:isolate; background:linear-gradient(155deg,var(--t1),var(--t2) 60%,#15123a); box-shadow:0 22px 40px -18px color-mix(in srgb,var(--t1) 80%,transparent), inset 0 1px 0 rgba(255,255,255,.4);}
   .mt-f{display:grid; grid-template-rows:auto minmax(0,1fr) auto; gap:6px;}
   .mt-f::before{content:""; position:absolute; inset:-40%; background:linear-gradient(115deg,transparent 42%,rgba(255,255,255,.25) 50%,transparent 58%); transform:translateX(-60%); animation:mk-gloss 6s ease-in-out infinite; z-index:-1; pointer-events:none;}
-  .mt-b{transform:rotateY(180deg); background:linear-gradient(160deg,color-mix(in srgb,var(--t1) 45%,#15123a),#15123a 85%); display:flex; flex-direction:column; gap:10px;}
+  .mt-b{background:linear-gradient(160deg,color-mix(in srgb,var(--t1) 45%,#15123a),#15123a 85%); display:flex; flex-direction:column; gap:10px;}
   @keyframes mk-gloss{0%,55%{transform:translateX(-60%)}100%{transform:translateX(60%)}}
   .mt-hd{display:flex; align-items:center; gap:8px;}
   .mt h3{color:#fff;} .mt-hd h3{margin:0; font-size:18px; font-weight:800; flex:1; min-width:0;}
@@ -438,7 +444,7 @@ const OlvMonitor = (function () {
     }
     TILES.forEach((t) => {
       const el = document.getElementById("mt-" + t.id);
-      const flip = () => { if (o.canFlip && !o.canFlip()) return; const on = el.classList.toggle("flip"); el.setAttribute("aria-pressed", on); };
+      let tm; const flip = () => { if (o.canFlip && !o.canFlip()) return; const on = el.classList.toggle("flip"); el.setAttribute("aria-pressed", on); clearTimeout(tm); if (on) tm = setTimeout(() => { el.classList.remove("flip"); el.setAttribute("aria-pressed", "false"); }, 7000); };
       el.addEventListener("click", flip);
       el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flip(); } });
     });
