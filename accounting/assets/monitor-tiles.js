@@ -236,7 +236,7 @@ const OlvMonitor = (function () {
       const [set, pr, jr, out, hb, pu, rt, oc] = await Promise.all([
         sb().from("app_settings").select("key, value").in("key", ["print_bridge_heartbeat", "shop_network_status"]),
         sb().from("printers").select("id, name, enabled").order("sort_order").order("created_at"),
-        sb().from("print_jobs").select("id, printer_id, job_type, status, created_at, printed_at").gte("created_at", since24).order("created_at", { ascending: false }).limit(800),
+        sb().from("print_jobs").select("id, printer_id, job_type, status, error_message, created_at, printed_at").gte("created_at", since24).order("created_at", { ascending: false }).limit(800),
         sb().from("device_outages").select("device, label, offline_from, online_at").gte("online_at", since7).order("online_at", { ascending: false }).limit(300),
         sb().from("device_heartbeats").select("device, label, last_seen").order("last_seen", { ascending: false }),
         sb().from("employee_punches").select("profile_id, punched_at").neq("source", "excluded").gte("punched_at", since24).order("punched_at", { ascending: false }).limit(300),
@@ -378,17 +378,21 @@ const OlvMonitor = (function () {
         const match = (d) => d === "print-bridge", age = D.hb ? Math.round((D.now - D.hb) / 1000) : null;
         const ps = D.printers.map((p) => Object.assign({ name: p.name }, printerState(D, p)));
         const pend = D.jobs.filter((j) => j.status === "pending"), stuck = pend.filter((j) => D.now - new Date(j.created_at).getTime() > 60000).length;
-        const errs = D.jobs.filter((j) => j.status === "error" && j.job_type !== "test" && D.now - new Date(j.created_at).getTime() < 3 * H).length;
+        const errJobs = D.jobs.filter((j) => j.status === "error" && j.job_type !== "test" && D.now - new Date(j.created_at).getTime() < 3 * H), errs = errJobs.length;
+        const JT = { kitchen: "تذكرة مطبخ", receipt: "فاتورة", bar: "تذكرة بار" };
+        const pname = (j) => { const p = D.printers.find((x) => x.id === j.printer_id); return p ? p.name : "طابعة غير معروفة"; };
+        const failRows = errJobs.slice(0, 3).map((j) => [pname(j) + " · " + (JT[j.job_type] || j.job_type || "طباعة") + " · " + hhmm(new Date(j.created_at).getTime()), short(j.error_message || "سبب غير معروف", 60), "bad"]);
+        const failNames = [...new Set(errJobs.map(pname))].join("، ");
         const done = D.jobs.filter((j) => j.status === "printed" && j.job_type !== "test").length;
         const s = D.bridgeDown ? "off" : stuck || errs ? "warn" : "ok";
         const ongoing = D.bridgeDown && D.hb ? D.hb : 0;
         const lanes = ps.map((p) => ({ name: p.name, st: D.bridgeDown ? "off" : p.st }));
         return {
-          s, label: D.bridgeDown ? "متوقف" : stuck ? "في عالق" : errs ? "في فشل" : "شغّال",
+          s, label: D.bridgeDown ? "متوقف" : stuck ? "في عالق" : errs ? "فشل: " + short(failNames, 22) : "شغّال",
           kpis: [["نبض الجسر ث", age == null ? "—" : age], ["مهام عالقة", stuck]],
-          rows: [["آخر نبض", D.hb ? ago(D.hb) : "ما وصل نبض", D.bridgeDown ? "bad" : "ok"], ["مهام بالدور", String(pend.length), pend.length ? "warn" : "ok"], ["عالقة (+دقيقة)", String(stuck), stuck ? "bad" : "ok"], ["فشل آخر ٣ ساعات", String(errs), errs ? "warn" : "ok"], ["طُبع آخر ٢٤ س", String(done)], ["يفحص كل", "٤ ثواني"]],
+          rows: [["آخر نبض", D.hb ? ago(D.hb) : "ما وصل نبض", D.bridgeDown ? "bad" : "ok"], ["مهام بالدور", String(pend.length), pend.length ? "warn" : "ok"], ["عالقة (+دقيقة)", String(stuck), stuck ? "bad" : "ok"], ["فشل آخر ٣ ساعات", String(errs), errs ? "warn" : "ok"]].concat(failRows, [["طُبع آخر ٢٤ س", String(done)], ["يفحص كل", "٤ ثواني"]]),
           tl: { segs: segsFor(D, match, ongoing) }, last: lastOutage(D, match, ongoing),
-          sig: "b" + lanes.map((p) => p.name + p.st).join("|"), art: () => sceneB(lanes),
+          sig: "b" + errs + "|" + lanes.map((p) => p.name + p.st).join("|"), art: () => sceneB(lanes),
         };
       } },
       { id: "att", title: "جسر البصمة", t: ["#0f9d83", "#0b86c9"], calc(D) {
