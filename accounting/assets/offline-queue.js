@@ -47,11 +47,28 @@
     return Object.assign({}, headers);
   }
 
+  // صاحب العملية: معرّف المستخدم (sub) من توكن Authorization وقت الحفظ. بدونه، لو انتهت الجلسة
+  // وبدّل موظف تاني الدخول على نفس الجهاز، كانت عمليات الموظف الأول تنرسل بتوكن الموظف الثاني
+  // (فتنكتب بسجل التدقيق باسمه). التوكن المنتهي بيضل بنفع لقراءة الـsub منه.
+  function jwtSub(headers) {
+    try {
+      const h = headers && (headers.Authorization || headers.authorization);
+      const tok = h && String(h).replace(/^Bearer\s+/i, "");
+      const part = tok && tok.split(".")[1];
+      if (!part) return null;
+      const b64 = part.replace(/-/g, "+").replace(/_/g, "/");
+      const json = decodeURIComponent(atob(b64).split("").map((c) => "%" + ("00" + c.charCodeAt(0).toString(16)).slice(-2)).join(""));
+      return JSON.parse(json).sub || null;
+    } catch (e) { return null; }
+  }
+
   function enqueue(url, method, headers, body) {
     const list = loadQueue();
+    const hdrs = normalizeHeaders(headers);
     list.push({
       id: "q-" + Date.now() + "-" + Math.random().toString(36).slice(2),
-      url: String(url), method, headers: normalizeHeaders(headers), body: body || null,
+      url: String(url), method, headers: hdrs, body: body || null,
+      user_id: jwtSub(hdrs),
       queued_at: new Date().toISOString(),
     });
     saveQueue(list);
@@ -144,15 +161,21 @@
   // ويعيد كتابة ترويسة Authorization على كل الطلبات المخزَّنة بنفس
   // التوكن الجديد قبل إعادة إرسالها — بدون هذا، أي انقطاع أطول من صلاحية
   // الجلسة (ساعة افتراضيًا) بيخلي كل العمليات المحفوظة ترفض بـ401 للأبد
+  // يرجّع { token, userId } للجلسة الحالية بعد التجديد
   async function refreshAuthHeader() {
     if (!window.supabaseClient) return null;
     const { data, error } = await window.supabaseClient.auth.refreshSession();
     if (error || !data || !data.session) return null;
-    return data.session.access_token;
+    return { token: data.session.access_token, userId: data.session.user && data.session.user.id };
   }
 
-  function rewriteQueuedAuth(list, newToken) {
+  const ownerOf = (item) => item.user_id || jwtSub(item.headers);
+
+  // نبدّل التوكن فقط على عمليات المستخدم الحالي نفسه. عمليات موظف تاني بتضل محفوظة بتوكنها
+  // لحد ما هو يسجّل دخول ويزامنها، ما بنرسلها أبدًا باسم غير صاحبها
+  function rewriteQueuedAuth(list, newToken, userId) {
     list.forEach((item) => {
+      if (!userId || ownerOf(item) !== userId) return;
       if (item.headers && item.headers.Authorization) {
         item.headers.Authorization = "Bearer " + newToken;
       }
@@ -190,8 +213,10 @@
     flushing = true;
     try {
       let list = loadQueue();
-      while (list.length) {
-        const item = list[0];
+      const skipped = new Set(); // عمليات موظف تاني انتهت صلاحية توكنها: بتضل بالطابور وما بتوقف غيرها
+      while (true) {
+        const item = list.find((x) => !skipped.has(x.id));
+        if (!item) break;
         let res;
         try {
           res = await fetch(item.url, { method: item.method, headers: item.headers, body: item.body });
@@ -199,9 +224,14 @@
           break; // لسا ما في نت فعليًا — نتوقف ونعيد المحاولة لاحقًا
         }
         if (res.status === 401) {
-          const newToken = await refreshAuthHeader();
-          if (!newToken) break; // لازم تسجيل دخول من جديد لمزامنة المحفوظ
-          rewriteQueuedAuth(list, newToken);
+          const cur = await refreshAuthHeader();
+          if (!cur) break; // لازم تسجيل دخول من جديد لمزامنة المحفوظ
+          if (ownerOf(item) !== cur.userId) {
+            // العملية تخص موظف تاني: ما منرسلها بتوكن الموظف الحالي. بتنتظر صاحبها
+            skipped.add(item.id);
+            continue;
+          }
+          rewriteQueuedAuth(list, cur.token, cur.userId);
           saveQueue(list);
           continue; // نعيد نفس العنصر بالتوكن الجديد
         }
@@ -219,18 +249,18 @@
           // «حاسب الطاولة» انسدّدت قبل (الطلب الأول وصل للسيرفر فعليًا ثم انقطع الرد): هاي إعادة مكررة، مش ضياع.
           // منتأكد من السيرفر إنه الحساب فعلًا منسدّد، وبهالحالة منعتبر العملية ناجحة وبتنشال من القائمة لحالها
           if (await alreadySettledTab(item, reason)) {
-            list.shift();
+            list.splice(list.indexOf(item), 1);
             saveQueue(list);
             continue;
           }
           const failed = loadFailed();
           failed.push(Object.assign({}, item, { failed_at: new Date().toISOString(), status: res.status, reason: String(reason).slice(0, 300) }));
           saveFailed(failed);
-          list.shift();
+          list.splice(list.indexOf(item), 1);
           saveQueue(list);
           continue;
         }
-        list.shift();
+        list.splice(list.indexOf(item), 1);
         saveQueue(list);
       }
     } finally {
