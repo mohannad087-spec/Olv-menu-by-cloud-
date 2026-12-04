@@ -70,7 +70,8 @@ function olvPrimeCost({ sales, cogs, labor }) {
 // ---------------------------------------------------------------
 
 // هامش كل صنف: الإيراد الحقيقي (سعر البيع وقت العملية + الإضافات) − تكلفة الوصفة التقديرية. الأصناف الملغاة فرادى بتنتجاهل.
-// costById: Map(product_id -> {cost}) . صنف بدون وصفة تكلفته صفر وhasRecipe=false.
+// costById: Map(product_id -> {cost, complete?}) . صنف بدون وصفة تكلفته صفر وhasRecipe=false.
+// complete=false يعني الوصفة فيها مادة بدون سعر (التكلفة ناقصة فالهامش أعلى من الحقيقي): ما بنعتبره صنف مكتمل البيانات.
 function olvProfitability(sales, costById) {
   const byProduct = new Map();
   (sales || []).forEach((sale) => {
@@ -86,19 +87,21 @@ function olvProfitability(sales, costById) {
     const info = costById.get(id);
     const cost = (info ? info.cost : 0) * e.qty;
     const margin = e.revenue - cost;
-    return { name: e.name, qty: e.qty, revenue: e.revenue, cost, margin, marginPct: e.revenue > 0 ? (margin / e.revenue) * 100 : null, hasRecipe: !!info };
+    return { name: e.name, qty: e.qty, revenue: e.revenue, cost, margin, marginPct: e.revenue > 0 ? (margin / e.revenue) * 100 : null, hasRecipe: !!info, complete: !!info && info.complete !== false };
   }).sort((a, b) => b.margin - a.margin);
 }
 
 // الربح التقديري = المبيعات − تكلفة المواد − المصروفات غير المخزنية (مشتريات المخزون ما بتنطرح مرتين).
-// الأصناف بدون وصفة بتاخد نفس نسبة التكلفة للأصناف المعروفة.
+// التكلفة المعروفة بس من الأصناف «المكتملة» (وصفة + أسعار كل المواد). غير المكتمل (بدون وصفة أو مادة بدون سعر)
+// بياخد نفس نسبة التكلفة للمكتمل، وcovPct بيقول كم % من الإيراد بياناته مكتملة.
 function olvEstimateProfit({ prof, totalSales, totalExpenses, stockBuys }) {
-  const cogsKnown = prof.reduce((s, r) => s + r.cost, 0);
+  const done = prof.filter((r) => r.complete);
+  const cogsKnown = done.reduce((s, r) => s + r.cost, 0);
   const itemsRev = prof.reduce((s, r) => s + r.revenue, 0);
-  const covRev = prof.filter((r) => r.hasRecipe).reduce((s, r) => s + r.revenue, 0);
+  const covRev = done.reduce((s, r) => s + r.revenue, 0);
   const covPct = itemsRev > 0 ? Math.round((covRev / itemsRev) * 100) : 0;
   const cogs = covRev > 0 ? cogsKnown * (itemsRev / covRev) : 0;
-  return { cogs, covPct, est: totalSales - cogs - (totalExpenses - stockBuys) };
+  return { cogs, covPct, itemsDone: done.length, itemsTotal: prof.length, est: totalSales - cogs - (totalExpenses - stockBuys) };
 }
 
 // حركة الدرج: مصروفات الكاش المسجلة «من الدرج». فواتير الشراء (invIds = مجموعة id المصروفات المرتبطة بفاتورة غير ملغاة) لحالها.

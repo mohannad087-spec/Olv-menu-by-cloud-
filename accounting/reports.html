@@ -102,6 +102,10 @@
   .insight-row.fact .icon{color:var(--gold-hi);}
   .insight-row b{font-weight:700;}
   .no-recipe-warn{color:var(--gold-hi); font-size:11px; display:block; margin-top:2px;}
+  .cov-banner{border-radius:12px; padding:10px 14px; margin-bottom:12px; font-size:13.5px; font-weight:700; background:var(--hair-soft);}
+  .cov-banner.low{background:rgba(var(--gold-rgb),.18); color:var(--gold-hi);}
+  .cov-banner.ok{color:var(--ok);}
+  .stat .cov-line{font-weight:700;}
   .margin-negative{color:var(--danger-hi); font-weight:700;}
   /* منحنى المبيعات اليومية (SVG بدون مكتبات): خط المبيعات مع تعبئة خفيفة،
      والمصروفات خط متقطّع حتى ما يعتمد التمييز على اللون وحده */
@@ -256,7 +260,7 @@
       <div class="stat">
         <div class="label">ربح تقديري بعد تكلفة المواد</div>
         <div class="value" id="r-est">—</div>
-        <div class="label" id="r-cov" style="margin-top:6px;font-size:12px"></div>
+        <div class="label cov-line" id="r-cov" style="margin-top:6px;font-size:12px"></div>
       </div>
       <div class="stat">
         <div class="label">نسبة العمالة % (رواتب ÷ مبيعات)</div>
@@ -303,7 +307,8 @@
 
     <div class="group">
       <h2>ربحية الأصناف</h2>
-      <div class="rank-legend" aria-hidden="true"><span><i style="background:var(--olive)"></i>الربح</span><span><i style="background:rgba(var(--gold-rgb),.45)"></i>تكلفة المكوّنات</span><span><i style="background:repeating-linear-gradient(-45deg,var(--olive) 0 4px,transparent 4px 8px)"></i>بدون وصفة (التكلفة مش معروفة)</span></div>
+      <div class="rank-legend" aria-hidden="true"><span><i style="background:var(--olive)"></i>الربح</span><span><i style="background:rgba(var(--gold-rgb),.45)"></i>تكلفة المكوّنات</span></div>
+      <div class="cov-banner" id="cov-banner" hidden></div>
       <div class="rank" id="profit-rank"></div>
       <p class="trend-summary" id="rank-summary" style="margin-bottom:16px;"></p>
       <p class="hint" style="margin-bottom:14px;">
@@ -311,7 +316,9 @@
         الفعلي لكل صنف (الإيراد مطروح منه تكلفة المكوّنات التقديرية حسب آخر
         سعر شراء معروف لكل مادة)، ومرتّب من الأعلى هامشًا للأقل. تكلفة
         الإضافات المختارة غير محتسبة (لا يوجد ربط محفوظ بين سطر البيع
-        والإضافات، نفس القيد الموثّق بإلغاء الأصناف).
+        والإضافات، نفس القيد الموثّق بإلغاء الأصناف). الترتيب والجدول هون
+        للأصناف <b>مكتملة البيانات فقط</b> (وصفة + سعر لكل مادة)؛ الباقي
+        بجدول منفصل تحت لأن ربحه مش معروف.
       </p>
       <div class="table-wrap">
         <table>
@@ -327,6 +334,19 @@
           </thead>
           <tbody id="profitability-body"></tbody>
         </table>
+      </div>
+      <div id="incomplete-box" hidden>
+        <h3 style="margin:18px 0 6px;font-size:15px">أصناف ربحها غير معروف (بياناتها ناقصة)</h3>
+        <p class="hint" style="margin-bottom:10px">
+          هاي الأصناف مباعة بس ما منقدر نعرف ربحها الحقيقي: إما بدون وصفة أو فيها مادة بدون سعر شراء. ما دخلت بالترتيب
+          فوق، وأي هامش إلها كان رح يطلع أعلى من الواقع. كمّل الوصفة أو سعر المادة وبترجع تظهر بالترتيب.
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>الصنف</th><th>الكمية المباعة</th><th>الإيراد</th><th>سبب النقص</th></tr></thead>
+            <tbody id="incomplete-body"></tbody>
+          </table>
+        </div>
       </div>
     </div>
 
@@ -537,28 +557,22 @@
     function renderProfitRank(sales) {
       const box = document.getElementById("profit-rank");
       const summary = document.getElementById("rank-summary");
-      const rows = computeProfitability(sales).sort((a, b) => b.revenue - a.revenue).slice(0, 8);
-      if (!rows.length) { box.innerHTML = ""; summary.textContent = ""; return; }
+      const rows = computeProfitability(sales).filter((r) => r.complete).sort((a, b) => b.revenue - a.revenue).slice(0, 8);
+      if (!rows.length) { box.innerHTML = ""; summary.textContent = "ما في أصناف مكتملة البيانات بهالفترة لنرتّب ربحها. كمّل وصفات الأصناف وأسعار المواد."; return; }
       const max = Math.max(...rows.map((r) => r.revenue), 1);
       box.innerHTML = rows.map((r, idx) => {
         const w = (r.revenue / max) * 100;
-        let bar;
-        if (!r.hasRecipe) bar = `<i class="u" style="width:${w}%"></i>`;
-        else {
-          const m = Math.max(0, r.margin) / Math.max(r.revenue, 1) * w;
-          bar = `<i class="m" style="width:${m}%"></i><i class="k" style="width:${Math.max(0, w - m)}%;animation-delay:.1s"></i>`;
-        }
-        const val = r.hasRecipe
-          ? `ربح <b>${olvFormatMoney(r.margin)}</b> من ${olvFormatMoney(r.revenue)}`
-          : `إيراد <b>${olvFormatMoney(r.revenue)}</b>`;
+        const m = Math.max(0, r.margin) / Math.max(r.revenue, 1) * w;
+        const bar = `<i class="m" style="width:${m}%"></i><i class="k" style="width:${Math.max(0, w - m)}%;animation-delay:.1s"></i>`;
+        const val = `ربح <b>${olvFormatMoney(r.margin)}</b> من ${olvFormatMoney(r.revenue)}`;
         return `<div class="r" aria-label="${idx + 1}. ${olvEsc(r.name)}: ${r.qty} قطعة، ${val.replace(/<\/?b>/g, "")}">
           <span class="n">${idx + 1}</span><span class="nm" title="${olvEsc(r.name)}">${olvEsc(r.name)}</span><span class="vl">× ${r.qty} · ${val}</span>
           <div class="tr">${bar}</div></div>`;
       }).join("");
-      const withRecipe = computeProfitability(sales).filter((r) => r.hasRecipe && r.revenue > 0);
+      const withRecipe = computeProfitability(sales).filter((r) => r.complete && r.revenue > 0);
       if (withRecipe.length) {
         const best = withRecipe.sort((a, b) => b.margin - a.margin)[0];
-        summary.innerHTML = `أكثر صنف ربح (من الأصناف اللي إلها وصفة): <b>${olvEsc(best.name)}</b> بربح <b>${olvFormatMoney(best.margin)}</b>${best.marginPct != null ? ` (${best.marginPct.toFixed(0)}% من سعره)` : ""}.`;
+        summary.innerHTML = `أكثر صنف ربح (من الأصناف مكتملة البيانات): <b>${olvEsc(best.name)}</b> بربح <b>${olvFormatMoney(best.margin)}</b>${best.marginPct != null ? ` (${best.marginPct.toFixed(0)}% من سعره)` : ""}.`;
       } else {
         summary.innerHTML = `الترتيب حسب الإيراد. لتعرف الربح الحقيقي لكل صنف، عبّي وصفته بصفحة «الأصناف والوصفات».`;
       }
@@ -706,7 +720,7 @@
     // فنحمّلها مرة وحدة بس عند فتح الصفحة (مو بكل تشغيل تقرير) — راجع
     // product_ingredients و ingredients.unit_price (schema-inventory.sql
     // و schema-purchases.sql)
-    let productCostById = new Map(); // product_id -> { cost, hasRecipe }
+    let productCostById = new Map(); // product_id -> { cost, hasRecipe, complete }
     async function loadProductCosts() {
       const [{ data: recipeRows, error: e1 }, { data: ingredients, error: e2 }] = await Promise.all([
         window.supabaseClient.from("product_ingredients").select("product_id, ingredient_id, quantity"),
@@ -717,14 +731,16 @@
       const priceById = new Map((ingredients || []).map((i) => [i.id, Number(i.unit_price || 0)]));
       const map = new Map();
       (recipeRows || []).forEach((r) => {
-        if (!map.has(r.product_id)) map.set(r.product_id, { cost: 0, hasRecipe: true });
+        if (!map.has(r.product_id)) map.set(r.product_id, { cost: 0, hasRecipe: true, complete: true });
         const entry = map.get(r.product_id);
-        entry.cost += Number(r.quantity) * (priceById.get(r.ingredient_id) || 0);
+        const price = priceById.get(r.ingredient_id) || 0;
+        if (!(price > 0)) entry.complete = false; // مادة بدون سعر: التكلفة ناقصة
+        entry.cost += Number(r.quantity) * price;
       });
       // تكلفة يدوية من «بطاقة المادة» بتغلب على المحسوبة من الوصفة (العمود ممكن ما يكون مضاف بعد، فنتجاهل الخطأ)
       try {
         const { data: man, error: e3 } = await window.supabaseClient.from("products").select("id, cost_manual").gt("cost_manual", 0);
-        if (!e3) (man || []).forEach((m) => map.set(m.id, { cost: Number(m.cost_manual), hasRecipe: true }));
+        if (!e3) (man || []).forEach((m) => map.set(m.id, { cost: Number(m.cost_manual), hasRecipe: true, complete: true }));
       } catch (_) { /* تجاهل */ }
       productCostById = map;
     }
@@ -737,21 +753,42 @@
 
     function renderProfitability(sales) {
       const body = document.getElementById("profitability-body");
-      const rows = computeProfitability(sales);
-      if (!rows.length) {
+      const incBox = document.getElementById("incomplete-box"), incBody = document.getElementById("incomplete-body");
+      const all = computeProfitability(sales);
+      const rows = all.filter((r) => r.complete); // مرتّبة حسب الهامش من olvProfitability
+      const inc = all.filter((r) => !r.complete).sort((a, b) => b.revenue - a.revenue);
+      if (!all.length) {
         body.innerHTML = `<tr class="empty-row"><td colspan="6">لا يوجد مبيعات بهذه الفترة</td></tr>`;
+        incBox.hidden = true;
+        document.getElementById("cov-banner").hidden = true;
         return;
       }
-      body.innerHTML = rows.map((r) => `
+      body.innerHTML = rows.length ? rows.map((r) => `
         <tr>
-          <td>${olvEsc(r.name)}${!r.hasRecipe ? `<span class="no-recipe-warn">${olvIcon("warning")} لا توجد وصفة محددة — التكلفة غير محسوبة</span>` : ""}</td>
+          <td>${olvEsc(r.name)}</td>
           <td>${r.qty}</td>
           <td>${olvFormatMoney(r.revenue)}</td>
           <td>${olvFormatMoney(r.cost)}</td>
           <td class="${r.margin < 0 ? "margin-negative" : ""}">${olvFormatMoney(r.margin)}</td>
           <td>${r.marginPct != null ? r.marginPct.toFixed(0) + "%" : "—"}</td>
         </tr>
+      `).join("") : `<tr class="empty-row"><td colspan="6">ما في أصناف مكتملة البيانات بهالفترة</td></tr>`;
+      incBox.hidden = !inc.length;
+      incBody.innerHTML = inc.map((r) => `
+        <tr>
+          <td>${olvEsc(r.name)}</td>
+          <td>${r.qty}</td>
+          <td>${olvFormatMoney(r.revenue)}</td>
+          <td><span class="no-recipe-warn" style="display:inline">${olvIcon("warning")} ${r.hasRecipe ? "مادة بالوصفة بدون سعر شراء" : "ما إلها وصفة"}</span></td>
+        </tr>
       `).join("");
+      const tot = all.reduce((s, r) => s + r.revenue, 0);
+      const done = rows.reduce((s, r) => s + r.revenue, 0);
+      const pct = tot > 0 ? Math.round((done / tot) * 100) : 0;
+      const ban = document.getElementById("cov-banner");
+      ban.hidden = false;
+      ban.className = "cov-banner " + (pct < 80 ? "low" : "ok");
+      ban.textContent = `بيانات التكلفة مكتملة لـ ${rows.length} من ${all.length} صنف (${pct}% من إيراد الأصناف). ${pct < 80 ? "الأرقام تحت للأصناف المكتملة بس؛ الباقي مش مفسَّر كربح." : ""}`;
     }
 
     // حركة الدرج: اللي طلع من درج الكاش حسب تحديد الموظف وقت الإدخال (from_drawer)، ومشتريات الفواتير لحالها
@@ -817,8 +854,8 @@
         const prof = computeProfitability(sales);
         const stockBuys = (expenses || []).filter((r) => r.expense_categories && r.expense_categories.name === "مشتريات ومخزون")
           .reduce((s, r) => s + Number(r.amount), 0);
-        const { cogs, covPct, est } = olvEstimateProfit({ prof, totalSales, totalExpenses, stockBuys });
-        const covNote = `الوصفات تغطي ${covPct}% من المبيعات، والباقي مقدّر بنفس نسبة التكلفة. كل ما كملت الوصفات صار الرقم أدق. مشتريات المخزون ما انطرحت مرتين.`;
+        const { cogs, covPct, est, itemsDone, itemsTotal } = olvEstimateProfit({ prof, totalSales, totalExpenses, stockBuys });
+        const covNote = `اكتمال بيانات التكلفة: ${covPct}% من إيراد الأصناف (${itemsDone} من ${itemsTotal} صنف: وصفة + سعر لكل مادة). الباقي مقدّر بنفس نسبة التكلفة، فالرقم تقريبي${covPct < 80 ? " ويميل لأعلى من الواقع" : ""}. مشتريات المخزون ما انطرحت مرتين.`;
         document.getElementById("r-cogs").textContent = olvFormatMoney(cogs);
         const estEl = document.getElementById("r-est");
         estEl.textContent = olvFormatMoney(est);

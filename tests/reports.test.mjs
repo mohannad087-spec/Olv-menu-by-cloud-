@@ -80,3 +80,17 @@ test("صفحة التقارير بتستعمل الدوال المختبرة", (
   const s = fs.readFileSync(path.join(ROOT, "accounting", "reports.html"), "utf8");
   for (const fn of ["olvProfitability(", "olvEstimateProfit(", "olvDrawerSplit(", "olvPrimeCost(", "olvExpensesPaid("]) assert.ok(s.includes(fn), fn);
 });
+
+test("صنف وصفته فيها مادة بدون سعر (complete=false) ما بينعدّ مكتمل ولا بيدخل تكلفة الربح التقديري", () => {
+  const cs = new Map([["a", { cost: 1, complete: true }], ["p", { cost: 0.1, complete: false }]]);
+  const prof = c.olvProfitability([{ sale_items: [item("a", 10, 10), item("p", 10, 10)] }], cs);
+  const p = prof.find((r) => r.name === "pp"), a = prof.find((r) => r.name === "pa");
+  assert.equal(p.hasRecipe, true);
+  assert.equal(p.complete, false);
+  assert.equal(a.complete, true);
+  const r = c.olvEstimateProfit({ prof, totalSales: 200, totalExpenses: 0, stockBuys: 0 });
+  assert.equal(r.covPct, 50);
+  assert.equal(r.itemsDone, 1);
+  assert.equal(r.itemsTotal, 2);
+  assert.equal(r.cogs, 20); // تكلفة المكتمل (10) ÷ 50% — مو تكلفة الناقص (1)
+});
