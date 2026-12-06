@@ -178,6 +178,7 @@
   .shf-row .edit-btn:focus-visible{outline:2px solid var(--gold); outline-offset:-2px;}
   .shf-row .edit-btn .icon{width:18px; height:18px;}
   .shf-row.rw{grid-template-columns:minmax(0,1fr) auto auto auto;}
+  .manual.auto{color:var(--danger,#c0392b);}
   .manual{display:inline-block; font-size:10.5px; color:var(--gold-hi); font-weight:700; margin:0 4px; direction:rtl;}
   .shf-edit{padding:2px 10px 14px;}
   .shf-edit .two{display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:10px;}
@@ -737,9 +738,11 @@
     // بصمة الجهاز ما بتنحذف: جسر البصمة بيرجّعها من الجهاز (بيسحب آخر 72 ساعة كل 30 ثانية).
     // بنعلّمها «ملغاة» (source = excluded) وبتضل بالجدول، فالجسر بيتجاهلها والحساب ما بيعدّها. اليدوية بتنحذف عادي
     const EXCLUDED_NOTE = "ملغاة من صفحة الحضور";
+    // بصمة يدوية أو تلقائية (خروج/دخول تقديري): بتنعدّل وبتنحذف فعلياً، عكس بصمة الجهاز
+    const isSoft = (p) => p && (p.source === "manual" || p.source === "auto");
     async function removePunches(list) {
-      const manualIds = list.filter((p) => p.source === "manual").map((p) => p.id);
-      const deviceIds = list.filter((p) => p.source !== "manual").map((p) => p.id);
+      const manualIds = list.filter((p) => isSoft(p)).map((p) => p.id);
+      const deviceIds = list.filter((p) => !isSoft(p)).map((p) => p.id);
       if (manualIds.length) {
         const { error } = await window.supabaseClient.from("employee_punches").delete().in("id", manualIds);
         if (error) throw error;
@@ -752,8 +755,8 @@
     }
     // تغيير وقت بصمة: اليدوية بيتعدّل وقتها، وبصمة الجهاز بتنلغى وبتنضاف مكانها بصمة يدوية بالوقت الجديد
     async function movePunch(p, newIso, profileId) {
-      if (p.source === "manual") {
-        const { error } = await window.supabaseClient.from("employee_punches").update({ punched_at: newIso }).eq("id", p.id);
+      if (isSoft(p)) {
+        const { error } = await window.supabaseClient.from("employee_punches").update({ punched_at: newIso, source: "manual", note: "معدّلة من المدير" }).eq("id", p.id);
         if (error) throw error;
         return;
       }
@@ -904,7 +907,7 @@
     function rowHtml(s) {
       const h = hoursOf(s);
       const canEdit = canManage;
-      const man = (p) => p && p.source === "manual" ? '<span class="manual">يدوي</span>' : "";
+      const man = (p) => p && p.source === "manual" ? '<span class="manual">يدوي</span>' : p && p.source === "auto" ? '<span class="manual auto">تلقائي (تقديري)</span>' : "";
       const editing = editingKey === s.key;
       return `
         <li class="shf${editing ? " edit" : ""}" data-key="${s.key}">
@@ -1234,6 +1237,8 @@
       $("to_date").value = t;
       try {
         await loadProfiles();
+        // نسيان البصمة: أي يوم دوام خلص ببصمة وحدة بينسكّر لحاله بخروج/دخول تقديري حسب معدل الموظف (schema-auto-close-punches.sql)
+        if (canManage) { try { await window.supabaseClient.rpc("auto_close_missing_punches"); } catch (e) { /* ما بيوقف الصفحة */ } }
         await runReport();
       } catch (err) {
         olvShowError(errBox, err);
