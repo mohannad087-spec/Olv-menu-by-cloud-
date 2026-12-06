@@ -364,7 +364,7 @@
   function speak(text, ms = 5000, kind = "") {
     if (!say || !bot || panel && panel.classList.contains("on")) return;
     if (quiet() && !kind) return; // «قليل الحكي»: بيحكي التنبيهات والتذكيرات بس
-    if (Date.now() < holdSay && kind !== "alert") return; // في كلام مهم لسا ظاهر
+    if (Date.now() < holdSay && kind !== "alert" && kind !== "fix") return; // في كلام مهم لسا ظاهر
     if (kind === "must") holdSay = Date.now() + ms;
     say.textContent = text;
     say.classList.toggle("act", kind === "alert" || kind === "fix");
