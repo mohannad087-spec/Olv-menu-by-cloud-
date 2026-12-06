@@ -670,6 +670,8 @@
       $("py-sub").textContent = `لحد ${shortDate(range.to)} (آخر يوم دوام مكتمل، من آخر دفعة لكل موظف)`;
       const employeeId = $("f-employee").value;
       try {
+        // تسكير تلقائي لأيام نسي فيها الموظف البصمة (قبل ما نحسب الساعات)، schema-auto-close-punches.sql
+        if (canManage) { try { await window.supabaseClient.rpc("auto_close_missing_punches"); } catch (e) { /* ما بيوقف الحساب */ } }
         await Promise.all([loadLedger(), loadAdjustments()]);
         // الموظف اللي ما إله دفعة بيبدأ حسابه من أول بصمة بالنظام (مش من أول الشهر المختار)، حتى ما تضيع ساعات الشهر اللي قبل
         const { data: first } = await window.supabaseClient.from("employee_punches").select("punched_at").neq("source", "excluded").order("punched_at", { ascending: true }).limit(1);
