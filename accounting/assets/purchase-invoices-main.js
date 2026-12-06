@@ -1492,7 +1492,12 @@
         const { data } = await window.supabaseClient.from("purchase_invoice_drafts").select("photo_paths").eq("id", id).maybeSingle();
         const { error } = await window.supabaseClient.from("purchase_invoice_drafts").delete().eq("id", id);
         if (error) throw error;
-        if (data) removeDraftFiles(data.photo_paths);
+        if (data && (data.photo_paths || []).length) {
+          // ما بنمسح صورة لسا مسودة ثانية بتستعملها
+          const { data: others } = await window.supabaseClient.from("purchase_invoice_drafts").select("photo_paths");
+          const used = new Set((others || []).flatMap((r) => r.photo_paths || []));
+          removeDraftFiles(data.photo_paths.filter((p) => !used.has(p)));
+        }
       } catch (e) { /* تجاهل: ما بنوقف شي */ }
       await loadDrafts();
     }
