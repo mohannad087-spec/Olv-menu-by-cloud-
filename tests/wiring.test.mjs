@@ -42,3 +42,16 @@ test("payroll.html: تصحيح الساعات بيمر من الدالة الم�
   assert.match(s, /تجاهل تصحيح ساعات/);
   assert.doesNotMatch(s, /reconH: recon\.hours/); // ما بيتطبّق لحاله بدون موافقة
 });
+
+test("audit.html (المدقق الذكي) بتستعمل الفحوصات المختبرة ودوال المبيعات والمصروفات نفسها، وما بتعدّل شي إلا بضغطة", () => {
+  const s = read("audit.html");
+  assert.ok(s.indexOf('src="assets/audit-checks.js"') > s.indexOf('src="assets/finance-calc.js"'));
+  assert.match(s, /olvRunAudit\(data\)/);
+  assert.match(s, /olvAuditFacts\(/);
+  assert.match(s, /olvSummarizeSales\(sales\)/);
+  assert.match(s, /olvExpensesPaid\(db,/);
+  assert.match(s, /olvFetchAll\(/);
+  // التعديل الوحيد بالصفحة: تغيير تصنيف مصروف بزر صريح
+  assert.equal((s.match(/\.update\(/g) || []).length, 1);
+  assert.doesNotMatch(s, /\.delete\(|\.insert\(|\.upsert\(/);
+});

@@ -362,6 +362,7 @@ function olvRenderNav(active) {
         { id: "reports", href: "reports.html", label: "التقارير", icon: "barChart" },
         { id: "leakage", href: "leakage.html", label: "الهدر والرقابة", icon: "warning" },
         { id: "food-cost", href: "food-cost.html", label: "تكلفة الطعام والربح", icon: "barChart" },
+        { id: "audit", href: "audit.html", label: "المدقق الذكي", icon: "sparkle" },
         { id: "data-health", href: "data-health.html", label: "صحة البيانات", icon: "clipboard" },
       ],
     },
