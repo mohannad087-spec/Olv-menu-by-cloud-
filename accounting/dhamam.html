@@ -322,7 +322,8 @@
     async function load() {
       errBox.style.display = "none";
       const since = new Date(Date.now() - 30 * 86400000);
-      const [s, b, ex, ad, sp, ap, cats] = await Promise.all([
+      // كل الطلبات بتنبعت مع بعض (كانت 4 جولات ورا بعض)
+      const [s, b, ex, ad, sp, ap, cats, orx, px, sx] = await Promise.all([
         db().from("suppliers").select("id, name"),
         db().from("supplier_balances").select("supplier_id, balance"),
         db().from("expenses").select("id, amount, description, expense_date, category_id").eq("payment_type", "credit").is("settled_at", null).order("expense_date"),
@@ -330,6 +331,12 @@
         db().from("supplier_transactions").select("id, supplier_id, amount, transaction_date, created_at, description, payment_method").eq("type", "payment").gte("created_at", since.toISOString()).order("created_at", { ascending: false }).limit(60),
         db().from("profiles").select("id, full_name"),
         db().from("expense_categories").select("id, name").order("name"),
+        // جهات أخرى: لو الجدول لسا ما انضاف (schema-receivables.sql) منكمل بدونها
+        db().from("other_receivables").select("*").order("receivable_date"),
+        // ذمم الأشخاص: لو الجدول لسا ما انضاف (schema-person-debts.sql) منكمل بدونها
+        db().from("person_debts").select("*").order("entry_date").order("created_at"),
+        // مصاريف ذمة انسدّدت (آخر 30 يوم): كانت ما بتطلع بالتسديدات
+        db().from("expenses").select("id, amount, description, settled_at, from_drawer, recurring_id").not("settled_at", "is", null).gte("settled_at", since.toISOString()),
       ]);
       catList = (cats.data || []).filter((c) => c.name !== "مشتريات ومخزون");
       [s, b, ex, ad, sp].forEach((r) => { if (r.error) throw r.error; });
@@ -341,21 +348,17 @@
       // مصاريف ذمة: منستثني اللي نازلة من فواتير مشتريات (دينها محسوب عند المورّد)
       const ids = (ex.data || []).map((x) => x.id);
       const viaInv = new Set();
-      for (let i = 0; i < ids.length; i += 100) {
-        const r = await db().from("purchase_invoices").select("expense_id").in("expense_id", ids.slice(i, i + 100));
-        (r.data || []).forEach((x) => viaInv.add(x.expense_id));
-      }
+      const chunks = [];
+      for (let i = 0; i < ids.length; i += 100) chunks.push(ids.slice(i, i + 100));
+      (await Promise.all(chunks.map((c) => db().from("purchase_invoices").select("expense_id").in("expense_id", c))))
+        .forEach((r) => (r.data || []).forEach((x) => viaInv.add(x.expense_id)));
       exps = (ex.data || []).filter((x) => !viaInv.has(x.id));
 
       supCr = (b.data || []).filter((x) => Number(x.balance) < -0.004).map((x) => ({ id: x.supplier_id, name: names.get(x.supplier_id) || "مورّد", credit: r2(-Number(x.balance)) })).sort((a, c) => c.credit - a.credit);
-      // جهات أخرى: لو الجدول لسا ما انضاف (schema-receivables.sql) منكمل بدونها
-      const orx = await db().from("other_receivables").select("*").order("receivable_date");
       const orows = orx.error ? [] : (orx.data || []);
       oth = orows.filter((x) => !x.paid_at).map((x) => ({ ...x, amount: Number(x.amount) }));
       othNames = [...new Set(orows.map((x) => x.party_name))];
       othPaid = orows.filter((x) => x.paid_at && daysAgo(x.paid_at) <= 30).map((x) => ({ at: x.paid_at, who: x.party_name, kind: "in", amount: Number(x.amount), method: x.paid_method, text: x.note || "" }));
-      // ذمم الأشخاص: لو الجدول لسا ما انضاف (schema-person-debts.sql) منكمل بدونها
-      const px = await db().from("person_debts").select("*").order("entry_date").order("created_at");
       perAll = px.error ? [] : (px.data || []);
       const pm = new Map();
       perAll.forEach((r) => {
@@ -367,8 +370,6 @@
       });
       people = [...pm.values()].map((p) => ({ ...p, balance: r2(p.balance) })).sort((a, c) => c.balance - a.balance || a.name.localeCompare(c.name, "ar"));
       perPaid = perAll.filter((r) => r.kind === "payment" && daysAgo(r.created_at) <= 30).map((r) => ({ at: r.created_at, who: r.person_name, kind: "out", amount: Number(r.amount), method: r.method, text: r.note || "" }));
-      // مصاريف ذمة انسدّدت (آخر 30 يوم): كانت ما بتطلع بالتسديدات
-      const sx = await db().from("expenses").select("id, amount, description, settled_at, from_drawer, recurring_id").not("settled_at", "is", null).gte("settled_at", since.toISOString());
       const expPaid = (sx.error ? [] : (sx.data || [])).map((x) => ({ at: x.settled_at, who: x.description || "مصروف ذمة", kind: "out", amount: Number(x.amount), method: "cash", text: "", src: x.from_drawer ? "من الدرج" : "خارجي" }));
       const pn = new Map(((ap.data) || []).map((x) => [x.id, x.full_name]));
       // دفعات مباشرة (paid_at) ما بتنعد ذمة. لو العمود لسا ما انضاف، الكل بينعد

@@ -30,3 +30,26 @@ test("خطأ بصفحة بيرجع الخطأ (ما بنعرض رقم ناقص)"
   assert.equal(r.data, null);
   assert.ok(r.error);
 });
+
+test("الصفحات المتوازية: نفس الصفوف بنفس الترتيب بالضبط (16777 صنف = شهر كامل) وعلى حدود الدفعات", async () => {
+  for (const total of [16777, 7000, 7001, 6999, 13000, 1001]) {
+    const r = await c.olvFetchAll(fakeQuery(total));
+    assert.equal(r.error, null);
+    assert.equal(r.data.length, total, String(total));
+    assert.ok(r.data.every((x, i) => x.id === i + 1), `ترتيب ${total}`);
+  }
+});
+
+test("أسرع: شهر كامل (17 صفحة) بياخد 4 جولات بدل 17", async () => {
+  const all = Array.from({ length: 16777 }, (_, i) => ({ id: i + 1 }));
+  let inflight = 0, waves = 0;
+  const build = () => ({ range: async (a, b) => {
+    if (inflight++ === 0) waves++;
+    await new Promise((r) => setTimeout(r, 5));
+    inflight--;
+    return { data: all.slice(a, b + 1), error: null };
+  } });
+  const r = await c.olvFetchAll(build);
+  assert.equal(r.data.length, 16777);
+  assert.ok(waves <= 4, `جولات ${waves}`);
+});
