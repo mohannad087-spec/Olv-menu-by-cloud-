@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>المدقق الذكي — محاسبة OLV</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@300;400;500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/theme.css">
+<style>
+  /* المدقق الذكي (2026-12-06): درجة دقة ← رأي المدقق (ذكاء) + اسأل عن أرقامك ← الملاحظات مرتبة بالخطورة ← الفحوصات السليمة
+     القواعد بـ design-system/olv/pages/audit.md . الحسابات بـ assets/audit-checks.js (عليها اختبارات) */
+  .wrap.au-wrap{max-width:var(--page-max);}
+  .au-head h1{font-size:clamp(24px,4vw,34px);font-weight:800;line-height:1.15;margin:4px 0 0;display:flex;align-items:center;gap:10px;}
+  .au-head h1 .icon{width:30px;height:30px;color:var(--life-5);}
+  .au-sub{color:var(--muted);font-size:13.5px;margin:4px 0 14px;line-height:1.6;}
+  .au-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px;}
+  .au-chip{min-height:44px;padding:0 16px;border-radius:999px;border:1px solid var(--hair);background:var(--ink-2);color:var(--paper);font:inherit;font-size:14px;cursor:pointer;transition:transform .08s;}
+  .au-chip[aria-pressed="true"]{background:var(--gold);border-color:var(--gold);color:var(--on-gold);font-weight:700;}
+  .au-chip:focus-visible,.au-q:focus-visible{outline:2px solid var(--gold);outline-offset:2px;}
+  .au-chip:active{transform:scale(.97);}
+  .au-bar .au-when{color:var(--muted);font-size:12.5px;margin-inline-start:auto;}
+
+  .au-top{display:grid;grid-template-columns:minmax(260px,340px) minmax(0,1fr);gap:14px;margin-bottom:14px;}
+  @media (max-width:900px){.au-top{grid-template-columns:1fr;}}
+  .au-top>.group{margin-bottom:0;min-width:0;}
+  .au-score{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;}
+  .au-ring{position:relative;width:168px;height:168px;}
+  .au-ring svg{width:100%;height:100%;transform:rotate(-90deg);}
+  .au-ring .trk{stroke:var(--ink-3);}
+  .au-ring .val{stroke:var(--sc,var(--ok));transition:stroke-dashoffset 1.1s var(--spring,cubic-bezier(.2,.8,.2,1));}
+  .au-ring .num{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;}
+  .au-ring .num b{font-size:46px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1;color:var(--paper);}
+  .au-ring .num span{font-size:12.5px;color:var(--muted);margin-top:4px;}
+  .au-grade{font-weight:800;font-size:17px;color:var(--sc,var(--ok));}
+  .au-stake{font-size:13px;color:var(--muted);line-height:1.6;}
+  .au-stake b{color:var(--paper);font-variant-numeric:tabular-nums;}
+  .au-areas{width:100%;display:flex;flex-direction:column;gap:8px;margin-top:4px;}
+  .au-area{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;font-size:13px;text-align:start;}
+  .au-area .t{height:8px;border-radius:999px;background:var(--ink-3);overflow:hidden;}
+  .au-area .t i{display:block;height:100%;border-radius:inherit;background:var(--ac,var(--ok));transform-origin:right;animation:au-grow .9s var(--spring,ease) both;}
+  .au-area .n{font-weight:700;font-variant-numeric:tabular-nums;min-width:30px;text-align:end;}
+  @keyframes au-grow{from{transform:scaleX(0);}to{transform:scaleX(1);}}
+
+  .au-ai h2,.au-ask h2{display:flex;align-items:center;gap:8px;}
+  .au-tag{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:700;color:var(--life-5);background:var(--life-5b);border-radius:999px;padding:3px 10px;margin-inline-start:auto;}
+  .au-tag .icon{width:12px;height:12px;}
+  .au-headline{font-size:18px;font-weight:800;line-height:1.5;margin:2px 0 6px;}
+  .au-summary{font-size:14.5px;line-height:1.85;margin:0 0 12px;}
+  .au-actions{list-style:none;margin:0 0 10px;padding:0;display:flex;flex-direction:column;gap:8px;counter-reset:a;}
+  .au-actions li{counter-increment:a;display:grid;grid-template-columns:30px 1fr;gap:4px 10px;padding:12px;border-radius:14px;background:var(--ink-3);}
+  .au-actions li::before{content:counter(a);grid-row:span 2;width:30px;height:30px;border-radius:50%;background:var(--gold);color:var(--on-gold);font-weight:800;display:flex;align-items:center;justify-content:center;font-size:14px;}
+  .au-actions b{font-size:14.5px;}
+  .au-actions span{font-size:13.5px;color:var(--muted);line-height:1.7;}
+  .au-insights{margin:6px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px;}
+  .au-insights li{font-size:13.5px;line-height:1.7;padding-inline-start:18px;position:relative;}
+  .au-insights li::before{content:"";position:absolute;inset-inline-start:2px;top:.7em;width:7px;height:7px;border-radius:50%;background:var(--life-5);}
+  .au-ai-foot{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px;color:var(--muted);font-size:12px;}
+  .au-ai-foot .btn{margin-inline-start:auto;}
+  .au-wait{color:var(--muted);font-size:14px;line-height:1.8;}
+  .au-wait .dots::after{content:"";animation:au-dots 1.2s steps(4) infinite;}
+  @keyframes au-dots{0%{content:"";}25%{content:".";}50%{content:"..";}75%{content:"...";}}
+
+  .au-ask .au-chat{display:flex;flex-direction:column;gap:10px;max-height:420px;overflow-y:auto;margin-bottom:10px;}
+  .au-msg{max-width:88%;padding:10px 14px;border-radius:16px;font-size:14.5px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere;}
+  .au-msg.me{align-self:flex-start;background:var(--gold);color:var(--on-gold);border-bottom-right-radius:6px;}
+  .au-msg.ai{align-self:flex-end;background:var(--ink-3);border-bottom-left-radius:6px;}
+  .au-msg.ai.err{color:var(--danger-hi);}
+  .au-sugg{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;}
+  .au-sugg button{min-height:40px;padding:0 12px;border-radius:999px;border:1px dashed var(--hair);background:transparent;color:var(--paper);font:inherit;font-size:13px;cursor:pointer;}
+  .au-sugg button:hover{border-style:solid;}
+  @media (max-width:560px){.au-sugg{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-inline:-4px;padding:0 4px 2px;}.au-sugg::-webkit-scrollbar{display:none;}.au-sugg button{flex:none;}}
+  .au-form{display:flex;gap:8px;}
+  .au-q{flex:1;min-width:0;min-height:48px;font:inherit;font-size:16px;border-radius:14px;border:1px solid var(--hair);background:var(--ink-2);color:var(--paper);padding:0 14px;}
+
+  .au-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-bottom:14px;align-items:start;}
+  @media (max-width:900px){.au-list{grid-template-columns:1fr;}}
+  .au-list>.group{min-width:0;}
+  .au-list>.au-full{grid-column:1/-1;}
+  .au-f{margin-bottom:0;border-inline-start:4px solid var(--fc,var(--hair));}
+  .au-f.high{--fc:var(--danger);} .au-f.mid{--fc:var(--life-4);} .au-f.low{--fc:var(--life-2);}
+  .au-fh{display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap;}
+  .au-fh h3{margin:0;font-size:17px;font-weight:800;flex:1;min-width:200px;line-height:1.4;}
+  .au-sev{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:800;border-radius:999px;padding:4px 10px;color:var(--fc);background:color-mix(in srgb,var(--fc) 12%,transparent);white-space:nowrap;}
+  .au-sev .icon{width:13px;height:13px;}
+  .au-fn{font-size:13px;color:var(--muted);margin-top:4px;}
+  .au-fn b{color:var(--paper);font-variant-numeric:tabular-nums;}
+  .au-why{font-size:13.5px;line-height:1.75;margin:8px 0 0;}
+  .au-cause{display:flex;gap:6px;font-size:13.5px;line-height:1.7;margin:8px 0 0;padding:8px 12px;border-radius:12px;background:var(--life-5b);}
+  .au-cause .icon{width:15px;height:15px;flex:none;margin-top:4px;color:var(--life-5);}
+  .au-rows{margin-top:8px;}
+  .au-row{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:9px 0;border-bottom:1px solid var(--hair-soft);}
+  .au-row:last-child{border-bottom:0;}
+  .au-row .l{font-weight:700;font-size:14px;overflow-wrap:anywhere;}
+  .au-row .v{font-weight:800;font-variant-numeric:tabular-nums;}
+  .au-row small{grid-column:1/-1;color:var(--muted);font-size:12.5px;line-height:1.5;overflow-wrap:anywhere;}
+  .au-row .fixit{grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;}
+  .au-facts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;}
+  .au-facts a.btn{text-decoration:none;}
+  .au-ok{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;}
+  .au-ok div{display:flex;align-items:center;gap:8px;font-size:13.5px;padding:8px 10px;border-radius:12px;background:var(--ink-3);}
+  .au-ok .icon{width:16px;height:16px;color:var(--ok);flex:none;}
+  .au-empty{text-align:center;padding:26px 10px;font-size:16px;font-weight:700;color:var(--ok);}
+  @media (prefers-reduced-motion: reduce){.au-chip{transition:none;}.au-chip:active{transform:none;}.au-ring .val{transition:none;}.au-area .t i{animation:none;}.au-wait .dots::after{animation:none;content:"...";}}
+  @media print{#olv-nav,.au-bar,.au-ask,.au-ai-foot,.au-facts,.btn{display:none !important;}}
+</style>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#fbf9ff">
+<link rel="apple-touch-icon" href="assets/icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="محاسبة OLV">
+<script>
+(function(){
+  function computeTheme(){
+    var mode = localStorage.getItem('olv_theme_mode_v2') || 'light';
+    var hour = new Date().getHours();
+    return mode === 'auto' ? (hour >= 6 && hour < 18 ? 'light' : 'dark') : mode;
+  }
+  function applyCustomTheme(){
+    var root = document.documentElement.style;
+    var props = ['--ink', '--ink-2', '--ink-3', '--paper', '--muted', '--hair', '--hair-soft',
+      '--overlay-bg', '--gold', '--gold-hi', '--gold-dp', '--gold-rgb', '--on-gold'];
+    try {
+      var raw = localStorage.getItem('olv_custom_theme_v2');
+      var t = raw ? JSON.parse(raw) : null;
+      if (!t) {
+        props.forEach(function (p) { root.removeProperty(p); });
+        return false;
+      }
+      document.documentElement.setAttribute('data-theme', t.isDark ? 'dark' : 'light');
+      root.setProperty('--ink', t.ink);
+      root.setProperty('--ink-2', t.ink2);
+      root.setProperty('--ink-3', t.ink3);
+      root.setProperty('--paper', t.paper);
+      root.setProperty('--muted', t.muted);
+      root.setProperty('--hair', t.hair);
+      root.setProperty('--hair-soft', t.hairSoft);
+      root.setProperty('--overlay-bg', t.overlayBg);
+      root.setProperty('--gold', t.gold);
+      root.setProperty('--gold-hi', t.goldHi);
+      root.setProperty('--gold-dp', t.goldDp);
+      root.setProperty('--gold-rgb', t.goldRgb);
+      root.setProperty('--on-gold', t.onGold);
+      return true;
+    } catch (e) {
+      props.forEach(function (p) { root.removeProperty(p); });
+      return false;
+    }
+  }
+  window.olvApplyTheme = function(){
+    var theme = computeTheme();
+    document.documentElement.setAttribute('data-theme', theme);
+    window.olvCustomThemeActive = applyCustomTheme();
+  };
+  window.olvApplyTheme();
+})();
+</script>
+</head>
+<body class="nm-page">
+  <div id="olv-nav"></div>
+  <div class="wrap au-wrap">
+    <div class="err" id="err"></div>
+    <header class="au-head">
+      <h1><span id="h-ic"></span>المدقق الذكي</h1>
+      <div class="au-sub">بيراجع كل أرقام المحل (مبيعات، درج، موردين، مصروفات، تكلفة) وبيطلّع أي شي مش راكب، وبيشرحلك بالذكاء الاصطناعي شو تعمل. للمالك والمدير بس، وما بيغيّر شي لحاله.</div>
+    </header>
+
+    <div class="au-bar" role="group" aria-label="الفترة">
+      <button class="au-chip" type="button" data-p="7">آخر 7 أيام</button>
+      <button class="au-chip" type="button" data-p="30">آخر 30 يوم</button>
+      <button class="au-chip" type="button" data-p="month">هذا الشهر</button>
+      <button class="au-chip" type="button" data-p="prev">الشهر الماضي</button>
+      <button class="au-chip" type="button" data-p="90">آخر 90 يوم</button>
+      <span class="au-when" id="when"></span>
+    </div>
+
+    <div class="au-top">
+      <section class="group au-score" aria-live="polite">
+        <div class="au-ring" id="ring">
+          <svg viewBox="0 0 120 120" aria-hidden="true"><circle class="trk" cx="60" cy="60" r="52" fill="none" stroke-width="12"/><circle class="val" id="ring-val" cx="60" cy="60" r="52" fill="none" stroke-width="12" stroke-linecap="round" stroke-dasharray="326.73" stroke-dashoffset="326.73"/></svg>
+          <div class="num"><b id="score">—</b><span>درجة دقة الأرقام</span></div>
+        </div>
+        <div class="au-grade" id="grade">جاري التحميل...</div>
+        <div class="au-stake" id="stake"></div>
+        <div class="au-areas" id="areas"></div>
+      </section>
+      <section class="group au-ai" id="ai-box">
+        <h2><span id="ai-ic"></span> رأي المدقق <span class="au-tag"><span id="ai-tag-ic"></span>ذكاء اصطناعي</span></h2>
+        <div id="ai-body"><div class="au-wait">جاري التحميل...</div></div>
+      </section>
+    </div>
+
+    <section class="group au-ask">
+      <h2><span id="ask-ic"></span> اسأل عن أرقامك <span class="au-tag"><span id="ask-tag-ic"></span>ذكاء اصطناعي</span></h2>
+      <div class="au-sugg" id="sugg">
+        <button type="button">قديش صافي الكاش بهالفترة؟</button>
+        <button type="button">وين راحت أغلب المصاري؟</button>
+        <button type="button">شو أقوى وأضعف يوم بالأسبوع؟</button>
+        <button type="button">أي صنف بيجيب أكتر دخل؟</button>
+        <button type="button">كيف المبيعات مقارنة بالفترة اللي قبل؟</button>
+        <button type="button">ليش في عجز بالدرج؟</button>
+      </div>
+      <div class="au-chat" id="chat" aria-live="polite"></div>
+      <form class="au-form" id="ask-form">
+        <input class="au-q" id="q" type="text" maxlength="400" autocomplete="off" placeholder="مثلاً: قديش صرفت رواتب هالشهر؟" aria-label="سؤالك عن الأرقام">
+        <button class="btn gold" type="submit" id="ask-go">اسأل</button>
+      </form>
+    </section>
+
+    <h2 style="font-size:19px;margin:18px 0 10px;" id="list-title">الملاحظات</h2>
+    <div class="au-list" id="list"><div class="group au-full"><div class="au-wait">جاري التحميل...</div></div></div>
+    <section class="group" id="cats-box">
+      <h2><span id="cats-ic"></span> تصنيفات المصاريف <span class="au-tag"><span id="cats-tag-ic"></span>ذكاء اصطناعي</span></h2>
+      <p class="au-why" style="margin-top:0;">الذكاء بيقرا وصف كل مصروف بالفترة وبيطلّع اللي تصنيفه يمكن غلط (مثلاً «توصيل» تحت «إيجار»)، حتى تقرير «وين راحت المصاري» يطلع صح. ما بيتغيّر شي إلا بضغطة منك.</p>
+      <div class="au-facts" id="cats-bar"><button class="btn small gold" type="button" data-cats>افحص التصنيفات</button></div>
+    </section>
+    <section class="group" id="ok-box" hidden>
+      <h2><span id="ok-ic"></span> فحوصات سليمة</h2>
+      <div class="au-ok" id="ok"></div>
+    </section>
+  </div>
+  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3"></script>
+  <script defer src="config.js"></script>
+  <script defer src="assets/offline-queue.js"></script>
+  <script defer src="assets/supabase-client.js"></script>
+  <script defer src="assets/finance-calc.js"></script>
+  <script defer src="assets/auth-guard.js"></script>
+  <script defer src="assets/audit-checks.js"></script>
+  <script defer src="assets/layout.js"></script>
+  <script defer src="assets/notify-sound.js"></script>
+  <script defer src="assets/connection-status.js"></script>
+  <script defer src="assets/incoming-orders-poll.js"></script>
+  <script defer src="assets/low-stock-poll.js"></script>
+  <script defer src="assets/menu-stock-sync.js"></script>
+  <script defer src="assets/print-health.js"></script>
+  <script>
+  document.addEventListener("DOMContentLoaded", () => {
+    olvRenderNav("audit");
+    const $ = (id) => document.getElementById(id);
+    const esc = (v) => olvEsc(v);
+    const money = (n) => olvFormatMoney(n);
+    const db = window.supabaseClient;
+    const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    $("h-ic").innerHTML = olvIcon("sparkle");
+    ["ai-ic", "ai-tag-ic", "ask-tag-ic"].forEach((id) => { $(id).innerHTML = olvIcon("sparkle"); });
+    $("ask-ic").innerHTML = olvIcon("message");
+    $("ok-ic").innerHTML = olvIcon("checkCircle");
+    $("cats-ic").innerHTML = olvIcon("tag");
+    $("cats-tag-ic").innerHTML = olvIcon("sparkle");
+
+    // كل الفحوصات (لعرض السليم منها كمان)
+    const CHECKS = {
+      open_tabs: "طاولات مفتوحة من أيام سابقة", underpaid: "بيعات مدفوعها أقل من أصنافها", dup_sales: "بيعات مكررة", sale_dates: "تاريخ البيعة",
+      drawer_diffs: "عجز وزيادة الدرج", unclosed_days: "كاش ما دخل بتقفيل", dup_supplier_payments: "دفعات موردين مكررة", negative_balances: "أرصدة موردين بالسالب",
+      invoice_totals: "مجاميع فواتير المشتريات", invoice_expense: "مصروف كل فاتورة", dup_invoices: "فواتير مكررة", date_typos: "تواريخ الفواتير والمصروفات",
+      salary_double: "رواتب منحسبة مرتين", dup_expenses: "مصروفات مكررة", uncategorized: "تصنيف المصروفات", cost_data: "بيانات التكلفة",
+    };
+    const SEV = { high: ["مهم", "warning"], mid: ["انتبه", "warning"], low: ["ملاحظة", "note"] };
+    const AREA_COLOR = { sales: "var(--life-1)", drawer: "var(--life-6)", suppliers: "var(--life-4)", expenses: "var(--life-3)", cost: "var(--life-5)" };
+
+    // ---------- الفترة ----------
+    const day = (d) => d.toISOString().slice(0, 10);
+    const shift = (s, n) => { const t = new Date(s + "T12:00:00Z"); t.setUTCDate(t.getUTCDate() + n); return day(t); };
+    function range(p) {
+      const today = olvToday();
+      if (p === "month") return { from: today.slice(0, 8) + "01", to: today };
+      if (p === "prev") {
+        const first = today.slice(0, 8) + "01";
+        const to = shift(first, -1);
+        return { from: to.slice(0, 8) + "01", to };
+      }
+      return { from: shift(today, -(Number(p) - 1)), to: today };
+    }
+    let period = localStorage.getItem("olv_audit_period") || "30";
+    let seq = 0, current = null;
+
+    // ---------- جلب البيانات ----------
+    const all = async (build) => { const r = await olvFetchAll(build); if (r.error) throw r.error; return r.data || []; };
+    async function byIds(table, cols, col, ids) {
+      const out = [];
+      const list = [...new Set(ids)].filter(Boolean);
+      for (let i = 0; i < list.length; i += 150) {
+        const { data, error } = await db.from(table).select(cols).in(col, list.slice(i, i + 150)).limit(5000);
+        if (error) throw error;
+        out.push(...(data || []));
+      }
+      return out;
+    }
+    const merge = (...lists) => { const m = new Map(); lists.flat().forEach((r) => m.set(r.id, r)); return [...m.values()]; };
+
+    async function load(from, to) {
+      const today = olvToday();
+      const SALE = "id, entry_date, created_at, created_by, settled_at, status, tab_open, cash_amount, card_amount, delivery_amount, discount_amount, order_no, order_type, table_number, notes";
+      const EXP = "id, expense_date, created_at, amount, category_id, description, payroll_payment_id, recurring_id, payment_type, settled_at, from_drawer";
+      const INV = "id, supplier_id, invoice_no, invoice_date, created_at, total_amount, paid_amount, payment_type, status, tax_amount, expense_id";
+      const len = Math.round((Date.parse(to) - Date.parse(from)) / 864e5) + 1;
+      const pFrom = shift(from, -len), pTo = shift(from, -1);
+      const [sales, tabs, items, closings, payments, balances, suppliers, invA, invB, expA, expB, categories, ingredients, recipeLinks, prevSales, paid] = await Promise.all([
+        all(() => db.from("sales_entries").select(SALE).gte("entry_date", from).lte("entry_date", to).order("id")),
+        all(() => db.from("sales_entries").select(SALE).eq("tab_open", true).neq("status", "voided").order("id")),
+        all(() => db.from("sale_items").select("sale_id, product_id, product_name, qty, unit_price, addons_total, status").gte("created_at", shift(from, -1) + "T00:00:00Z").lt("created_at", shift(to, 2) + "T00:00:00Z").order("id")),
+        all(() => db.from("cash_closings").select("closing_date, created_at, opening_balance, expected_closing, actual_closing, difference").gte("closing_date", from).lte("closing_date", to).order("id")),
+        all(() => db.from("supplier_transactions").select("id, supplier_id, amount, transaction_date, payment_method").eq("type", "payment").gte("transaction_date", from).lte("transaction_date", to).order("id")),
+        all(() => db.from("supplier_balances").select("supplier_id, total_invoiced, total_paid, balance").order("supplier_id")),
+        all(() => db.from("suppliers").select("id, name").order("id")),
+        all(() => db.from("purchase_invoices").select(INV).gte("invoice_date", from).lte("invoice_date", to).order("id")),
+        all(() => db.from("purchase_invoices").select(INV).gte("created_at", from + "T00:00:00Z").lt("created_at", shift(to, 1) + "T00:00:00Z").order("id")),
+        all(() => db.from("expenses").select(EXP).gte("expense_date", from).lte("expense_date", to).order("id")),
+        all(() => db.from("expenses").select(EXP).gte("created_at", from + "T00:00:00Z").lt("created_at", shift(to, 1) + "T00:00:00Z").order("id")),
+        all(() => db.from("expense_categories").select("id, name").order("id")),
+        all(() => db.from("ingredients").select("id, name, unit, unit_price, current_stock").order("id")),
+        all(() => db.from("product_ingredients").select("ingredient_id").order("id")),
+        all(() => db.from("sales_entries").select("status, cash_amount, card_amount, delivery_amount, notes, order_type").gte("entry_date", pFrom).lte("entry_date", pTo).order("id")),
+        olvExpensesPaid(db, "amount, expense_categories(name)", from, to),
+      ]);
+      if (paid.error) throw paid.error;
+      const invoices = merge(invA, invB);
+      const expenses = merge(expA, expB);
+      const known = new Set(expenses.map((e) => e.id));
+      const [lines, linkedMissing] = await Promise.all([
+        byIds("purchases", "invoice_id, total_amount", "invoice_id", invoices.map((i) => i.id)),
+        byIds("expenses", EXP, "id", invoices.map((i) => i.expense_id).filter((id) => id && !known.has(id))),
+      ]);
+      // أصناف الطاولات المفتوحة القديمة (برا نافذة الأصناف)
+      const inRange = new Set(sales.map((s) => s.id));
+      const oldTabs = tabs.filter((t) => !inRange.has(t.id));
+      const tabItems = oldTabs.length ? await byIds("sale_items", "sale_id, product_id, product_name, qty, unit_price, addons_total, status", "sale_id", oldTabs.map((t) => t.id)) : [];
+      const saleIds = new Set([...sales, ...oldTabs].map((s) => s.id));
+      const periodItems = items.filter((i) => inRange.has(i.sale_id));
+      const data = {
+        today, sales: [...sales, ...oldTabs], items: [...items.filter((i) => saleIds.has(i.sale_id)), ...tabItems], closings, payments, balances, suppliers,
+        invoices, lines, expenses, linkedExpenses: [...expenses, ...linkedMissing], categories, ingredients, recipeLinks,
+      };
+      const audit = olvRunAudit(data);
+      const sum = olvSummarizeSales(sales);
+      const prev = olvSummarizeSales(prevSales);
+      const facts = olvAuditFacts({ from, to, sum, expenses: paid.data, items: periodItems, closings, balances, prev: { total: prev.total, count: prev.count }, audit });
+      return { from, to, audit, facts, expenses, categories, invoices };
+    }
+
+    // ---------- العرض ----------
+    function grade(s) {
+      if (s >= 90) return ["أرقامك دقيقة", "var(--ok)"];
+      if (s >= 75) return ["جيدة، في كم شغلة", "var(--life-2)"];
+      if (s >= 50) return ["بدها انتباه", "var(--life-4)"];
+      return ["في أخطاء لازم تتصلّح", "var(--danger)"];
+    }
+    function renderScore(a) {
+      const [g, c] = grade(a.score);
+      $("score").textContent = a.score;
+      $("grade").textContent = g;
+      $("ring").style.setProperty("--sc", c);
+      $("grade").style.setProperty("--sc", c);
+      requestAnimationFrame(() => { $("ring-val").style.strokeDashoffset = String(326.73 * (1 - a.score / 100)); });
+      const stake = a.findings.filter((f) => f.sev !== "low").reduce((t, f) => t + f.amount, 0);
+      $("stake").innerHTML = a.findings.length
+        ? `${a.findings.length} ملاحظة${stake > 0 ? ` · مبالغ بدها مراجعة <b dir="ltr">${money(stake)}</b>` : ""}`
+        : "ولا ملاحظة بهالفترة";
+      $("areas").innerHTML = Object.entries(OLV_AUDIT_AREAS).map(([k, label]) => {
+        const s = a.areas[k].score;
+        return `<div class="au-area" style="--ac:${s >= 90 ? "var(--ok)" : AREA_COLOR[k]}"><span>${esc(label)}</span><span class="t" role="img" aria-label="${esc(label)} ${s} من 100"><i style="width:${s}%"></i></span><span class="n">${s}</span></div>`;
+      }).join("");
+    }
+
+    function rowHtml(r) {
+      return `<div class="au-row"><span class="l">${esc(r.label)}</span><span class="v" dir="ltr">${r.amount ? money(r.amount) : ""}</span>${r.sub ? `<small>${esc(r.sub)}</small>` : ""}</div>`;
+    }
+    function renderFindings(a) {
+      const shown = 5;
+      $("list-title").textContent = a.findings.length ? `الملاحظات (${a.findings.length})` : "الملاحظات";
+      $("list").innerHTML = a.findings.length ? a.findings.map((f) => {
+        const [sevLabel, sevIcon] = SEV[f.sev];
+        const more = f.rows.length - shown;
+        return `<section class="group au-f ${f.sev}" data-id="${esc(f.id)}">
+          <div class="au-fh"><h3>${esc(f.title)}</h3><span class="au-sev">${olvIcon(sevIcon)}${sevLabel}</span></div>
+          <div class="au-fn">${esc(OLV_AUDIT_AREAS[f.area])} · <b>${f.count}</b> ${f.count === 1 ? "حالة" : "حالات"}${f.amount > 0 ? ` · <b dir="ltr">${money(f.amount)}</b>` : ""}</div>
+          <p class="au-why">${esc(f.why)}</p>
+          <div class="au-cause-slot"></div>
+          <div class="au-rows">${f.rows.slice(0, shown).map(rowHtml).join("")}<div class="au-more" hidden>${f.rows.slice(shown, 200).map(rowHtml).join("")}</div></div>
+          <div class="au-facts">
+            ${more > 0 ? `<button class="btn small" type="button" data-more>عرض الكل (${f.rows.length})</button>` : ""}
+            <a class="btn small gold" href="${esc(f.fix.href)}">صلّحها من ${esc(f.fix.label)}</a>
+          </div>
+        </section>`;
+      }).join("") : `<div class="group au-full"><div class="au-empty">✓ ما في ولا ملاحظة. أرقام هالفترة نظيفة.</div></div>`;
+      const ids = new Set(a.findings.map((f) => f.id));
+      const ok = Object.entries(CHECKS).filter(([id]) => !ids.has(id));
+      $("ok-box").hidden = !ok.length;
+      $("ok").innerHTML = ok.map(([, t]) => `<div>${olvIcon("checkCircle")}<span>${esc(t)}</span></div>`).join("");
+    }
+    $("list").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-more]");
+      if (!b) return;
+      const box = b.closest(".au-f").querySelector(".au-more");
+      box.hidden = !box.hidden;
+      b.textContent = box.hidden ? b.textContent.replace("إخفاء", "عرض الكل") : "إخفاء";
+    });
+
+    // ---------- الذكاء الاصطناعي ----------
+    async function callAI(body) {
+      if (!navigator.onLine) throw new Error("الذكاء الاصطناعي بيحتاج إنترنت");
+      const { data: { session } } = await db.auth.getSession();
+      const cfg = window.OLV_ACCOUNTING_CONFIG || {};
+      const res = await fetch(cfg.SUPABASE_URL.replace(/\/$/, "") + "/functions/v1/ai-auditor", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: "Bearer " + (session && session.access_token), apikey: cfg.SUPABASE_ANON_KEY },
+        body: JSON.stringify(body),
+      });
+      if (res.status === 404) throw new Error("خدمة المدقق الذكي لسا مش منشورة على السيرفر");
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok || !out.ok) throw new Error(out.error || "ما قدر المدقق يرد (" + res.status + ")");
+      return out;
+    }
+    // كتابة تدريجية للنص (مثل ما حدا عم يكتب)، وبدون حركة لمين طالب حركة أقل
+    function typeInto(el, text) {
+      if (reduce || text.length < 40) { el.textContent = text; return; }
+      let i = 0;
+      const step = () => { i = Math.min(text.length, i + 4); el.textContent = text.slice(0, i); if (i < text.length) requestAnimationFrame(step); };
+      step();
+    }
+    const hash = (s) => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
+    const aiKey = (c) => "olv_audit_ai_v1:" + c.from + ":" + c.to + ":" + hash(JSON.stringify(c.facts.audit) + c.facts.sales.total + c.facts.expenses_paid.total);
+
+    function renderAI(r, c, cachedAt) {
+      $("ai-body").innerHTML = `
+        <div class="au-headline" id="ai-h"></div>
+        <p class="au-summary">${esc(r.summary)}</p>
+        ${r.actions && r.actions.length ? `<ol class="au-actions">${r.actions.map((x) => `<li><b>${esc(x.title)}</b><span>${esc(x.detail)}</span></li>`).join("")}</ol>` : ""}
+        ${r.insights && r.insights.length ? `<ul class="au-insights">${r.insights.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+        <div class="au-ai-foot"><span>كتبه الذكاء الاصطناعي من أرقامك. الأرقام محسوبة بالبرنامج، بس راجع أي قرار قبل ما تنفّذه.${cachedAt ? " (من " + new Date(cachedAt).toLocaleTimeString("ar", { hour: "numeric", minute: "2-digit", numberingSystem: "latn" }) + ")" : ""}</span>
+          <button class="btn small" type="button" id="ai-again">${olvIcon("refresh")} اكتبه من جديد</button></div>`;
+      typeInto($("ai-h"), r.headline || "");
+      $("ai-again").onclick = () => explain(c, true);
+      // سبب محتمل تحت كل ملاحظة
+      (r.notes || []).forEach((n) => {
+        const slot = document.querySelector(`.au-f[data-id="${CSS.escape(n.id)}"] .au-cause-slot`);
+        if (slot && n.cause) slot.innerHTML = `<div class="au-cause">${olvIcon("sparkle")}<span>${esc(n.cause)}</span></div>`;
+      });
+    }
+    async function explain(c, force) {
+      const key = aiKey(c);
+      if (!force) {
+        try {
+          const hit = JSON.parse(localStorage.getItem(key) || "null");
+          if (hit && Date.now() - hit.at < 6 * 3600e3) { renderAI(hit.r, c, hit.at); return; }
+        } catch (_) {}
+      }
+      $("ai-body").innerHTML = `<div class="au-wait">المدقق عم يقرا الأرقام<span class="dots"></span> (10–30 ثانية)</div>`;
+      try {
+        const r = await callAI({ mode: "explain", facts: c.facts });
+        if (c !== current) return;
+        try {
+          Object.keys(localStorage).filter((k) => k.startsWith("olv_audit_ai_v1:")).forEach((k) => localStorage.removeItem(k));
+          localStorage.setItem(key, JSON.stringify({ at: Date.now(), r }));
+        } catch (_) {}
+        renderAI(r, c, null);
+      } catch (err) {
+        if (c !== current) return;
+        $("ai-body").innerHTML = `<div class="au-wait">${esc(err.message || err)}</div><div class="au-ai-foot"><button class="btn small" type="button" id="ai-retry">${olvIcon("refresh")} جرّب كمان مرة</button></div>`;
+        $("ai-retry").onclick = () => explain(c, true);
+      }
+    }
+
+    // اسأل عن أرقامك
+    const history = [];
+    function bubble(cls, text) {
+      const el = document.createElement("div");
+      el.className = "au-msg " + cls;
+      el.textContent = text;
+      $("chat").appendChild(el);
+      $("chat").scrollTop = $("chat").scrollHeight;
+      return el;
+    }
+    async function ask(q) {
+      q = String(q || "").trim();
+      if (!q || !current) return;
+      $("q").value = "";
+      $("ask-go").disabled = true;
+      bubble("me", q);
+      const wait = bubble("ai", "عم يفكّر...");
+      try {
+        const r = await callAI({ mode: "ask", facts: current.facts, question: q, history: history.slice(-6) });
+        typeInto(wait, r.answer || "ما طلع جواب، جرّب صياغة ثانية.");
+        history.push({ role: "user", text: q }, { role: "assistant", text: r.answer || "" });
+      } catch (err) {
+        wait.classList.add("err");
+        wait.textContent = err.message || String(err);
+      } finally {
+        $("ask-go").disabled = false;
+        $("chat").scrollTop = $("chat").scrollHeight;
+      }
+    }
+    $("ask-form").addEventListener("submit", (e) => { e.preventDefault(); ask($("q").value); });
+    $("sugg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) ask(b.textContent); });
+
+    // تصنيفات المصاريف: الذكاء بيقترح، والتغيير بضغطة منك بس
+    async function checkCategories(btn) {
+      const c = current;
+      if (!c) return;
+      const catName = new Map(c.categories.map((x) => [x.id, x.name]));
+      const linked = new Set(c.invoices.map((i) => i.expense_id).filter(Boolean));
+      const list = c.expenses.filter((e) => e.description && !e.payroll_payment_id && !linked.has(e.id)).slice(0, 250);
+      const keyOf = new Map(list.map((e, i) => ["e" + (i + 1), e]));
+      const box = $("cats-bar");
+      btn.disabled = true;
+      const old = btn.innerHTML;
+      btn.textContent = "عم يفحص...";
+      try {
+        const r = await callAI({ mode: "categories", categories: c.categories.map((x) => x.name), expenses: [...keyOf.entries()].map(([k, e]) => ({ k, d: e.description, c: catName.get(e.category_id) || "بدون تصنيف", a: Number(e.amount) })) });
+        const byName = new Map(c.categories.map((x) => [x.name, x.id]));
+        const sus = (r.suspects || []).map((s) => ({ ...s, e: keyOf.get(s.k), to: byName.get(s.better) })).filter((s) => s.e && s.to && s.to !== s.e.category_id);
+        const host = document.createElement("div");
+        host.className = "au-rows";
+        host.style.gridColumn = "1/-1";
+        host.style.width = "100%";
+        host.innerHTML = sus.length
+          ? `<div class="au-fn" style="margin:6px 0;">${olvIcon("sparkle")} الذكاء شايف ${sus.length} مصروف تصنيفه يمكن غلط. غيّر بس اللي مقتنع فيه:</div>` + sus.map((s) => `<div class="au-row"><span class="l">${esc(s.e.description)}</span><span class="v" dir="ltr">${money(s.e.amount)}</span>
+              <small>${esc(s.e.expense_date)} · هلق «${esc(catName.get(s.e.category_id) || "بدون تصنيف")}» ← الأنسب «${esc(s.better)}»: ${esc(s.reason)}</small>
+              <div class="fixit"><button class="btn small gold" type="button" data-fix="${esc(s.e.id)}" data-to="${esc(s.to)}">غيّرها لـ «${esc(s.better)}»</button></div></div>`).join("")
+          : `<div class="au-fn" style="margin:6px 0;">${olvIcon("checkCircle")} تصنيفات المصاريف بهالفترة منطقية.</div>`;
+        box.after(host);
+        btn.remove();
+        host.addEventListener("click", async (e) => {
+          const b = e.target.closest("[data-fix]");
+          if (!b) return;
+          b.disabled = true;
+          const { error } = await db.from("expenses").update({ category_id: b.dataset.to }).eq("id", b.dataset.fix);
+          if (error) { b.disabled = false; olvToast(error.message, { type: "danger" }); return; }
+          const ex = c.expenses.find((x) => x.id === b.dataset.fix);
+          if (ex) ex.category_id = b.dataset.to;
+          b.closest(".au-row").remove();
+          olvToast("انغيّر التصنيف");
+        });
+      } catch (err) {
+        btn.disabled = false;
+        btn.innerHTML = old;
+        olvToast(err.message || String(err), { type: "danger" });
+      }
+    }
+    document.addEventListener("click", (e) => { const b = e.target.closest("[data-cats]"); if (b) checkCategories(b); });
+
+    // ---------- التشغيل ----------
+    async function run() {
+      const my = ++seq;
+      localStorage.setItem("olv_audit_period", period);
+      document.querySelectorAll(".au-chip").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.p === period)));
+      const { from, to } = range(period);
+      $("when").textContent = `${from} ← ${to}`;
+      $("err").style.display = "none";
+      $("score").textContent = "—"; $("grade").textContent = "عم يفحص..."; $("stake").textContent = ""; $("ring-val").style.strokeDashoffset = "326.73";
+      $("list").innerHTML = `<div class="group au-full"><div class="au-wait">عم يراجع كل الأرقام<span class="dots"></span></div></div>`;
+      $("ai-body").innerHTML = `<div class="au-wait">بيستنى نتيجة الفحص<span class="dots"></span></div>`;
+      $("chat").innerHTML = ""; history.length = 0;
+      document.querySelectorAll("#cats-box .au-rows").forEach((x) => x.remove());
+      $("cats-bar").innerHTML = `<button class="btn small gold" type="button" data-cats>افحص التصنيفات</button>`;
+      try {
+        const c = await load(from, to);
+        if (my !== seq) return;
+        current = c;
+        renderScore(c.audit);
+        renderFindings(c.audit);
+        explain(c, false);
+      } catch (err) {
+        if (my !== seq) return;
+        $("grade").textContent = "";
+        $("list").innerHTML = "";
+        $("ai-body").innerHTML = "";
+        olvShowError($("err"), err);
+      }
+    }
+    document.querySelectorAll(".au-chip").forEach((b) => b.addEventListener("click", () => { if (period !== b.dataset.p) { period = b.dataset.p; run(); } }));
+    if (!["7", "30", "month", "prev", "90"].includes(period)) period = "30";
+    run();
+  });
+  </script>
+</body>
+</html>
