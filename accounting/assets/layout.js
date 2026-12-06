@@ -362,7 +362,6 @@ function olvRenderNav(active) {
         { id: "reports", href: "reports.html", label: "التقارير", icon: "barChart" },
         { id: "leakage", href: "leakage.html", label: "الهدر والرقابة", icon: "warning" },
         { id: "food-cost", href: "food-cost.html", label: "تكلفة الطعام والربح", icon: "barChart" },
-        { id: "audit", href: "audit.html", label: "المدقق الذكي", icon: "sparkle" },
         { id: "data-health", href: "data-health.html", label: "صحة البيانات", icon: "clipboard" },
       ],
     },
@@ -1084,6 +1083,14 @@ function olvWatchUpdates() {
 }
 
 // سكرين سيفر غرفة المراقبة (بعد دقيقتين خمول، للمالك والمدير): assets/monitor-saver.js
+// روبوت المدقق الذكي بزاوية كل صفحة (للمالك والمدير): assets/audit-bot.js — بدل رابطه بقائمة «المزيد»
+function olvLoadAuditBot() {
+  if (document.querySelector("script[data-olv-bot]")) return;
+  const s = document.createElement("script");
+  s.src = "assets/audit-bot.js"; s.defer = true; s.dataset.olvBot = "1";
+  document.head.appendChild(s);
+}
+
 function olvLoadSaver() {
   if (document.querySelector("script[data-olv-saver]")) return;
   const s = document.createElement("script");
@@ -1094,6 +1101,7 @@ function olvLoadSaver() {
 document.addEventListener("DOMContentLoaded", () => {
   olvWatchUpdates();
   olvLoadSaver();
+  olvLoadAuditBot();
   olvSkeletons();
   olvA11yTables();
   olvEmptyStates();
