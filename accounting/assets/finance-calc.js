@@ -8,13 +8,23 @@
 
 // build: دالة بترجّع استعلام جديد كل مرة (مع ترتيب ثابت .order("id") عشان الصفحات ما تتكرر ولا تضيع صفوف).
 // بترجّع {data, error} زي supabase، وبتجمع الصفحات لحد ما تخلص.
-async function olvFetchAll(build, pageSize = 1000) {
-  const out = [];
-  for (let from = 0; ; from += pageSize) {
-    const { data, error } = await build().range(from, from + pageSize - 1);
-    if (error) return { data: null, error };
-    out.push(...(data || []));
-    if (!data || data.length < pageSize) return { data: out, error: null };
+async function olvFetchAll(build, pageSize = 1000, batch = 6) {
+  // الصفحة الأولى لحالها (أغلب الاستعلامات أقل من 1000 صف)، وإذا طلعت مليانة منجيب الصفحات اللي بعدها
+  // دفعات متوازية (6 مع بعض) بدل وحدة ورا وحدة: نفس الصفوف ونفس الترتيب، بس أسرع بكتير للشهر الكامل
+  const first = await build().range(0, pageSize - 1);
+  if (first.error) return { data: null, error: first.error };
+  const out = [...(first.data || [])];
+  if (!first.data || first.data.length < pageSize) return { data: out, error: null };
+  for (let page = 1; ; page += batch) {
+    const res = await Promise.all(Array.from({ length: batch }, (_, i) => {
+      const from = (page + i) * pageSize;
+      return build().range(from, from + pageSize - 1);
+    }));
+    for (const r of res) {
+      if (r.error) return { data: null, error: r.error };
+      out.push(...(r.data || []));
+      if (!r.data || r.data.length < pageSize) return { data: out, error: null };
+    }
   }
 }
 
