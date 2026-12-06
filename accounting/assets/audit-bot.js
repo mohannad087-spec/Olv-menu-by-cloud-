@@ -1,10 +1,11 @@
-// «روبوت المدقق»: راس روبوت صغير بزاوية كل صفحة (للمالك والمدير بس). كبسة عليه = بيفحص أرقام آخر 30 يوم
+// «رفيق المدقق»: رفيق كروي صغير بشاشة وعيون ضوئية بزاوية كل صفحة (للمالك والمدير بس). كبسة عليه = بيفحص أرقام آخر 30 يوم
 // وبيعرض ملاحظات الصفحة اللي إنت فيها (الموردين ← ملاحظات الموردين، المصروفات ← المصروفات...) مع التصحيح
 // وأزرار «صلّحها»، وفيه «اسألني» للذكاء الاصطناعي. بدل رابط «المدقق الذكي» بقائمة «المزيد».
 // - الفحص نفسه (نفس الأرقام والاختبارات) من audit-checks.js + audit-load.js، بيتحمّلوا بس أول كبسة.
 // - ما بيجيب ولا صف بالخلفية (حتى ما يزيد استهلاك النت): الشارة من آخر فحص صار (هون أو بصفحة المدقق).
-// - حركاته: طفو، رمش، عيون بتلحق الماوس، ميلان عند التمرير، تفكير وقت الفحص، فرح لما الأرقام نظيفة،
-//   هزّة خفيفة لما في ملاحظات مهمة. بينسحب لأي مكان وبيلزق عالطرف. كله بيتوقف مع reduced-motion.
+// - إله مشاعر: بيلف راسه لعند الماوس، بيرمش ويتلفّت، بيفكّر وقت الفحص، بيقلق لما في أخطاء، بينبسط وبتطلع
+//   قلوب لما الأرقام نظيفة أو لما تصلّح غلط، بينعس وبينام إذا ما حدا لمسه، بيدوخ إذا هزّيته، وبيضحك إذا داعبته.
+//   بينسحب لأي مكان وبيلزق عالطرف. كل الحركة بتتوقف مع reduced-motion.
 // - مش على البيع السريع والمطبخ والطلبات (لازم يضلوا سريعين) ولا الدخول.
 (function () {
   const page = (location.pathname.split("/").pop() || "index.html").toLowerCase();
@@ -33,43 +34,25 @@
     return t.slice(0, 40) || "هالصفحة";
   };
 
-  // ---------------- الشكل ----------------
-  const CSS = `
-  #olv-bot{position:fixed;z-index:46;right:16px;bottom:calc(18px + var(--bnav-h,0px) + env(safe-area-inset-bottom));width:64px;height:64px;padding:0;border:0;background:none;cursor:pointer;touch-action:none;-webkit-tap-highlight-color:transparent;direction:ltr;}
-  #olv-bot:focus-visible{outline:3px solid var(--gold);outline-offset:4px;border-radius:20px;}
-  #olv-bot .tilt{display:block;width:100%;height:100%;transition:transform .35s cubic-bezier(.34,1.56,.64,1);}
-  #olv-bot:hover .tilt{transform:rotate(-9deg) scale(1.07);}
-  #olv-bot:active .tilt{transform:scale(.9);transition-duration:.12s;}
-  #olv-bot .float{display:block;width:100%;height:100%;animation:olvBotFloat 3.2s ease-in-out infinite;}
-  #olv-bot svg{width:100%;height:100%;overflow:visible;filter:drop-shadow(0 8px 14px color-mix(in srgb,var(--gold) 38%,transparent));}
-  #olv-bot .shadow{position:absolute;left:14px;right:14px;bottom:-8px;height:8px;border-radius:50%;background:color-mix(in srgb,var(--paper) 22%,transparent);filter:blur(2px);animation:olvBotShadow 3.2s ease-in-out infinite;pointer-events:none;}
-  #olv-bot .eyes{transition:transform .18s ease-out;transform:translate(var(--ex,0px),var(--ey,0px));}
-  #olv-bot .eye{transform-box:fill-box;transform-origin:center;transition:transform .09s;}
-  #olv-bot.blink .eye{transform:scaleY(.12);}
-  #olv-bot .ant{transform-box:fill-box;transform-origin:center;fill:#7df9ff;animation:olvBotAnt 2.4s ease-in-out infinite;}
-  #olv-bot .mouth{transition:d .3s;}
-  #olv-bot .happy-eyes,#olv-bot .cheek{opacity:0;transition:opacity .25s;}
-  #olv-bot[data-mood="happy"] .happy-eyes,#olv-bot[data-mood="happy"] .cheek{opacity:1;}
-  #olv-bot[data-mood="happy"] .eye{opacity:0;}
-  #olv-bot[data-mood="alert"] .ant{fill:#ff6b6b;animation-duration:1.1s;}
-  #olv-bot[data-mood="happy"] .ant{fill:#5cf2b4;}
-  #olv-bot[data-mood="think"] .eyes{animation:olvBotScan .9s ease-in-out infinite alternate;}
-  #olv-bot[data-mood="think"] .ant{animation:olvBotBlinkAnt .45s steps(2) infinite;}
-  #olv-bot[data-mood="think"] .float{animation-duration:1.2s;}
-  #olv-bot.wiggle .tilt{animation:olvBotWiggle .7s ease-in-out;}
-  #olv-bot.hop .tilt{animation:olvBotHop .6s cubic-bezier(.34,1.56,.64,1);}
-  #olv-bot.dragging{cursor:grabbing;}
-  #olv-bot.dragging .float,#olv-bot.dragging .shadow{animation:none;}
-  #olv-bot .bdg{position:absolute;top:-4px;left:-4px;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:var(--danger);color:#fff;font:800 12px/22px Tajawal,sans-serif;text-align:center;box-shadow:0 0 0 2px var(--ink-2);transform:scale(0);transition:transform .3s cubic-bezier(.34,1.56,.64,1);direction:rtl;}
-  #olv-bot .bdg.on{transform:scale(1);}
-  @keyframes olvBotFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
-  @keyframes olvBotShadow{0%,100%{transform:scaleX(1);opacity:.9}50%{transform:scaleX(.78);opacity:.55}}
-  @keyframes olvBotAnt{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.35);opacity:.65}}
-  @keyframes olvBotBlinkAnt{0%{opacity:1}100%{opacity:.2}}
-  @keyframes olvBotScan{from{transform:translate(-3px,0)}to{transform:translate(3px,0)}}
-  @keyframes olvBotWiggle{0%,100%{transform:rotate(0)}20%{transform:rotate(-13deg)}40%{transform:rotate(11deg)}60%{transform:rotate(-7deg)}80%{transform:rotate(4deg)}}
-  @keyframes olvBotHop{0%{transform:translateY(0) scale(1)}35%{transform:translateY(-14px) scale(1.06,.96)}70%{transform:translateY(0) scale(1.05,.92)}100%{transform:translateY(0) scale(1)}}
+  // ---------------- السكربتات وقت الحاجة ----------------
+  function need(src) {
+    if (document.querySelector(`script[data-olv-need="${src}"]`)) return window.__olvNeed[src];
+    window.__olvNeed = window.__olvNeed || {};
+    window.__olvNeed[src] = new Promise((res, rej) => {
+      const s = document.createElement("script");
+      s.src = "assets/" + src; s.dataset.olvNeed = src;
+      s.onload = res; s.onerror = () => rej(new Error("ما قدرت أحمّل " + src));
+      document.head.appendChild(s);
+    });
+    return window.__olvNeed[src];
+  }
+  async function ensureAudit() {
+    if (typeof olvRunAudit !== "function") await need("audit-checks.js");
+    if (typeof olvAuditLoad !== "function") await need("audit-load.js");
+  }
 
+
+  const PANEL_CSS = `
   #olv-bot-say{position:fixed;z-index:46;max-width:220px;padding:9px 13px;border-radius:14px;background:var(--ink-2);color:var(--paper);border:1px solid var(--hair);box-shadow:0 10px 30px rgba(20,16,60,.18);font:600 13.5px/1.5 Tajawal,sans-serif;direction:rtl;pointer-events:none;opacity:0;transform:translateY(6px) scale(.96);transition:opacity .25s,transform .3s cubic-bezier(.34,1.56,.64,1);}
   #olv-bot-say.on{opacity:1;transform:none;}
 
@@ -123,96 +106,237 @@
   @media (max-width:640px){
     #olv-bot-panel{left:8px!important;right:8px!important;width:auto;bottom:calc(8px + var(--bnav-h,0px) + env(safe-area-inset-bottom))!important;top:auto!important;max-height:min(78vh,640px);border-radius:22px;transform-origin:bottom center;}
   }
+`;
+
+  // ---------------- الشكل: رفيق كروي بشاشة وعيون ----------------
+  // كرة لؤلؤية على قاعدة صغيرة، بوجهها شاشة داكنة وعيون ضوئية بتتشكّل حسب المزاج. الراس كله بيلف (3D) لعند الماوس.
+  const CSS = `
+  #olv-bot{position:fixed;z-index:46;right:14px;bottom:calc(14px + var(--bnav-h,0px) + env(safe-area-inset-bottom));width:76px;height:86px;padding:0;border:0;background:none;cursor:pointer;touch-action:none;-webkit-tap-highlight-color:transparent;direction:ltr;--rx:0deg;--ry:0deg;--rz:0deg;--fx:0px;--fy:0px;--eye:#8ff3ff;--glow:rgba(110,235,255,.75);--ring:var(--gold);}
+  #olv-bot:focus-visible{outline:3px solid var(--gold);outline-offset:4px;border-radius:24px;}
+  #olv-bot .nb-stage{position:absolute;inset:0;perspective:320px;}
+  #olv-bot .nb-bob{position:absolute;left:4px;top:2px;width:68px;height:66px;animation:nbBob 3.6s ease-in-out infinite;}
+  #olv-bot .nb-head{position:absolute;inset:0;transform-style:preserve-3d;transform:rotateX(var(--rx)) rotateY(var(--ry)) rotateZ(var(--rz));transition:transform .45s cubic-bezier(.22,1.2,.36,1);}
+  #olv-bot .nb-shell{position:absolute;inset:0;border-radius:50% 50% 46% 46%/54% 54% 46% 46%;background:radial-gradient(120% 110% at 32% 22%,#ffffff 0%,#f4f5fb 38%,#d9ddee 72%,#b9bfd8 100%);box-shadow:inset -6px -8px 14px rgba(60,64,110,.22),inset 4px 5px 10px rgba(255,255,255,.9),0 10px 22px rgba(30,30,80,.22);}
+  #olv-bot .nb-screen{position:absolute;left:9px;right:9px;top:13px;height:38px;border-radius:19px/17px;background:radial-gradient(130% 120% at 50% 0%,#232046 0%,#0d0b1d 70%);box-shadow:inset 0 2px 6px rgba(0,0,0,.6),0 0 0 1.5px rgba(255,255,255,.55);overflow:hidden;}
+  #olv-bot .nb-screen::after{content:"";position:absolute;left:8%;top:6%;width:46%;height:30%;border-radius:50%;background:linear-gradient(180deg,rgba(255,255,255,.16),rgba(255,255,255,0));pointer-events:none;}
+  #olv-bot .nb-face{position:absolute;inset:0;transform:translate(var(--fx),var(--fy));transition:transform .35s cubic-bezier(.22,1.2,.36,1);}
+  #olv-bot .nb-eye{position:absolute;top:9px;width:11px;height:19px;border-radius:7px;background:var(--eye);box-shadow:0 0 8px var(--glow),0 0 2px #fff inset;transition:all .28s cubic-bezier(.34,1.4,.64,1);transform-origin:center;}
+  #olv-bot .nb-eye.l{left:13px;} #olv-bot .nb-eye.r{right:13px;}
+  #olv-bot .nb-eye i{position:absolute;inset:0;opacity:0;transition:opacity .2s;}
+  #olv-bot .nb-blush{position:absolute;top:27px;width:9px;height:5px;border-radius:50%;background:#ff7fb0;opacity:0;filter:blur(1px);transition:opacity .3s;}
+  #olv-bot .nb-blush.l{left:6px;} #olv-bot .nb-blush.r{right:6px;}
+  #olv-bot .nb-mouth{position:absolute;left:50%;bottom:5px;width:10px;height:4px;margin-left:-5px;border-radius:0 0 8px 8px;border:2px solid var(--eye);border-top:0;opacity:0;transition:all .3s;}
+  #olv-bot .nb-dots{position:absolute;left:50%;bottom:4px;transform:translateX(-50%);display:flex;gap:3px;opacity:0;transition:opacity .2s;}
+  #olv-bot .nb-dots b{width:4px;height:4px;border-radius:50%;background:var(--eye);animation:nbDot 1s infinite;}
+  #olv-bot .nb-dots b:nth-child(2){animation-delay:.15s} #olv-bot .nb-dots b:nth-child(3){animation-delay:.3s}
+  #olv-bot .nb-gloss{position:absolute;left:16%;top:5%;width:30%;height:14%;border-radius:50%;background:rgba(255,255,255,.85);filter:blur(1.5px);transform:rotate(-18deg);pointer-events:none;}
+  #olv-bot .nb-ear{position:absolute;top:28px;width:6px;height:14px;border-radius:4px;background:var(--ring);box-shadow:0 0 8px color-mix(in srgb,var(--ring) 60%,transparent);transition:background .4s,box-shadow .4s;}
+  #olv-bot .nb-ear.l{left:-2px;} #olv-bot .nb-ear.r{right:-2px;}
+  #olv-bot .nb-base{position:absolute;left:19px;right:19px;bottom:4px;height:13px;border-radius:50%;background:radial-gradient(100% 120% at 50% 20%,#3a3760,#16142c);box-shadow:0 0 0 2px color-mix(in srgb,var(--ring) 55%,transparent),0 0 14px color-mix(in srgb,var(--ring) 55%,transparent),0 6px 10px rgba(20,20,60,.25);transition:box-shadow .4s;}
+  #olv-bot .nb-zzz{position:absolute;right:-2px;top:-4px;font:800 13px Tajawal,sans-serif;color:var(--gold);opacity:0;pointer-events:none;}
+  #olv-bot[data-mood="sleep"] .nb-zzz{animation:nbZzz 2.4s ease-in infinite;}
+  #olv-bot .nb-hearts{position:absolute;left:50%;top:0;pointer-events:none;}
+  #olv-bot .nb-hearts span{position:absolute;left:0;top:0;font-size:14px;color:#ff5c9a;opacity:0;animation:nbHeart 1.3s ease-out forwards;}
+  #olv-bot .bdg{position:absolute;top:-2px;left:-2px;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:var(--danger);color:#fff;font:800 12px/22px Tajawal,sans-serif;text-align:center;box-shadow:0 0 0 2px var(--ink-2);transform:scale(0);transition:transform .3s cubic-bezier(.34,1.56,.64,1);direction:rtl;z-index:2;}
+  #olv-bot .bdg.on{transform:scale(1);}
+  #olv-bot.blink .nb-eye{transform:scaleY(.1)!important;}
+
+  /* ---- المشاعر ---- */
+  #olv-bot[data-mood="happy"] .nb-eye{height:10px;top:13px;background:transparent;border:3.5px solid var(--eye);border-bottom:0;border-radius:12px 12px 0 0;box-shadow:0 -2px 8px var(--glow);}
+  #olv-bot[data-mood="happy"] .nb-blush,#olv-bot[data-mood="love"] .nb-blush,#olv-bot[data-mood="shy"] .nb-blush{opacity:.8;}
+  #olv-bot[data-mood="love"] .nb-eye{background:transparent;box-shadow:none;width:14px;height:14px;top:11px;}
+  #olv-bot[data-mood="love"] .nb-eye i{opacity:1;}
+  #olv-bot[data-mood="love"] .nb-eye.l{left:11px;} #olv-bot[data-mood="love"] .nb-eye.r{right:11px;}
+  #olv-bot[data-mood="love"] .nb-eye{animation:nbBeat .6s ease-in-out infinite;}
+  #olv-bot[data-mood="surprised"] .nb-eye{width:14px;height:14px;top:8px;border-radius:50%;}
+  #olv-bot[data-mood="surprised"] .nb-eye.l{left:9px;} #olv-bot[data-mood="surprised"] .nb-eye.r{right:9px;}
+  #olv-bot[data-mood="surprised"] .nb-mouth{opacity:1;width:7px;height:7px;margin-left:-3.5px;border:2px solid var(--eye);border-radius:50%;}
+  #olv-bot[data-mood="think"] .nb-eye{height:12px;top:7px;width:10px;}
+  #olv-bot[data-mood="think"] .nb-face{transform:translate(5px,-2px);}
+  #olv-bot[data-mood="think"] .nb-dots{opacity:1;}
+  #olv-bot[data-mood="worried"] .nb-eye{height:13px;top:13px;border-radius:4px 4px 8px 8px;}
+  #olv-bot[data-mood="worried"] .nb-eye.l{transform:rotate(14deg);} #olv-bot[data-mood="worried"] .nb-eye.r{transform:rotate(-14deg);}
+  #olv-bot[data-mood="worried"] .nb-mouth{opacity:1;border-radius:8px 8px 0 0;border:2px solid var(--eye);border-bottom:0;bottom:4px;}
+  #olv-bot[data-mood="worried"]{--ring:var(--danger);}
+  #olv-bot[data-mood="sad"] .nb-eye{height:9px;top:16px;border-radius:0 0 8px 8px;}
+  #olv-bot[data-mood="sad"] .nb-eye.l{transform:rotate(-12deg);} #olv-bot[data-mood="sad"] .nb-eye.r{transform:rotate(12deg);}
+  #olv-bot[data-mood="sleepy"] .nb-eye{height:5px;top:18px;border-radius:3px;}
+  #olv-bot[data-mood="sleep"] .nb-eye{height:3px;top:20px;border-radius:2px;opacity:.7;}
+  #olv-bot[data-mood="sleep"],#olv-bot[data-mood="sleepy"]{--rx:16deg;}
+  #olv-bot[data-mood="sleep"] .nb-bob{animation-duration:5.5s;}
+  #olv-bot[data-mood="curious"] .nb-eye.r{transform:scale(1.3);} #olv-bot[data-mood="curious"] .nb-eye.l{transform:scale(.85);}
+  #olv-bot[data-mood="curious"]{--rz:-10deg;}
+  #olv-bot[data-mood="wink"] .nb-eye.l{height:4px;top:18px;}
+  #olv-bot[data-mood="wink"] .nb-blush{opacity:.7;}
+  #olv-bot[data-mood="dizzy"] .nb-eye{width:14px;height:14px;top:10px;border-radius:50%;background:transparent;border:3px dashed var(--eye);animation:nbSpin .8s linear infinite;}
+  #olv-bot[data-mood="happy"],#olv-bot[data-mood="love"]{--ring:#ff6fa8;}
+  #olv-bot[data-mood="think"]{--ring:#6fe7ff;}
+  #olv-bot.hop .nb-bob{animation:nbHop .6s cubic-bezier(.34,1.56,.64,1);}
+  #olv-bot.wiggle .nb-head{animation:nbWiggle .7s ease-in-out;}
+  #olv-bot.nod .nb-head{animation:nbNod .7s ease-in-out;}
+  #olv-bot.dragging .nb-bob{animation:none;}
+  @keyframes nbBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+  @keyframes nbHop{0%{transform:translateY(0)}35%{transform:translateY(-16px) scale(1.04,.97)}70%{transform:translateY(0) scale(1.05,.93)}100%{transform:none}}
+  @keyframes nbWiggle{0%,100%{transform:rotateX(var(--rx)) rotateY(var(--ry)) rotateZ(0)}25%{transform:rotateZ(-12deg)}50%{transform:rotateZ(10deg)}75%{transform:rotateZ(-6deg)}}
+  @keyframes nbNod{0%,100%{transform:rotateX(var(--rx))}35%{transform:rotateX(22deg)}70%{transform:rotateX(-6deg)}}
+  @keyframes nbDot{0%,100%{transform:translateY(0);opacity:.5}50%{transform:translateY(-3px);opacity:1}}
+  @keyframes nbBeat{0%,100%{transform:scale(1)}50%{transform:scale(1.18)}}
+  @keyframes nbSpin{to{transform:rotate(360deg)}}
+  @keyframes nbZzz{0%{opacity:0;transform:translate(0,6px) scale(.7)}30%{opacity:1}100%{opacity:0;transform:translate(10px,-18px) scale(1.2)}}
+  @keyframes nbHeart{0%{opacity:0;transform:translate(0,0) scale(.4)}25%{opacity:1}100%{opacity:0;transform:translate(var(--hx),-46px) scale(1.15)}}
+` + `${PANEL_CSS}
   @media (prefers-reduced-motion:reduce){
-    #olv-bot .float,#olv-bot .shadow,#olv-bot .ant,#olv-bot .eyes{animation:none!important;}
-    #olv-bot .tilt,#olv-bot-panel,#olv-bot-say{transition:none!important;}
-    #olv-bot.wiggle .tilt,#olv-bot.hop .tilt{animation:none!important;}
+    #olv-bot .nb-bob,#olv-bot .nb-dots b,#olv-bot .nb-eye{animation:none!important;}
+    #olv-bot .nb-head,#olv-bot .nb-face,#olv-bot .nb-eye,#olv-bot-panel,#olv-bot-say{transition:none!important;}
+    #olv-bot.hop .nb-bob,#olv-bot.wiggle .nb-head,#olv-bot.nod .nb-head{animation:none!important;}
   }`;
 
-  const SVG = `<svg viewBox="0 0 64 64" aria-hidden="true">
-    <defs><linearGradient id="olvBotG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:var(--gold)"/><stop offset="1" style="stop-color:var(--olive)"/></linearGradient></defs>
-    <line x1="32" y1="13" x2="32" y2="5" stroke="url(#olvBotG)" stroke-width="3" stroke-linecap="round"/>
-    <circle class="ant" cx="32" cy="4.5" r="3.6"/>
-    <rect x="4.5" y="27" width="7" height="13" rx="3.5" fill="url(#olvBotG)" opacity=".85"/>
-    <rect x="52.5" y="27" width="7" height="13" rx="3.5" fill="url(#olvBotG)" opacity=".85"/>
-    <rect x="9" y="12" width="46" height="42" rx="15" fill="url(#olvBotG)"/>
-    <rect x="9" y="12" width="46" height="18" rx="15" fill="#fff" opacity=".14"/>
-    <rect x="15" y="20" width="34" height="27" rx="10" fill="#14122b"/>
-    <g class="eyes">
-      <rect class="eye" x="21.5" y="26.5" width="6.5" height="9" rx="3.2" fill="#7df9ff"/>
-      <rect class="eye" x="36" y="26.5" width="6.5" height="9" rx="3.2" fill="#7df9ff"/>
-      <g class="happy-eyes" fill="none" stroke="#7df9ff" stroke-width="2.6" stroke-linecap="round"><path d="M21.5 32 Q24.8 27 28 32"/><path d="M36 32 Q39.2 27 42.5 32"/></g>
-    </g>
-    <circle class="cheek" cx="19.5" cy="39" r="2.4" fill="#ff8fb8"/><circle class="cheek" cx="44.5" cy="39" r="2.4" fill="#ff8fb8"/>
-    <path class="mouth" d="M27.5 40 Q32 43.5 36.5 40" fill="none" stroke="#7df9ff" stroke-width="2.4" stroke-linecap="round"/>
-  </svg>`;
-  const MOUTH = { idle: "M27.5 40 Q32 43.5 36.5 40", happy: "M26.5 39 Q32 45 37.5 39", alert: "M27.5 42 Q32 39 36.5 42", think: "M28.5 41 L35.5 41" };
+  const HEART = `<svg viewBox="0 0 24 24" width="100%" height="100%"><path fill="#ff6fa8" d="M12 21s-7.5-4.6-9.6-9.2C.8 8.2 3 4.5 6.6 4.5c2.1 0 3.6 1.2 5.4 3.2 1.8-2 3.3-3.2 5.4-3.2 3.6 0 5.8 3.7 4.2 7.3C19.5 16.4 12 21 12 21z"/></svg>`;
+  const BODY = `<span class="nb-stage"><span class="nb-bob"><span class="nb-head">
+      <span class="nb-ear l"></span><span class="nb-ear r"></span>
+      <span class="nb-shell"></span>
+      <span class="nb-screen"><span class="nb-face">
+        <span class="nb-eye l"><i>${HEART}</i></span><span class="nb-eye r"><i>${HEART}</i></span>
+        <span class="nb-blush l"></span><span class="nb-blush r"></span>
+        <span class="nb-mouth"></span><span class="nb-dots"><b></b><b></b><b></b></span>
+      </span></span>
+      <span class="nb-gloss"></span>
+    </span></span><span class="nb-base"></span></span>
+    <span class="nb-zzz">z z</span><span class="nb-hearts"></span><span class="bdg"></span>`;
 
-  let bot, say, panel, mood = "idle", result = null, loading = null, history = [], fixActs = new Map(), canFix = false;
+  let bot, say, panel, mood = "idle", base = "idle", result = null, loading = null, history = [], fixActs = new Map(), canFix = false;
+  let lastAct = Date.now(), transientT = 0;
 
-  // ---------------- السكربتات وقت الحاجة ----------------
-  function need(src) {
-    if (document.querySelector(`script[data-olv-need="${src}"]`)) return window.__olvNeed[src];
-    window.__olvNeed = window.__olvNeed || {};
-    window.__olvNeed[src] = new Promise((res, rej) => {
-      const s = document.createElement("script");
-      s.src = "assets/" + src; s.dataset.olvNeed = src;
-      s.onload = res; s.onerror = () => rej(new Error("ما قدرت أحمّل " + src));
-      document.head.appendChild(s);
-    });
-    return window.__olvNeed[src];
-  }
-  async function ensureAudit() {
-    if (typeof olvRunAudit !== "function") await need("audit-checks.js");
-    if (typeof olvAuditLoad !== "function") await need("audit-load.js");
-  }
 
-  // ---------------- المزاج والحركات ----------------
-  function setMood(m) {
-    mood = m;
+  // ---------------- المشاعر ----------------
+  // base = المزاج الأساسي (من نتيجة الفحص: قلقان، فضولي، مبسوط)، والمشاعر المؤقتة (فرح، حب، مفاجأة، غمزة، دوخة...)
+  // بترجع للأساسي لحالها. لما ما حدا يلمس شي بينعس وبعدين بينام، وأول حركة بيصحى مفاجأ ومبسوط.
+  const ALIAS = { alert: "worried" };
+  const BUSY = ["sleep", "sleepy", "think", "dizzy"];
+  function show(m) { mood = m; if (bot) bot.dataset.mood = m; }
+  function setMood(m) { m = ALIAS[m] || m; base = m; clearTimeout(transientT); transientT = 0; show(m); }
+  // حالة شغل (تفكير): بتلغي أي شعور مؤقت حتى ما يرجّع المزاج قبل ما يخلص الشغل
+  function busy(m) { clearTimeout(transientT); transientT = 0; show(m); }
+  function feel(m, ms = 1400) {
     if (!bot) return;
-    bot.dataset.mood = m;
-    const p = bot.querySelector(".mouth");
-    if (p) p.setAttribute("d", MOUTH[m] || MOUTH.idle);
+    clearTimeout(transientT);
+    show(ALIAS[m] || m);
+    transientT = setTimeout(() => { transientT = 0; show(base); }, ms);
   }
   function pulse(cls, ms) {
     if (reduce || !bot) return;
     bot.classList.remove(cls); void bot.offsetWidth; bot.classList.add(cls);
     setTimeout(() => bot && bot.classList.remove(cls), ms);
   }
+  function hearts(n = 5) {
+    if (reduce || !bot) return;
+    const box = bot.querySelector(".nb-hearts");
+    for (let i = 0; i < n; i++) {
+      const h = document.createElement("span");
+      h.textContent = "♥";
+      h.style.setProperty("--hx", (Math.random() * 44 - 22).toFixed(0) + "px");
+      h.style.animationDelay = i * 110 + "ms";
+      box.appendChild(h);
+      setTimeout(() => h.remove(), 1700 + i * 110);
+    }
+  }
   function blinkLoop() {
     if (!bot) return;
-    if (mood !== "happy" && !document.hidden) { bot.classList.add("blink"); setTimeout(() => bot.classList.remove("blink"), 130); }
-    // أحياناً رمشتين ورا بعض
-    if (Math.random() < .25) setTimeout(() => { bot.classList.add("blink"); setTimeout(() => bot.classList.remove("blink"), 120); }, 260);
-    setTimeout(blinkLoop, 2600 + Math.random() * 3400);
+    if (!["happy", "love", "sleep", "sleepy", "dizzy", "wink"].includes(mood) && !document.hidden) {
+      bot.classList.add("blink"); setTimeout(() => bot && bot.classList.remove("blink"), 120);
+      if (Math.random() < .25) setTimeout(() => { bot.classList.add("blink"); setTimeout(() => bot.classList.remove("blink"), 110); }, 240);
+    }
+    setTimeout(blinkLoop, 2400 + Math.random() * 3600);
   }
-  let rafEye = 0, lastPt = null;
-  function followEyes(e) {
-    if (reduce || !bot || mood === "think") return;
+  // لف الراس لعند نقطة: الكرة بتلف 3D والعيون بتتحرك جوّا الشاشة
+  const clamp = (v) => Math.max(-1, Math.min(1, v));
+  function lookAt(x, y) {
+    if (!bot || reduce || BUSY.includes(mood) || bot.classList.contains("dragging")) return;
+    const r = bot.getBoundingClientRect();
+    const nx = clamp((x - (r.left + r.width / 2)) / 320), ny = clamp((y - (r.top + r.height / 2)) / 260);
+    bot.style.setProperty("--ry", (nx * 28).toFixed(1) + "deg");
+    bot.style.setProperty("--rx", (-ny * 18).toFixed(1) + "deg");
+    bot.style.setProperty("--fx", (nx * 5).toFixed(1) + "px");
+    bot.style.setProperty("--fy", (ny * 3).toFixed(1) + "px");
+  }
+  function lookAhead() { if (!bot) return; ["--ry", "--rx", "--fx", "--fy"].forEach((k) => bot.style.removeProperty(k)); }
+  let rafLook = 0, lastPt = null;
+  function onMove(e) {
     lastPt = e;
-    if (rafEye) return;
-    rafEye = requestAnimationFrame(() => {
-      rafEye = 0;
-      const r = bot.getBoundingClientRect();
-      const dx = lastPt.clientX - (r.left + r.width / 2), dy = lastPt.clientY - (r.top + r.height / 2);
-      const d = Math.hypot(dx, dy) || 1, k = Math.min(1, d / 260);
-      bot.style.setProperty("--ex", (dx / d * 3.2 * k).toFixed(2) + "px");
-      bot.style.setProperty("--ey", (dy / d * 2.6 * k).toFixed(2) + "px");
-    });
+    activity();
+    if (rafLook) return;
+    rafLook = requestAnimationFrame(() => { rafLook = 0; if (!glancing && !(panel && panel.classList.contains("on"))) lookAt(lastPt.clientX, lastPt.clientY); });
+  }
+  // نعس ونوم وصحيان
+  function activity() {
+    lastAct = Date.now();
+    if (mood === "sleep" || mood === "sleepy") wake();
+  }
+  function wake() {
+    if (!bot) return;
+    const wasAsleep = mood === "sleep";
+    show(base);
+    if (wasAsleep) { feel("surprised", 650); setTimeout(() => { feel("happy", 1300); pulse("hop", 600); }, 650); speak("آه! صحيت. أنا هون إذا بدك إشي", 2600); }
+  }
+  let glancing = false;
+  function lifeTick() {
+    if (!bot || document.hidden) return;
+    const idle = Date.now() - lastAct;
+    const open = panel && panel.classList.contains("on");
+    if (open || transientT || mood === "think") return;
+    if (idle > 100e3) { if (mood !== "sleep") { lookAhead(); show("sleep"); } return; }
+    if (idle > 50e3) { if (mood !== "sleepy") { lookAhead(); show("sleepy"); } return; }
+  }
+  // تصرفات صغيرة عشوائية وهو صاحي وفاضي: يتلفّت، يميل راسه فضولي، يهز راسه
+  function microLoop() {
+    setTimeout(microLoop, 7000 + Math.random() * 7000);
+    if (!bot || document.hidden || reduce || transientT || BUSY.includes(mood) || (panel && panel.classList.contains("on"))) return;
+    const pick = Math.random();
+    if (pick < .45) {
+      glancing = true;
+      lookAt(Math.random() * innerWidth, Math.random() * innerHeight * .7);
+      setTimeout(() => { glancing = false; if (lastPt) lookAt(lastPt.clientX, lastPt.clientY); else lookAhead(); }, 1300);
+    } else if (pick < .7) feel("curious", 1500);
+    else if (pick < .85) pulse("nod", 700);
+    else { bot.classList.add("blink"); setTimeout(() => bot.classList.remove("blink"), 110); }
+  }
+  // بيتفاعل مع اللي بيصير بالصفحة: حفظ ناجح = بينبسط، غلطة = بيزعل
+  function hookToasts() {
+    const orig = window.olvToast;
+    if (typeof orig !== "function" || orig.__bot) return;
+    const wrapped = function (msg, opts) {
+      try {
+        const t = opts && opts.type;
+        if (t === "ok") { feel(Math.random() < .3 ? "love" : "happy", 1500); pulse("hop", 600); }
+        else if (t === "danger") { feel("sad", 1900); pulse("wiggle", 700); }
+        else if (!BUSY.includes(mood)) feel("curious", 900);
+      } catch (_) { /* الرفيق مش أساسي */ }
+      return orig.apply(this, arguments);
+    };
+    wrapped.__bot = true;
+    window.olvToast = wrapped;
+  }
+  function greet() {
+    const k = "olv_bot_hi_" + today();
+    if (localStorage.getItem(k)) return false;
+    localStorage.setItem(k, "1");
+    const h = new Date().getHours();
+    const msg = h < 5 ? "سهرانين الليلة! أنا صاحي معك" : h < 12 ? "صباح الخير! اكبس عليّ وبفحصلك أي صفحة" : h < 18 ? "أهلين! اكبس عليّ وبراجعلك أرقام الصفحة" : "مسا الخير! بدك أراجعلك أرقام اليوم؟";
+    setTimeout(() => { feel("happy", 1800); pulse("hop", 600); speak(msg, 4500); }, 1500);
+    return true;
   }
   function speak(text, ms = 5000) {
     if (!say || !bot || panel && panel.classList.contains("on")) return;
     say.textContent = text;
     const r = bot.getBoundingClientRect();
-    say.style.bottom = (innerHeight - r.top + 10) + "px";
-    const right = innerWidth - r.right;
-    if (r.left + r.width / 2 > innerWidth / 2) { say.style.right = Math.max(8, right) + "px"; say.style.left = "auto"; }
+    say.style.bottom = (innerHeight - r.top + 8) + "px";
+    if (r.left + r.width / 2 > innerWidth / 2) { say.style.right = Math.max(8, innerWidth - r.right) + "px"; say.style.left = "auto"; }
     else { say.style.left = Math.max(8, r.left) + "px"; say.style.right = "auto"; }
     say.classList.add("on");
     clearTimeout(say._t);
     say._t = setTimeout(() => say.classList.remove("on"), ms);
   }
+
 
   // ---------------- الشارة (من آخر فحص) ----------------
   function readBadge() {
@@ -319,8 +443,8 @@
     requestAnimationFrame(() => { const i = body.querySelector(".bp-score i"); if (i) i.style.width = score + "%"; });
     panel.querySelector(".bp-h small").textContent = "فحصت " + pageName() + (area ? " (" + AREA_LABEL[area] + ")" : "") + " · آخر 30 يوم";
     const high = mine.some((f) => f.sev === "high");
-    setMood(mine.length ? (high ? "alert" : "idle") : "happy");
-    if (!mine.length) pulse("hop", 650); else if (high) pulse("wiggle", 750);
+    setMood(mine.length ? (high ? "worried" : "curious") : "happy");
+    if (!mine.length) { feel("love", 1600); hearts(6); pulse("hop", 650); } else if (high) pulse("wiggle", 750);
     showBadge();
   }
   async function openPanel() {
@@ -330,15 +454,16 @@
     requestAnimationFrame(() => panel.classList.add("on"));
     if (say) say.classList.remove("on");
     bot.setAttribute("aria-expanded", "true");
+    requestAnimationFrame(() => { const pr = panel.getBoundingClientRect(); lookAt(pr.left + pr.width / 2, pr.top + pr.height / 2); });
     panel.querySelector(".bp-h small").textContent = "عم أفحص " + pageName() + (area ? " (" + AREA_LABEL[area] + ")" : "") + " · آخر 30 يوم";
     if (result && Date.now() - result.at < 10 * 60e3) { render(); return; }
-    setMood("think");
+    busy("think");
     panel.querySelector(".bp-b").innerHTML = `<div class="bp-wait">عم راجع كل أرقام آخر 30 يوم…<br><small>المبيعات، الدرج، الموردين، المصروفات والتكلفة</small></div>`;
     try {
       await check(false);
-      if (panel.classList.contains("on")) render(); else { setMood("idle"); showBadge(); }
+      if (panel.classList.contains("on")) render(); else { show(base); showBadge(); }
     } catch (err) {
-      setMood("alert");
+      setMood("worried"); feel("sad", 1800);
       panel.querySelector(".bp-b").innerHTML = `<div class="bp-err">ما قدرت أفحص هلأ: ${esc((err && err.message) || err)}</div>`;
     }
   }
@@ -347,7 +472,7 @@
     panel.classList.remove("on");
     bot.setAttribute("aria-expanded", "false");
     setTimeout(() => { if (!panel.classList.contains("on")) panel.hidden = true; }, 260);
-    if (mood === "think") setMood("idle");
+    if (mood === "think") show(base);
   }
   function bubble(kind, text) {
     const chat = panel.querySelector(".bp-chat");
@@ -366,18 +491,18 @@
     if (!result) { try { await check(false); render(); } catch (e) { return; } }
     bubble("me", q);
     const wait = bubble("ai", "عم فكّر…");
-    setMood("think");
+    busy("think");
     try {
       await ensureAudit();
       const ctx = `(المالك فاتح صفحة «${pageName()}»${area ? "، قسم " + AREA_LABEL[area] : ""}، وبيسأل عنها) `;
       const r = await olvAuditCallAI(window.supabaseClient, { mode: "ask", facts: result.facts, question: (ctx + q).slice(0, 400), history: history.slice(-6) });
       wait.textContent = r.answer || "ما طلع جواب، جرّب صياغة ثانية.";
       history.push({ role: "user", text: q }, { role: "assistant", text: r.answer || "" });
-      setMood("idle"); pulse("hop", 650);
+      show(base); feel("happy", 1400); pulse("nod", 700);
     } catch (err) {
       wait.classList.add("err");
       wait.textContent = (err && err.message) || String(err);
-      setMood("alert");
+      show(base); feel("sad", 1600);
     }
   }
   function buildPanel() {
@@ -401,41 +526,45 @@
       if (fb) {
         ensureAudit().then(() => olvAuditApplyFix(window.supabaseClient, fixActs.get(fb.dataset.bfix), fb, async () => {
           result = null; try { sessionStorage.removeItem(CACHE); } catch (_) { /* */ }
-          setMood("think");
-          try { await check(true); render(); pulse("hop", 650); } catch (_) { setMood("idle"); }
+          busy("think");
+          try { await check(true); render(); feel("love", 1800); hearts(); speak("تسلم إيدك! صار أحسن", 2600); } catch (_) { show(base); }
         }));
       }
     });
   }
 
-  // ---------------- السحب ----------------
+
+  // ---------------- السحب والمداعبة ----------------
   const POS_KEY = "olv_audit_bot_pos_v1";
   function restorePos() {
     try {
       const p = JSON.parse(localStorage.getItem(POS_KEY) || "null");
       if (!p) return;
-      const y = Math.max(70, Math.min(innerHeight - 90, p.y * innerHeight));
+      const y = Math.max(70, Math.min(innerHeight - 100, p.y * innerHeight));
       bot.style.top = y + "px"; bot.style.bottom = "auto";
-      if (p.side === "left") { bot.style.left = "16px"; bot.style.right = "auto"; } else { bot.style.right = "16px"; bot.style.left = "auto"; }
+      if (p.side === "left") { bot.style.left = "14px"; bot.style.right = "auto"; } else { bot.style.right = "14px"; bot.style.left = "auto"; }
     } catch (_) { /* المكان الافتراضي */ }
   }
   function enableDrag() {
-    let start = null, moved = false, justDragged = false;
+    let start = null, moved = false, justDragged = false, turns = [], lastDx = 0, lastX = 0;
     bot.addEventListener("pointerdown", (e) => {
       if (e.button !== 0) return;
       const r = bot.getBoundingClientRect();
       start = { x: e.clientX, y: e.clientY, ox: e.clientX - r.left, oy: e.clientY - r.top };
-      moved = false;
+      moved = false; turns = []; lastX = e.clientX; lastDx = 0;
       bot.setPointerCapture(e.pointerId);
     });
     bot.addEventListener("pointermove", (e) => {
       if (!start) return;
       if (!moved && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 7) return;
-      moved = true;
-      bot.classList.add("dragging");
-      if (say) say.classList.remove("on");
-      bot.style.left = Math.max(4, Math.min(innerWidth - 68, e.clientX - start.ox)) + "px";
-      bot.style.top = Math.max(60, Math.min(innerHeight - 70, e.clientY - start.oy)) + "px";
+      if (!moved) { moved = true; bot.classList.add("dragging"); show("surprised"); lookAhead(); if (say) say.classList.remove("on"); }
+      // هزّ سريع يمين وشمال = بيدوخ
+      const dx = e.clientX - lastX; lastX = e.clientX;
+      if (Math.abs(dx) > 6 && Math.sign(dx) !== Math.sign(lastDx || dx)) { turns.push(Date.now()); turns = turns.filter((t) => Date.now() - t < 900); }
+      if (dx) lastDx = dx;
+      if (turns.length >= 4 && mood !== "dizzy") show("dizzy");
+      bot.style.left = Math.max(4, Math.min(innerWidth - 80, e.clientX - start.ox)) + "px";
+      bot.style.top = Math.max(60, Math.min(innerHeight - 90, e.clientY - start.oy)) + "px";
       bot.style.right = "auto"; bot.style.bottom = "auto";
       if (panel && panel.classList.contains("on")) placePanel();
     });
@@ -446,22 +575,35 @@
       bot.classList.remove("dragging");
       if (wasDrag) {
         justDragged = true; setTimeout(() => { justDragged = false; }, 50);
+        if (mood === "dizzy") { feel("dizzy", 1600); setTimeout(() => speak("دوّختني!", 2200), 200); }
+        else { feel("happy", 1100); pulse("hop", 600); }
         const r = bot.getBoundingClientRect();
         const side = r.left + r.width / 2 < innerWidth / 2 ? "left" : "right";
-        // بيلزق عالطرف الأقرب بنطّة
-        bot.style.transition = reduce ? "" : "left .35s cubic-bezier(.34,1.56,.64,1), right .35s cubic-bezier(.34,1.56,.64,1)";
-        if (side === "left") { bot.style.left = "16px"; } else { bot.style.left = (innerWidth - 16 - r.width) + "px"; }
-        setTimeout(() => { bot.style.transition = ""; if (side === "right") { bot.style.right = "16px"; bot.style.left = "auto"; } if (panel && panel.classList.contains("on")) placePanel(); }, 380);
+        bot.style.transition = reduce ? "" : "left .35s cubic-bezier(.34,1.56,.64,1)";
+        bot.style.left = side === "left" ? "14px" : (innerWidth - 14 - r.width) + "px";
+        setTimeout(() => { bot.style.transition = ""; if (side === "right") { bot.style.right = "14px"; bot.style.left = "auto"; } if (panel && panel.classList.contains("on")) placePanel(); }, 380);
         try { localStorage.setItem(POS_KEY, JSON.stringify({ side, y: r.top / innerHeight })); } catch (_) { /* */ }
         e.preventDefault();
       }
     };
     bot.addEventListener("pointerup", end);
     bot.addEventListener("pointercancel", end);
-    bot.addEventListener("click", (e) => {
+    bot.addEventListener("click", () => {
       if (justDragged) return;
-      if (panel && panel.classList.contains("on")) closePanel(); else { pulse("hop", 600); openPanel(); }
+      activity();
+      if (panel && panel.classList.contains("on")) { closePanel(); feel("happy", 900); return; }
+      feel("wink", 420); pulse("hop", 600);
+      setTimeout(openPanel, reduce ? 0 : 260);
     });
+    // مداعبة: تمرير الماوس فوقه رايح جاي = بينبسط وبتطلع قلوب
+    let pet = [], petDir = 0, petX = 0;
+    bot.addEventListener("pointermove", (e) => {
+      if (start || e.pointerType === "touch") return;
+      const d = Math.sign(e.clientX - petX); petX = e.clientX;
+      if (d && d !== petDir) { petDir = d; pet.push(Date.now()); pet = pet.filter((t) => Date.now() - t < 1400); }
+      if (pet.length >= 5 && mood !== "love") { pet = []; feel("love", 1800); hearts(5); speak("هههه بتدغدغني!", 1800); }
+    });
+    bot.addEventListener("mouseenter", () => { if (!BUSY.includes(mood) && !transientT && !(panel && panel.classList.contains("on"))) feel(base === "worried" ? "curious" : "happy", 1200); });
   }
 
   // ---------------- التركيب ----------------
@@ -476,7 +618,7 @@
     bot.setAttribute("aria-haspopup", "dialog");
     bot.setAttribute("aria-expanded", "false");
     bot.title = "المدقق الذكي: اكبس وبفحصلك هالصفحة";
-    bot.innerHTML = `<span class="shadow"></span><span class="tilt"><span class="float">${SVG}</span></span><span class="bdg"></span>`;
+    bot.innerHTML = BODY;
     document.body.appendChild(bot);
     say = document.createElement("div");
     say.id = "olv-bot-say";
@@ -487,24 +629,25 @@
     setMood("idle");
     enableDrag();
     blinkLoop();
-    document.addEventListener("pointermove", followEyes, { passive: true });
+    setTimeout(microLoop, 6000);
+    setInterval(lifeTick, 1000);
+    hookToasts();
+    document.addEventListener("pointermove", onMove, { passive: true });
+    ["keydown", "scroll", "touchstart"].forEach((ev) => document.addEventListener(ev, activity, { passive: true }));
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && panel && panel.classList.contains("on")) { closePanel(); bot.focus(); } });
     document.addEventListener("pointerdown", (e) => {
       if (panel && panel.classList.contains("on") && !panel.contains(e.target) && !bot.contains(e.target)) closePanel();
     });
     addEventListener("resize", () => { if (panel && panel.classList.contains("on")) placePanel(); });
-    // ملاحظات مهمة من آخر فحص: بيهزّ راسه كل شوي، ومرة وحدة بالجلسة بيحكي كم ملاحظة لهالصفحة
+    // ملاحظات مهمة من آخر فحص: قلقان وبيهز راسه كل شوي، ومرة بالجلسة بيحكي كم ملاحظة لهالصفحة
     const n = showBadge();
+    if (n) setMood("worried");
+    const greeted = greet();
     if (n) {
-      setMood("alert");
       const k = "olv_bot_said_" + page;
-      if (!sessionStorage.getItem(k)) { sessionStorage.setItem(k, "1"); setTimeout(() => speak(`لقيت ${n} ${n === 1 ? "ملاحظة" : "ملاحظات"} ${area ? "بـ" + AREA_LABEL[area] : ""}. اكبس عليّ`), 1600); }
-      setInterval(() => { if (mood === "alert" && !document.hidden && !(panel && panel.classList.contains("on"))) pulse("wiggle", 750); }, 22000);
-    } else if (!sessionStorage.getItem("olv_bot_hi")) {
-      sessionStorage.setItem("olv_bot_hi", "1");
-      setTimeout(() => { pulse("hop", 650); speak("أنا المدقق. اكبس عليّ بأي صفحة وبفحصلك أرقامها"); }, 1800);
+      if (!greeted && !sessionStorage.getItem(k)) { sessionStorage.setItem(k, "1"); setTimeout(() => { pulse("wiggle", 700); speak(`لقيت ${n} ${n === 1 ? "ملاحظة" : "ملاحظات"} ${area ? "بـ" + AREA_LABEL[area] : ""}. اكبس عليّ`); }, 1600); }
+      setInterval(() => { if (base === "worried" && mood === "worried" && !document.hidden && !(panel && panel.classList.contains("on"))) pulse("wiggle", 700); }, 24000);
     }
-    if (!reduce) bot.addEventListener("mouseenter", () => { if (!(panel && panel.classList.contains("on"))) speak("اكبس وبفحصلك " + pageName(), 2200); });
   }
 
   // بيستنى فحص الدخول يعرف الدور (olvRequireAuth بيعبّي window.olvRole)
