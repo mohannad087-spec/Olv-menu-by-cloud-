@@ -2592,11 +2592,27 @@
         const historyJob = loadHistory();
         await Promise.all([loadItems(), loadSuppliers()]);
         lines = [newLine()];
-        const poId = new URLSearchParams(location.search).get("po");
-        if (!poId) { await initDrafts(); }
-        else { try { await prefillFromOrder(poId); openForm(true); } catch (err) { olvShowError(document.getElementById("err"), err); } }
+        const qs = new URLSearchParams(location.search);
+        const poId = qs.get("po");
+        const editId = qs.get("edit"); // جاي من «المدقق الذكي»: افتح هالفاتورة للتعديل مباشرة
+        if (poId) { try { await prefillFromOrder(poId); openForm(true); } catch (err) { olvShowError(document.getElementById("err"), err); } }
+        else { await initDrafts(); }
         renderLines();
         await historyJob;
+        if (editId && isOwner) {
+          try {
+            // الفاتورة ممكن تكون أقدم من آخر 60 بالسجل: منفلتر السجل على يومها حتى تبين
+            if (!invRows.some((x) => x.id === editId)) {
+              const { data: one } = await window.supabaseClient.from("purchase_invoices").select("invoice_date").eq("id", editId).maybeSingle();
+              if (one) {
+                invFrom = invTo = String(one.invoice_date).slice(0, 10);
+                ["pv-from", "pv-to"].forEach((id) => { const el = document.getElementById(id); if (el) el.value = invFrom; });
+                await loadHistory();
+              }
+            }
+            await startEdit(editId);
+          } catch (err) { olvShowError(document.getElementById("err"), err); }
+        }
       } catch (err) { olvShowError(document.getElementById("err"), err); }
     })();
     });

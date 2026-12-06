@@ -201,7 +201,7 @@ function olvAuditDupSupplierPayments({ payments, supplierNames }) {
     (g.get(k) || g.set(k, []).get(k)).push(p);
   });
   const rows = [...g.values()].filter((x) => x.length > 1)
-    .map((x) => ({ label: olvASup(supplierNames, x[0].supplier_id), sub: `${x.length} دفعات بنفس المبلغ يوم ${olvADay(x[0].transaction_date)}`, amount: olvA2(olvANum(x[0].amount) * (x.length - 1)), date: olvADay(x[0].transaction_date) }))
+    .map((x) => ({ label: olvASup(supplierNames, x[0].supplier_id), sub: `${x.length} دفعات بنفس المبلغ يوم ${olvADay(x[0].transaction_date)}`, amount: olvA2(olvANum(x[0].amount) * (x.length - 1)), date: olvADay(x[0].transaction_date), supplierId: x[0].supplier_id, dupIds: x.slice(1).map((p) => p.id).filter(Boolean) }))
     .sort(olvAByAmount);
   if (!rows.length) return null;
   return {
@@ -215,7 +215,7 @@ function olvAuditDupSupplierPayments({ payments, supplierNames }) {
 // رصيد مورّد بالسالب: مسجّل إنا دفعناله أكتر من فواتيره
 function olvAuditNegativeBalances({ balances, supplierNames }) {
   const rows = (balances || []).filter((b) => olvANum(b.balance) < -0.01)
-    .map((b) => ({ label: olvASup(supplierNames, b.supplier_id), sub: `فواتير ${olvA2(b.total_invoiced)} · مدفوع ${olvA2(b.total_paid)}`, amount: olvA2(-olvANum(b.balance)) }))
+    .map((b) => ({ label: olvASup(supplierNames, b.supplier_id), sub: `فواتير ${olvA2(b.total_invoiced)} · مدفوع ${olvA2(b.total_paid)}`, amount: olvA2(-olvANum(b.balance)), supplierId: b.supplier_id }))
     .sort(olvAByAmount);
   if (!rows.length) return null;
   return {
@@ -299,13 +299,13 @@ function olvAuditDateTypos({ invoices, expenses, supplierNames, maxDays = 20 }) 
     const gap = olvADaysBetween(inv.invoice_date, inv.created_at);
     if (Math.abs(gap) <= maxDays) return;
     if (inv.expense_id) inExp.add(inv.expense_id);
-    rows.push({ label: `فاتورة ${olvASup(supplierNames, inv.supplier_id)}${inv.invoice_no ? " #" + inv.invoice_no : ""}`, sub: `تاريخها ${olvADay(inv.invoice_date)} وانسجّلت ${olvADay(inv.created_at)}`, amount: olvA2(inv.total_amount), date: olvADay(inv.invoice_date), gap, ref: inv.id });
+    rows.push({ label: `فاتورة ${olvASup(supplierNames, inv.supplier_id)}${inv.invoice_no ? " #" + inv.invoice_no : ""}`, sub: `تاريخها ${olvADay(inv.invoice_date)} وانسجّلت ${olvADay(inv.created_at)}`, amount: olvA2(inv.total_amount), date: olvADay(inv.invoice_date), gap, ref: inv.id, kind: "invoice", entered: olvABusinessDay(inv.created_at) });
   });
   (expenses || []).forEach((e) => {
     if (inExp.has(e.id) || !e.created_at) return;
     const gap = olvADaysBetween(e.expense_date, e.created_at);
     if (Math.abs(gap) <= maxDays) return;
-    rows.push({ label: "مصروف: " + (e.description || "بدون وصف").slice(0, 60), sub: `تاريخه ${olvADay(e.expense_date)} وانسجّل ${olvADay(e.created_at)}`, amount: olvA2(e.amount), date: olvADay(e.expense_date), gap, ref: e.id });
+    rows.push({ label: "مصروف: " + (e.description || "بدون وصف").slice(0, 60), sub: `تاريخه ${olvADay(e.expense_date)} وانسجّل ${olvADay(e.created_at)}`, amount: olvA2(e.amount), date: olvADay(e.expense_date), gap, ref: e.id, kind: "expense", entered: olvABusinessDay(e.created_at) });
   });
   if (!rows.length) return null;
   rows.sort((a, b) => Math.abs(b.gap) - Math.abs(a.gap));
@@ -332,7 +332,7 @@ function olvAuditSalaryDouble({ expenses, salaryCategoryIds, minAmount = 10, wit
     const hit = paid.find((p) => !used.has(p.id) && olvA2(p.amount) === olvA2(m.amount) && Math.abs(olvADaysBetween(p.expense_date, m.expense_date)) <= withinDays);
     if (!hit) return;
     used.add(hit.id);
-    rows.push({ label: (m.description || "مصروف يدوي").slice(0, 50), sub: `يدوي ${olvADay(m.expense_date)} + من الرواتب «${String(hit.description || "").slice(0, 40)}» ${olvADay(hit.expense_date)}`, amount: olvA2(m.amount), date: olvADay(m.expense_date), ref: m.id });
+    rows.push({ dupIds: [m.id], label: (m.description || "مصروف يدوي").slice(0, 50), sub: `يدوي ${olvADay(m.expense_date)} + من الرواتب «${String(hit.description || "").slice(0, 40)}» ${olvADay(hit.expense_date)}`, amount: olvA2(m.amount), date: olvADay(m.expense_date), ref: m.id });
   });
   if (!rows.length) return null;
   rows.sort(olvAByAmount);
@@ -353,7 +353,7 @@ function olvAuditDupExpenses({ expenses, linkedExpenseIds, categoryNames }) {
     (g.get(k) || g.set(k, []).get(k)).push(e);
   });
   const rows = [...g.values()].filter((x) => x.length > 1)
-    .map((x) => ({ label: (x[0].description || "بدون وصف").slice(0, 60), sub: `${x.length} مرات يوم ${olvADay(x[0].expense_date)} · ${(categoryNames && categoryNames.get(x[0].category_id)) || "بدون تصنيف"}`, amount: olvA2(olvANum(x[0].amount) * (x.length - 1)), date: olvADay(x[0].expense_date) }))
+    .map((x) => ({ label: (x[0].description || "بدون وصف").slice(0, 60), sub: `${x.length} مرات يوم ${olvADay(x[0].expense_date)} · ${(categoryNames && categoryNames.get(x[0].category_id)) || "بدون تصنيف"}`, amount: olvA2(olvANum(x[0].amount) * (x.length - 1)), date: olvADay(x[0].expense_date), dupIds: x.slice(1).map((e) => e.id).filter(Boolean) }))
     .sort(olvAByAmount);
   if (!rows.length) return null;
   return {
@@ -431,9 +431,65 @@ function olvRunAudit(d) {
     safe(olvAuditUncategorized, { expenses: d.expenses }),
     safe(olvAuditCostData, { ingredients: d.ingredients, recipeLinks: d.recipeLinks }),
   ].filter(Boolean);
+  olvAuditAttachFixes(findings);
   const rank = { high: 0, mid: 1, low: 2 };
   findings.sort((a, b) => rank[a.sev] - rank[b.sev] || b.amount - a.amount);
   return { findings, ...olvAuditScore(findings) };
+}
+
+// ---------------------------------------------------------------
+// التصحيح لكل حالة: شو الغلط بالضبط وشو الحل، وزر بيصلّح (act) لما التصليح آمن ومحدد،
+// أو رابط للصفحة اللي بتنصلّح منها (href). act أنواعه:
+//   del_supplier_tx {ids}  حذف دفعات مورّد مكررة (بتضل وحدة)
+//   del_expense {ids}      حذف مصروف مكرر/يدوي
+//   invoice_date {id, to}  تصحيح تاريخ فاتورة مشتريات (مع مصروفها وقيد المورّد وسطورها) بدالة بالسيرفر
+//   expense_date {id, to}  تصحيح تاريخ مصروف
+// ---------------------------------------------------------------
+
+// التاريخ الصح المرجّح لتاريخ انكتب غلط: أول شي جرّب قلب اليوم والشهر (12/02 بدل 02/12)، وبعدها نفس اليوم
+// والشهر بسنة الإدخال؛ اللي بيطلع قريب من يوم الإدخال (أسبوع) بنقترحه، وإلا يوم الإدخال نفسه
+function olvASuggestDate(date, entered) {
+  const d = olvADay(date), e = olvADay(entered);
+  const [y, m, dd] = d.split("-");
+  const valid = (s) => { const t = Date.parse(s + "T00:00:00Z"); return /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(t) && new Date(t).toISOString().slice(0, 10) === s; };
+  const cands = [`${y}-${dd}-${m}`, `${e.slice(0, 4)}-${m}-${dd}`, `${e.slice(0, 4)}-${dd}-${m}`].filter((c) => c !== d && valid(c));
+  let best = null;
+  cands.forEach((c) => { const g = Math.abs(olvADaysBetween(c, e)); if (g <= 7 && (!best || g < best.g)) best = { c, g }; });
+  return best ? best.c : e;
+}
+
+function olvAuditAttachFixes(findings) {
+  const dupSup = new Map();
+  findings.filter((f) => f.id === "dup_supplier_payments").forEach((f) => f.rows.forEach((r) => dupSup.set(r.supplierId, r.amount)));
+  const money = (n) => olvA2(n).toFixed(2);
+  const fixers = {
+    open_tabs: (r) => ({ text: "افتح الطاولة واقبض حقها، أو الغيها إذا الطلب ما انطلع", href: "tables.html" }),
+    underpaid: (r) => ({ text: `ناقص ${money(r.amount)}. إذا في خصم ما انسجّل فهو السبب، وإلا الغِ البيعة وأعد تسجيلها بالمبلغ الصح`, href: "sales.html" }),
+    dup_sales: (r) => ({ text: "إذا الزبون طلب مرة وحدة، الغِ النسخة الزايدة من المبيعات (بدها رمز المدير)", href: "sales.html" }),
+    sale_dates: (r) => ({ text: "مش غلط مصاري، بس اليوم غلط. راجع إذا ساعة الجهاز مظبوطة", href: "sales.html" }),
+    drawer_diffs: (r) => ({ text: r.short ? `عجز ${money(r.amount)}: دوّر على مصروف من الدرج ما انكتب أو بيعة كاش انسجّلت غلط بذاك اليوم` : `زيادة ${money(r.amount)}: غالباً بيعة شبكة انسجّلت كاش أو مصروف انكتب مرتين`, href: "cash-register.html" }),
+    unclosed_days: (r) => ({ text: r.none ? `اعمل تقفيل درج ليوم ${r.date}` : `في كاش ${money(r.amount)} بعد آخر تقفيل ليوم ${r.date}: اعمل تقفيل جديد`, href: "cash-register.html" }),
+    dup_supplier_payments: (r) => ({ text: `احذف الدفعة الزايدة (${money(r.amount)}) وبتضل وحدة. الرصيد بيرجع مظبوط`, act: r.dupIds && r.dupIds.length ? { kind: "del_supplier_tx", ids: r.dupIds, label: r.dupIds.length > 1 ? `احذف ${r.dupIds.length} دفعات زايدة` : "احذف الدفعة الزايدة" } : null, href: "suppliers.html" }),
+    negative_balances: (r) => (dupSup.has(r.supplierId) && Math.abs(dupSup.get(r.supplierId) - r.amount) < 0.01
+      ? { text: "سببه الدفعة المكررة فوق. لما تحذفها بيرجع الرصيد صفر", href: "suppliers.html" }
+      : { text: "إذا فعلاً دفعتله زيادة فهو رصيد إلك عنده. وإذا لأ، في دفعة غلط أو فاتورة ما انسجّلت", href: "suppliers.html" }),
+    invoice_totals: (r) => ({ text: `الفرق ${money(r.amount)}: افتح الفاتورة وصحّح سطر أو الضريبة وارجع احفظها`, href: "purchase-invoices.html?edit=" + encodeURIComponent(r.ref || "") }),
+    invoice_expense: (r) => ({ text: "افتح الفاتورة واحفظها من جديد بدون تغيير، وبيتصلّح مصروفها لحاله", href: "purchase-invoices.html?edit=" + encodeURIComponent(r.ref || "") }),
+    dup_invoices: (r) => ({ text: "إذا وحدة منهم نسخة، الغيها من فواتير المشتريات (الإلغاء بيرجّع المخزون وبيشيل قيدها)", href: "purchase-invoices.html" }),
+    date_typos: (r) => {
+      const to = olvASuggestDate(r.date, r.entered || r.date);
+      return { text: `غيّر التاريخ من ${r.date} لـ ${to}`, act: r.ref ? { kind: r.kind === "invoice" ? "invoice_date" : "expense_date", id: r.ref, to, label: "صحّح التاريخ لـ " + to } : null, href: r.kind === "invoice" ? "purchase-invoices.html" : "expenses.html" };
+    },
+    salary_double: (r) => ({ text: "الراتب منسجّل من صفحة الرواتب. احذف المصروف اليدوي حتى ما ينحسب مرتين", act: r.dupIds ? { kind: "del_expense", ids: r.dupIds, label: "احذف المصروف اليدوي" } : null, href: "expenses.html" }),
+    dup_expenses: (r) => ({ text: "إذا انصرف مرة وحدة، احذف النسخة الزايدة", act: r.dupIds && r.dupIds.length ? { kind: "del_expense", ids: r.dupIds, label: r.dupIds.length > 1 ? `احذف ${r.dupIds.length} نسخ زايدة` : "احذف النسخة الزايدة" } : null, href: "expenses.html" }),
+    uncategorized: (r) => ({ text: "حطله تصنيف من المصروفات، أو كبسة «اقترح تصنيفات» تحت", href: "expenses.html" }),
+    cost_data: (r) => ({ text: /رصيدها/.test(r.sub || "") ? "اعمل جرد للمادة وصحّح رصيدها" : "حط سعر شراء للمادة حتى تنحسب تكلفة الأصناف", href: "inventory.html" }),
+  };
+  findings.forEach((f) => {
+    const fx = fixers[f.id];
+    if (!fx) return;
+    f.rows.forEach((r) => { try { r.fix = fx(r); } catch (e) { /* التصحيح مساعدة بس */ } });
+  });
 }
 
 // الدرجة: 100 ناقص وزن كل ملاحظة حسب خطورتها (+ شوي حسب العدد)، ولكل قسم درجته
@@ -456,7 +512,7 @@ function olvAuditScore(findings) {
 function olvAuditBrief(findings) {
   return (findings || []).map((f) => ({
     id: f.id, area: OLV_AUDIT_AREAS[f.area] || f.area, sev: f.sev, title: f.title, count: f.count, amount: olvA2(f.amount), why: f.why,
-    examples: (f.rows || []).slice(0, 6).map((r) => [r.label, r.sub, r.amount ? olvA2(r.amount) : null].filter((x) => x != null && x !== "").join(" — ")),
+    examples: (f.rows || []).slice(0, 6).map((r) => [r.label, r.sub, r.amount ? olvA2(r.amount) : null, r.fix && r.fix.text ? "التصحيح: " + r.fix.text : null].filter((x) => x != null && x !== "").join(" — ")),
   }));
 }
 
@@ -518,5 +574,5 @@ function olvAuditFacts({ from, to, sum, expenses, items, closings, balances, pre
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { olvRunAudit, olvAuditScore, olvAuditBrief, olvAuditFacts, olvABusinessDay };
+  module.exports = { olvRunAudit, olvAuditScore, olvAuditBrief, olvAuditFacts, olvABusinessDay, olvASuggestDate, olvAuditAttachFixes };
 }

@@ -51,7 +51,15 @@ test("audit.html (المدقق الذكي) بتستعمل الفحوصات ال�
   assert.match(s, /olvSummarizeSales\(sales\)/);
   assert.match(s, /olvExpensesPaid\(db,/);
   assert.match(s, /olvFetchAll\(/);
-  // التعديل الوحيد بالصفحة: تغيير تصنيف مصروف بزر صريح
-  assert.equal((s.match(/\.update\(/g) || []).length, 1);
-  assert.doesNotMatch(s, /\.delete\(|\.insert\(|\.upsert\(/);
+  // التعديلات بالصفحة بس بزر صريح من المالك/المدير: تصنيف مصروف، تاريخ مصروف، وحذف المكرر بـ «تراجع»
+  assert.match(s, /await olvRequireAuth\(\)/);
+  assert.match(s, /canFix = \["owner", "manager"\]\.includes\(window\.olvRole\)/);
+  assert.equal((s.match(/\.update\(/g) || []).length, 2);
+  assert.equal((s.match(/\.delete\(\)/g) || []).length, 1);
+  assert.match(s, /olvUndoDelete\(btn,[\s\S]{0,200}\.delete\(\)\.in\("id", act\.ids\)/);
+  assert.match(s, /confirm\(`تغيير التاريخ/);
+  // تاريخ فاتورة المشتريات بيتصلّح بدالة السيرفر بس (مش جدول جدول من الصفحة)
+  assert.match(s, /rpc\("fix_purchase_invoice_date"/);
+  assert.doesNotMatch(s, /from\("purchase_invoices"\)\.update|from\("purchases"\)\.update|from\("supplier_transactions"\)\.update/);
+  assert.doesNotMatch(s, /\.insert\(|\.upsert\(/);
 });

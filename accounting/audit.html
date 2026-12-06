@@ -95,6 +95,12 @@
   .au-row .v{font-weight:800;font-variant-numeric:tabular-nums;}
   .au-row small{grid-column:1/-1;color:var(--muted);font-size:12.5px;line-height:1.5;overflow-wrap:anywhere;}
   .au-row .fixit{grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;}
+  /* التصحيح المقترح لكل حالة: شو تعمل بالضبط + زر بيصلّح أو رابط للمكان */
+  .au-fix{grid-column:1/-1;display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap;margin-top:6px;padding:8px 10px;border-radius:10px;background:color-mix(in srgb,var(--gold) 10%,transparent);border:1px solid color-mix(in srgb,var(--gold) 22%,transparent);}
+  .au-fix .t{flex:1 1 220px;font-size:13.5px;line-height:1.65;color:var(--paper);}
+  .au-fix .t b{color:var(--gold);}
+  .au-fix .btn{flex:0 0 auto;}
+  .au-fix a.btn{text-decoration:none;}
   .au-facts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;}
   .au-facts a.btn{text-decoration:none;}
   .au-ok{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;}
@@ -362,11 +368,25 @@
       }).join("");
     }
 
+    // كل حالة: الغلط بالضبط، وتحته التصحيح المقترح مع زر «صلّحها» (لما التصليح آمن ومحدد) أو رابط للمكان
+    const fixActs = new Map();
     function rowHtml(r) {
-      return `<div class="au-row"><span class="l">${esc(r.label)}</span><span class="v" dir="ltr">${r.amount ? money(r.amount) : ""}</span>${r.sub ? `<small>${esc(r.sub)}</small>` : ""}</div>`;
+      const fx = r.fix;
+      let fixHtml = "";
+      if (fx && fx.text) {
+        let btn = "";
+        if (fx.act && canFix) {
+          const k = "a" + fixActs.size;
+          fixActs.set(k, fx.act);
+          btn = `<button class="btn small gold" type="button" data-fix="${k}">${olvIcon("check")}<span>${esc(fx.act.label)}</span></button>`;
+        } else if (fx.href) btn = `<a class="btn small" href="${esc(fx.href)}">افتح</a>`;
+        fixHtml = `<div class="au-fix"><span class="t"><b>التصحيح:</b> ${esc(fx.text)}</span>${btn}</div>`;
+      }
+      return `<div class="au-row"><span class="l">${esc(r.label)}</span><span class="v" dir="ltr">${r.amount ? money(r.amount) : ""}</span>${r.sub ? `<small>${esc(r.sub)}</small>` : ""}${fixHtml}</div>`;
     }
     function renderFindings(a) {
       const shown = 5;
+      fixActs.clear();
       $("list-title").textContent = a.findings.length ? `الملاحظات (${a.findings.length})` : "الملاحظات";
       $("list").innerHTML = a.findings.length ? a.findings.map((f) => {
         const [sevLabel, sevIcon] = SEV[f.sev];
@@ -379,7 +399,8 @@
           <div class="au-rows">${f.rows.slice(0, shown).map(rowHtml).join("")}<div class="au-more" hidden>${f.rows.slice(shown, 200).map(rowHtml).join("")}</div></div>
           <div class="au-facts">
             ${more > 0 ? `<button class="btn small" type="button" data-more>عرض الكل (${f.rows.length})</button>` : ""}
-            <a class="btn small gold" href="${esc(f.fix.href)}">صلّحها من ${esc(f.fix.label)}</a>
+            <button class="btn small" type="button" data-askfix>${olvIcon("sparkle")}<span>اسأل المدقق كيف أصلّحها</span></button>
+            <a class="btn small" href="${esc(f.fix.href)}">افتح ${esc(f.fix.label)}</a>
           </div>
         </section>`;
       }).join("") : `<div class="group au-full"><div class="au-empty">✓ ما في ولا ملاحظة. أرقام هالفترة نظيفة.</div></div>`;
@@ -389,12 +410,55 @@
       $("ok").innerHTML = ok.map(([, t]) => `<div>${olvIcon("checkCircle")}<span>${esc(t)}</span></div>`).join("");
     }
     $("list").addEventListener("click", (e) => {
+      const fb = e.target.closest("[data-fix]");
+      if (fb) { applyFix(fb, fixActs.get(fb.dataset.fix)); return; }
+      const ab = e.target.closest("[data-askfix]");
+      if (ab) {
+        const f = current && current.audit.findings.find((x) => x.id === ab.closest(".au-f").dataset.id);
+        if (!f) return;
+        document.querySelector(".au-ask").scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+        ask(`ملاحظة «${f.title}»: شو الغلط بالضبط بكل حالة، وكيف أصلّحه خطوة بخطوة؟`);
+        return;
+      }
       const b = e.target.closest("[data-more]");
       if (!b) return;
       const box = b.closest(".au-f").querySelector(".au-more");
       box.hidden = !box.hidden;
       b.textContent = box.hidden ? b.textContent.replace("إخفاء", "عرض الكل") : "إخفاء";
     });
+
+    // ---------- التصليح بضغطة ----------
+    // الحذف بـ «تراجع» 6 ثواني (نفس صفحات المصروفات والموردين)، وتصحيح التاريخ بعد تأكيد.
+    // تاريخ فاتورة المشتريات بيتصلّح بدالة بالسيرفر (الفاتورة + سطورها + مصروفها + قيد المورّد مع بعض)
+    let canFix = false;
+    const refreshAfterFix = () => run(); // الفحص بيعيد حاله، ورأي المدقق بيتجدد لأن الأرقام تغيّرت
+    async function applyFix(btn, act) {
+      if (!act || btn.disabled) return;
+      if (act.kind === "del_supplier_tx" || act.kind === "del_expense") {
+        const table = act.kind === "del_supplier_tx" ? "supplier_transactions" : "expenses";
+        olvUndoDelete(btn, {
+          msg: act.kind === "del_supplier_tx" ? "انحذفت الدفعة الزايدة" : "انحذف المصروف",
+          run: () => db.from(table).delete().in("id", act.ids),
+          after: async () => { olvToast("تصلّحت ✓", { type: "ok" }); refreshAfterFix(); },
+        });
+        return;
+      }
+      if (act.kind === "invoice_date" || act.kind === "expense_date") {
+        if (!confirm(`تغيير التاريخ لـ ${act.to}؟ المبلغ ما بيتغير، بس بينتقل لشهره الصح.`)) return;
+        btn.disabled = true;
+        try {
+          const { error } = act.kind === "invoice_date"
+            ? await db.rpc("fix_purchase_invoice_date", { p_invoice_id: act.id, p_date: act.to })
+            : await db.from("expenses").update({ expense_date: act.to }).eq("id", act.id);
+          if (error) throw error;
+          olvToast("انصلّح التاريخ ✓", { type: "ok" });
+          refreshAfterFix();
+        } catch (err) {
+          btn.disabled = false;
+          olvToast("ما انصلّح: " + ((err && err.message) || err), { type: "danger", icon: "warning", ms: 5000 });
+        }
+      }
+    }
 
     // ---------- الذكاء الاصطناعي ----------
     async function callAI(body) {
@@ -570,7 +634,13 @@
     }
     document.querySelectorAll(".au-chip").forEach((b) => b.addEventListener("click", () => { if (period !== b.dataset.p) { period = b.dataset.p; run(); } }));
     if (!["7", "30", "month", "prev", "90"].includes(period)) period = "30";
-    run();
+    // الدخول: بدون جلسة بيرجع لصفحة الدخول، والموظف بيتحوّل لصفحاته. أزرار التصليح للمالك والمدير بس
+    (async () => {
+      const session = await olvRequireAuth();
+      if (!session) return;
+      canFix = ["owner", "manager"].includes(window.olvRole);
+      run();
+    })();
   });
   </script>
 </body>

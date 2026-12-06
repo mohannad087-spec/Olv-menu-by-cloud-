@@ -242,3 +242,39 @@ test("حقائق المساعد: المبيعات والمصروفات والص�
   assert.equal(facts.supplier_debt_total, 100);
   assert.equal(facts.daily.length, 2);
 });
+
+// ---------- التصحيح لكل حالة ----------
+test("التاريخ المقترح: قلب اليوم والشهر (12/02 بدل 02/12)، وإلا يوم الإدخال", () => {
+  assert.equal(A.olvASuggestDate("2026-02-12", "2026-12-02"), "2026-12-02");
+  assert.equal(A.olvASuggestDate("2026-04-11", "2026-11-04"), "2026-11-04");
+  assert.equal(A.olvASuggestDate("2025-12-03", "2026-12-04"), "2026-12-03"); // سنة غلط
+  assert.equal(A.olvASuggestDate("2026-03-25", "2026-11-20"), "2026-11-20"); // ما في قلب منطقي → يوم الإدخال
+});
+
+test("كل حالة بتطلع معها التصحيح، والأزرار بتحذف الزايد بس (بتضل نسخة وحدة)", () => {
+  const res = run({
+    suppliers: [{ id: "sp1", name: "العزامي" }],
+    payments: [{ id: "t1", supplier_id: "sp1", amount: 316.55, transaction_date: "2026-11-22" }, { id: "t2", supplier_id: "sp1", amount: 316.55, transaction_date: "2026-11-22" }],
+    balances: [{ supplier_id: "sp1", total_invoiced: 0, total_paid: 316.55, balance: -316.55 }],
+    invoices: [{ id: "i1", supplier_id: "sp1", invoice_no: "9", invoice_date: "2026-02-12", created_at: "2026-12-02T09:00:00Z", total_amount: 282.68, status: "active" }],
+    categories: [{ id: "c1", name: "رواتب وأجور" }, { id: "c2", name: "غاز" }],
+    expenses: [
+      { id: "m", expense_date: "2026-11-03", created_at: "2026-11-03T10:00:00Z", amount: 116.55, category_id: "c1", description: "احمد" },
+      { id: "p", expense_date: "2026-11-03", created_at: "2026-11-03T10:00:00Z", amount: 116.55, category_id: "c1", description: "راتب", payroll_payment_id: "pp" },
+      { id: "g1", expense_date: "2026-11-05", created_at: "2026-11-05T10:00:00Z", amount: 7, category_id: "c2", description: "غاز" },
+      { id: "g2", expense_date: "2026-11-05", created_at: "2026-11-05T10:00:00Z", amount: 7, category_id: "c2", description: "غاز" },
+    ],
+  });
+  const dup = find(res, "dup_supplier_payments").rows[0].fix;
+  assert.equal(dup.act.kind, "del_supplier_tx");
+  assert.deepEqual(dup.act.ids, ["t2"]);
+  assert.match(find(res, "negative_balances").rows[0].fix.text, /الدفعة المكررة/);
+  const dt = find(res, "date_typos").rows[0].fix;
+  assert.deepEqual(dt.act, { kind: "invoice_date", id: "i1", to: "2026-12-02", label: "صحّح التاريخ لـ 2026-12-02" });
+  assert.deepEqual(find(res, "salary_double").rows[0].fix.act.ids, ["m"]); // اليدوي بس، مش اللي من الرواتب
+  assert.deepEqual(find(res, "dup_expenses").rows[0].fix.act.ids, ["g2"]);
+  // كل حالة بكل ملاحظة إلها نص تصحيح
+  res.findings.forEach((f) => f.rows.forEach((r) => assert.ok(r.fix && r.fix.text, f.id)));
+  // والمساعد الذكي بيشوف التصحيح كمان
+  assert.match(JSON.stringify(plain(A.olvAuditBrief(A.olvRunAudit({ ...base, payments: [{ id: "a", supplier_id: "s", amount: 5, transaction_date: "2026-11-01" }, { id: "b", supplier_id: "s", amount: 5, transaction_date: "2026-11-01" }] }).findings))), /التصحيح: /);
+});
