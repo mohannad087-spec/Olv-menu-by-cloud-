@@ -43,17 +43,19 @@ test("payroll.html: تصحيح الساعات بيمر من الدالة الم�
   assert.doesNotMatch(s, /reconH: recon\.hours/); // ما بيتطبّق لحاله بدون موافقة
 });
 
-test("audit.html (المدقق الذكي) بتستعمل الفحوصات المختبرة ودوال المبيعات والمصروفات نفسها، وما بتعدّل شي إلا بضغطة", () => {
-  const s = read("audit.html");
-  assert.ok(s.indexOf('src="assets/audit-checks.js"') > s.indexOf('src="assets/finance-calc.js"'));
+test("audit.html (المدقق الذكي) + audit-load.js (مشترك مع روبوت المدقق) بتستعمل الفحوصات المختبرة، وما بتعدّل شي إلا بضغطة", () => {
+  const page = read("audit.html");
+  const s = page + "\n" + read("assets/audit-load.js");
+  assert.ok(page.indexOf('src="assets/audit-checks.js"') > page.indexOf('src="assets/finance-calc.js"'));
+  assert.ok(page.indexOf('src="assets/audit-load.js"') > page.indexOf('src="assets/audit-checks.js"'));
   assert.match(s, /olvRunAudit\(data\)/);
   assert.match(s, /olvAuditFacts\(/);
   assert.match(s, /olvSummarizeSales\(sales\)/);
   assert.match(s, /olvExpensesPaid\(db,/);
   assert.match(s, /olvFetchAll\(/);
-  // التعديلات بالصفحة بس بزر صريح من المالك/المدير: تصنيف مصروف، تاريخ مصروف، وحذف المكرر بـ «تراجع»
-  assert.match(s, /await olvRequireAuth\(\)/);
-  assert.match(s, /canFix = \["owner", "manager"\]\.includes\(window\.olvRole\)/);
+  // التعديلات بس بزر صريح من المالك/المدير: تصنيف مصروف، تاريخ مصروف، وحذف المكرر بـ «تراجع»
+  assert.match(page, /await olvRequireAuth\(\)/);
+  assert.match(page, /canFix = \["owner", "manager"\]\.includes\(window\.olvRole\)/);
   assert.equal((s.match(/\.update\(/g) || []).length, 2);
   assert.equal((s.match(/\.delete\(\)/g) || []).length, 1);
   assert.match(s, /olvUndoDelete\(btn,[\s\S]{0,200}\.delete\(\)\.in\("id", act\.ids\)/);
@@ -62,4 +64,16 @@ test("audit.html (المدقق الذكي) بتستعمل الفحوصات ال�
   assert.match(s, /rpc\("fix_purchase_invoice_date"/);
   assert.doesNotMatch(s, /from\("purchase_invoices"\)\.update|from\("purchases"\)\.update|from\("supplier_transactions"\)\.update/);
   assert.doesNotMatch(s, /\.insert\(|\.upsert\(/);
+});
+
+test("روبوت المدقق: بكل الصفحات من layout.js، للمالك والمدير، مش على البيع السريع والمطبخ، والتصليح من نفس الدالة المختبرة", () => {
+  const bot = read("assets/audit-bot.js");
+  assert.match(read("assets/layout.js"), /olvLoadAuditBot\(\);/);
+  assert.doesNotMatch(read("assets/layout.js"), /href: "audit\.html"/); // مش بقائمة «المزيد»
+  for (const p of ["pos.html", "kitchen.html", "login.html", "waiter-orders.html", "incoming-orders.html"]) assert.ok(bot.includes(`"${p}"`), p);
+  assert.match(bot, /window\.olvRole === "owner" \|\| window\.olvRole === "manager"/);
+  assert.match(bot, /olvAuditLoad\(window\.supabaseClient/);
+  assert.match(bot, /olvAuditApplyFix\(window\.supabaseClient/);
+  assert.doesNotMatch(bot, /\.delete\(|\.update\(|\.insert\(|\.rpc\(/); // ما بيعدّل شي لحاله
+  assert.match(bot, /prefers-reduced-motion/);
 });
