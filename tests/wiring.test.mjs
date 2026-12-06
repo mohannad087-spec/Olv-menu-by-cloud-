@@ -77,3 +77,11 @@ test("روبوت المدقق: بكل الصفحات من layout.js، للمال
   assert.doesNotMatch(bot, /\.delete\(|\.update\(|\.insert\(|\.rpc\(/); // ما بيعدّل شي لحاله
   assert.match(bot, /prefers-reduced-motion/);
 });
+
+test("عين الرفيق (live-watch.js) قراءة بس، والرفيق بيحمّلها وقت الحاجة", () => {
+  const src = fs.readFileSync(path.join(ROOT, "accounting", "assets", "live-watch.js"), "utf8");
+  for (const w of [".insert(", ".update(", ".delete(", ".upsert(", ".rpc("]) assert.ok(!src.includes(w), "live-watch فيه " + w);
+  const bot = fs.readFileSync(path.join(ROOT, "accounting", "assets", "audit-bot.js"), "utf8");
+  assert.match(bot, /need\("live-watch\.js"\)/);
+  assert.match(bot, /need\("shift-utils\.js"\)/);
+});

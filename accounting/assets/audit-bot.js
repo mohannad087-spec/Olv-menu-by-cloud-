@@ -50,11 +50,27 @@
     if (typeof olvRunAudit !== "function") await need("audit-checks.js");
     if (typeof olvAuditLoad !== "function") await need("audit-load.js");
   }
+  async function ensureLive() {
+    await ensureAudit();
+    if (typeof olvComputeShifts !== "function") await need("shift-utils.js");
+    if (typeof olvLiveLoad !== "function") await need("live-watch.js");
+  }
 
 
   const PANEL_CSS = `
   #olv-bot-say{position:fixed;z-index:46;max-width:220px;padding:9px 13px;border-radius:14px;background:var(--ink-2);color:var(--paper);border:1px solid var(--hair);box-shadow:0 10px 30px rgba(20,16,60,.18);font:600 13.5px/1.5 Tajawal,sans-serif;direction:rtl;pointer-events:none;opacity:0;transform:translateY(6px) scale(.96);transition:opacity .25s,transform .3s cubic-bezier(.34,1.56,.64,1);}
   #olv-bot-say.on{opacity:1;transform:none;}
+  #olv-bot-say.act{max-width:270px;pointer-events:auto;cursor:pointer;border-color:color-mix(in srgb,var(--danger) 45%,var(--hair));}
+  #olv-bot-say.act::after{content:"اكبس لتشوف التصحيح";display:block;margin-top:4px;font-size:11.5px;font-weight:700;color:var(--gold);}
+  #olv-bot-say:not(.on){pointer-events:none;}
+  #olv-bot-panel .bp-live{border:1px solid color-mix(in srgb,var(--danger) 35%,var(--hair));background:color-mix(in srgb,var(--danger) 5%,var(--ink-2));border-radius:16px;padding:10px 12px;margin-bottom:10px;}
+  #olv-bot-panel .bp-live h4{margin:0 0 4px;font-size:14px;display:flex;align-items:center;gap:6px;}
+  #olv-bot-panel .bp-live h4 i{width:8px;height:8px;border-radius:50%;background:var(--danger);box-shadow:0 0 0 0 var(--danger);animation:nbLive 1.6s infinite;}
+  @keyframes nbLive{70%{box-shadow:0 0 0 7px transparent;}100%{box-shadow:0 0 0 0 transparent;}}
+  #olv-bot-panel .bp-live .bp-r + .bp-r{border-top:1px dashed var(--hair);margin-top:6px;}
+  #olv-bot-panel .bp-dis{border:0;background:none;color:var(--muted);font:600 12px Tajawal,sans-serif;cursor:pointer;padding:4px 2px;text-decoration:underline;}
+  #olv-bot-panel .bp-day{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--paper);background:var(--ink-3);border-radius:12px;padding:8px 10px;margin-bottom:10px;line-height:1.5;}
+  #olv-bot-panel .bp-day b{font-size:16px;}
 
   #olv-bot-panel{position:fixed;z-index:47;width:min(400px,calc(100vw - 24px));max-height:min(640px,calc(100vh - 120px));display:flex;flex-direction:column;background:var(--ink-2);color:var(--paper);border:1px solid var(--hair);border-radius:22px;box-shadow:0 24px 60px rgba(20,16,60,.28),0 2px 8px rgba(20,16,60,.08);direction:rtl;font-family:Tajawal,sans-serif;opacity:0;transform:translateY(14px) scale(.97);transform-origin:bottom right;pointer-events:none;transition:opacity .2s,transform .32s cubic-bezier(.34,1.4,.64,1);}
   #olv-bot-panel.on{opacity:1;transform:none;pointer-events:auto;}
@@ -307,7 +323,7 @@
     const wrapped = function (msg, opts) {
       try {
         const t = opts && opts.type;
-        if (t === "ok") { feel(Math.random() < .3 ? "love" : "happy", 1500); pulse("hop", 600); }
+        if (t === "ok") { feel(Math.random() < .3 ? "love" : "happy", 1500); pulse("hop", 600); soonWatch(); }
         else if (t === "danger") { feel("sad", 1900); pulse("wiggle", 700); }
         else if (!BUSY.includes(mood)) feel("curious", 900);
       } catch (_) { /* الرفيق مش أساسي */ }
@@ -325,9 +341,12 @@
     setTimeout(() => { feel("happy", 1800); pulse("hop", 600); speak(msg, 4500); }, 1500);
     return true;
   }
-  function speak(text, ms = 5000) {
+  // kind: "alert" = تنبيه بينكبس عليه (بيفتح النافذة)، "must" = لازم ينحكى حتى لو «قليل الحكي»
+  function speak(text, ms = 5000, kind = "") {
     if (!say || !bot || panel && panel.classList.contains("on")) return;
+    if (quiet() && !kind) return; // «قليل الحكي»: بيحكي التنبيهات والتذكيرات بس
     say.textContent = text;
+    say.classList.toggle("act", kind === "alert");
     const r = bot.getBoundingClientRect();
     say.style.bottom = (innerHeight - r.top + 8) + "px";
     if (r.left + r.width / 2 > innerWidth / 2) { say.style.right = Math.max(8, innerWidth - r.right) + "px"; say.style.left = "auto"; }
@@ -350,7 +369,8 @@
     const b = readBadge();
     const el = bot && bot.querySelector(".bdg");
     if (!el) return 0;
-    const n = b ? (area ? (b.byArea[area] || 0) : Object.values(b.byArea).reduce((t, x) => t + x, 0)) : 0;
+    const old = b ? (area ? (b.byArea[area] || 0) : Object.values(b.byArea).reduce((t, x) => t + x, 0)) : 0;
+    const n = Math.max(old, liveActive().filter((a) => a.sev !== "low").length);
     el.textContent = n > 9 ? "9+" : String(n);
     el.classList.toggle("on", n > 0);
     el.setAttribute("aria-hidden", "true");
@@ -425,7 +445,7 @@
     const others = a.findings.filter((f) => area && f.area !== area && f.sev !== "low").length;
     const score = area ? a.areas[area].score : a.score;
     const [g, c] = grade(score);
-    let html = `<div class="bp-score" style="--sc:${c}"><span class="n">${score}</span><span class="bar"><i style="width:0"></i></span><small>${area ? esc(AREA_LABEL[area]) : "كل الأرقام"}: ${g}</small></div>`;
+    let html = liveHtml() + `<div class="bp-score" style="--sc:${c}"><span class="n">${score}</span><span class="bar"><i style="width:0"></i></span><small>${area ? esc(AREA_LABEL[area]) : "كل الأرقام"}: ${g}</small></div>`;
     if (!mine.length) {
       html += `<div class="bp-ok"><b>✓ ما لقيت ولا غلط هون</b><small>راجعت أرقام ${area ? esc(AREA_LABEL[area]) : "البرنامج"} لآخر 30 يوم وكلها مظبوطة.${others ? `<br>بس في ${others} ملاحظات بأقسام ثانية.` : ""}</small></div>`;
     } else {
@@ -443,7 +463,7 @@
     requestAnimationFrame(() => { const i = body.querySelector(".bp-score i"); if (i) i.style.width = score + "%"; });
     panel.querySelector(".bp-h small").textContent = "فحصت " + pageName() + (area ? " (" + AREA_LABEL[area] + ")" : "") + " · آخر 30 يوم";
     const high = mine.some((f) => f.sev === "high");
-    setMood(mine.length ? (high ? "worried" : "curious") : "happy");
+    setMood(baseFromLive() || (mine.length ? (high ? "worried" : "curious") : "happy"));
     if (!mine.length) { feel("love", 1600); hearts(6); pulse("hop", 650); } else if (high) pulse("wiggle", 750);
     showBadge();
   }
@@ -458,7 +478,7 @@
     panel.querySelector(".bp-h small").textContent = "عم أفحص " + pageName() + (area ? " (" + AREA_LABEL[area] + ")" : "") + " · آخر 30 يوم";
     if (result && Date.now() - result.at < 10 * 60e3) { render(); return; }
     busy("think");
-    panel.querySelector(".bp-b").innerHTML = `<div class="bp-wait">عم راجع كل أرقام آخر 30 يوم…<br><small>المبيعات، الدرج، الموردين، المصروفات والتكلفة</small></div>`;
+    panel.querySelector(".bp-b").innerHTML = liveHtml() + `<div class="bp-wait">عم راجع كل أرقام آخر 30 يوم…<br><small>المبيعات، الدرج، الموردين، المصروفات والتكلفة</small></div>`;
     try {
       await check(false);
       if (panel.classList.contains("on")) render(); else { show(base); showBadge(); }
@@ -522,17 +542,126 @@
     panel.addEventListener("click", (e) => {
       const s = e.target.closest(".bp-sugg button");
       if (s) { ask(s.textContent); return; }
+      const dis = e.target.closest("[data-ldis]");
+      if (dis) { dismissLive(dis.dataset.ldis); return; }
       const fb = e.target.closest("[data-bfix]");
       if (fb) {
         ensureAudit().then(() => olvAuditApplyFix(window.supabaseClient, fixActs.get(fb.dataset.bfix), fb, async () => {
           result = null; try { sessionStorage.removeItem(CACHE); } catch (_) { /* */ }
           busy("think");
-          try { await check(true); render(); feel("love", 1800); hearts(); speak("تسلم إيدك! صار أحسن", 2600); } catch (_) { show(base); }
+          try { await watch(true); await check(true); render(); feel("love", 1800); hearts(); speak("تسلم إيدك! صار أحسن", 2600); } catch (_) { show(base); }
         }));
       }
     });
   }
 
+
+  // ---------------- العين الحيّة: تنبيهات هلأ، مزاج اليوم، ملخص الصبح، تذكير المسا ----------------
+  // كل 4 دقايق (والصفحة ظاهرة) وبعد كل حفظ ناجح بثانيتين: بيجيب آخر 3 أيام بس (live-watch.js) وبيحكي الجديد.
+  const WATCH_MS = 4 * 60e3;
+  const SEEN_KEY = "olv_live_seen_v1", DIS_KEY = "olv_live_dismissed_v1", REM_KEY = "olv_live_rem_at";
+  let liveAlerts = [], dayMood = null, lastWatch = 0, watching = null, soonT = 0;
+  const liveCache = {};
+  const readJ = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || "null") || d; } catch (_) { return d; } };
+  const writeJ = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) { /* */ } };
+  function prefs() { return Object.assign({ debtLimit: 300, talk: "normal" }, readJ("olv_bot_prefs_v1", {})); }
+  function quiet() { return prefs().talk === "quiet"; }
+  function liveActive() {
+    const dis = readJ(DIS_KEY, {});
+    return liveAlerts.filter((a) => !dis[a.key]);
+  }
+  function baseFromLive() {
+    if (liveActive().some((a) => a.sev === "high")) return "worried";
+    if (dayMood && ["record", "great", "good"].includes(dayMood.state)) return "happy";
+    return null;
+  }
+  function liveHtml() {
+    let h = "";
+    if (dayMood && dayMood.text) h += `<div class="bp-day">${icon("sparkle")}<span>${esc(dayMood.text)}</span></div>`;
+    const act = liveActive();
+    if (act.length) {
+      h += `<div class="bp-live"><h4><i></i>تنبيهات هلأ <small style="color:var(--muted);font-weight:600">(${act.length})</small></h4>${act.slice(0, 5).map((a) =>
+        rowHtml({ label: a.title + ": " + a.label, sub: a.sub, amount: a.amount, fix: a.fix }) + `<button type="button" class="bp-dis" data-ldis="${esc(a.key)}">تمام، شفته</button>`).join("")}</div>`;
+    }
+    return h;
+  }
+  function dismissLive(key) {
+    const dis = readJ(DIS_KEY, {});
+    const now = Date.now();
+    Object.keys(dis).forEach((k) => { if (now - dis[k] > 7 * 864e5) delete dis[k]; });
+    dis[key] = now;
+    writeJ(DIS_KEY, dis);
+    setMood(baseFromLive() || "idle");
+    if (result && panel && panel.classList.contains("on")) render();
+    showBadge();
+    feel("happy", 900); pulse("nod", 700);
+  }
+  function soonWatch() { clearTimeout(soonT); soonT = setTimeout(() => watch(true), 2500); }
+  async function watch(force) {
+    if (watching) return watching;
+    if (!force && Date.now() - lastWatch < 60e3) return;
+    lastWatch = Date.now();
+    watching = (async () => {
+      try {
+        await ensureLive();
+        const db = window.supabaseClient;
+        const d = await olvLiveLoad(db, { cache: liveCache });
+        liveAlerts = olvLiveAlerts({ ...d, now: Date.now(), debtLimit: prefs().debtLimit });
+        let bl = null;
+        try { bl = await olvLiveBaseline(db, d.today); } catch (_) { /* المزاج مش أساسي */ }
+        const nowMin = Math.round((Date.now() - Date.parse(d.today + "T00:00:00Z")) / 60000);
+        dayMood = bl ? olvLiveDayMood({ today: d.today, todaySales: d.todaySales, past: bl.past, nowMin }) : null;
+        react(d, bl);
+      } catch (e) { console.warn("[olv-bot] العين الحيّة:", e); }
+    })();
+    try { await watching; } finally { watching = null; }
+  }
+  // بيتصرّف حسب النتيجة: حكي واحد بالمرة، الأهم أول (تنبيه جديد > تذكير الدرج > ملخص الصبح > مزاج اليوم)
+  function react(d, bl) {
+    const active = liveActive();
+    const { fresh, seen } = olvLiveFresh(active, readJ(SEEN_KEY, {}));
+    fresh.forEach((a) => { seen[a.key] = Date.now(); });
+    writeJ(SEEN_KEY, seen);
+    const nb = baseFromLive();
+    const badge = showBadge();
+    if (!BUSY.includes(mood) && !transientT) setMood(nb || (badge ? "worried" : "idle")); else base = nb || base;
+    const open = panel && panel.classList.contains("on");
+    if (open) { if (result) render(); return; }
+    if (fresh.length) {
+      const top = fresh[0];
+      feel("surprised", 600);
+      setTimeout(() => { pulse("wiggle", 700); speak(top.text + (fresh.length > 1 ? ` (و${fresh.length - 1} كمان)` : ""), 9000, "alert"); }, 600);
+      return;
+    }
+    const h = olvLiveAmmanHour();
+    const rem = olvLiveCloseReminder({ ammanHour: h, todaySales: d.todaySales, closings: d.closings, today: d.today });
+    if (rem && Date.now() - Number(localStorage.getItem(REM_KEY) || 0) > 45 * 60e3) {
+      localStorage.setItem(REM_KEY, String(Date.now()));
+      feel("curious", 1600); pulse("nod", 700);
+      speak(rem.text, 8000, "must");
+      return;
+    }
+    const bk = "olv_live_brief_" + d.today;
+    if (h >= 6 && h < 15 && bl && !localStorage.getItem(bk)) {
+      localStorage.setItem(bk, "1");
+      const y = (d.salesYesterday || []).filter((s) => s.status !== "voided").reduce((t, s) => t + (Number(s.cash_amount) || 0) + (Number(s.card_amount) || 0) + (Number(s.delivery_amount) || 0), 0);
+      const yd = new Date(Date.parse(d.today + "T12:00:00Z") - 864e5);
+      const dayName = new Intl.DateTimeFormat("ar", { weekday: "long", timeZone: "UTC" }).format(yd);
+      feel("happy", 1800); pulse("hop", 600);
+      speak("ملخص مبارح: " + olvLiveBrief({ yesterdayTotal: y, lastWeekTotal: bl.yesterdayLastWeekTotal, alerts: active, dayName }), 11000, "must");
+      return;
+    }
+    if (dayMood && ["record", "great", "slow"].includes(dayMood.state)) {
+      const mk = "olv_live_mood_" + d.today + "_" + dayMood.state;
+      if (!localStorage.getItem(mk)) {
+        localStorage.setItem(mk, "1");
+        if (dayMood.state === "record") { feel("love", 2600); hearts(8); pulse("hop", 600); }
+        else if (dayMood.state === "great") { feel("happy", 2000); pulse("hop", 600); }
+        else feel("curious", 1600);
+        speak(dayMood.text, 7000);
+      }
+    }
+  }
 
   // ---------------- السحب والمداعبة ----------------
   const POS_KEY = "olv_audit_bot_pos_v1";
@@ -632,6 +761,10 @@
     setTimeout(microLoop, 6000);
     setInterval(lifeTick, 1000);
     hookToasts();
+    say.addEventListener("click", () => { if (say.classList.contains("act")) { say.classList.remove("on"); openPanel(); } });
+    setTimeout(() => watch(false), 6000);
+    setInterval(() => { if (!document.hidden) watch(false); }, WATCH_MS);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - lastWatch > WATCH_MS) watch(false); });
     document.addEventListener("pointermove", onMove, { passive: true });
     ["keydown", "scroll", "touchstart"].forEach((ev) => document.addEventListener(ev, activity, { passive: true }));
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && panel && panel.classList.contains("on")) { closePanel(); bot.focus(); } });
