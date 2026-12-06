@@ -124,3 +124,31 @@ test("تذكير التقفيل: بالليل بس وإذا في كاش بعد �
   const closed = [{ closing_date: today, created_at: today + "T19:30:00Z" }];
   assert.equal(L.olvLiveCloseReminder({ ammanHour: 0, todaySales: s, closings: closed, today }), null);
 });
+
+test("فحص التاريخ وإنت بتكتب: شهر/يوم مقلوب، مستقبل، وتاريخ طبيعي", () => {
+  assert.equal(L.olvGuardDate("2026-12-01", today), null);
+  const flip = plain(L.olvGuardDate("2026-06-12", today));
+  assert.equal(flip.suggest, "2026-12-06");
+  assert.match(flip.text, /يمكن قصدك 2026-12-06/);
+  const fut = plain(L.olvGuardDate("2027-12-06", today));
+  assert.ok(fut.gap < 0);
+  assert.equal(fut.suggest, "2026-12-06");
+  assert.equal(L.olvGuardDate("", today), null);
+});
+
+test("مصروف مكرر وإنت بتكتب: بنفس الوصف أقوى، وبمبلغ ثاني لأ", () => {
+  const list = [{ id: "e1", amount: 12, description: "غاز" }, { id: "e2", amount: 12, description: "ثلج" }];
+  assert.equal(L.olvGuardDupExpense(list, { amount: 13 }), null);
+  const d = plain(L.olvGuardDupExpense(list, { amount: "12.00", description: "ثلج" }));
+  assert.equal(d.exact, true);
+  assert.equal(d.hit.id, "e2");
+  assert.equal(plain(L.olvGuardDupExpense(list, { amount: 12 })).exact, false);
+});
+
+test("فاتورة مكررة وإنت بتكتب: بالرقم، بالمجموع، أو بس نفس اليوم", () => {
+  const list = [{ id: "i1", invoice_no: "88", total_amount: 166, status: "active" }, { id: "i0", invoice_no: "5", total_amount: 10, status: "voided" }];
+  assert.equal(plain(L.olvGuardDupInvoice(list, { invoice_no: " 88 " })).sev, "high");
+  assert.match(L.olvGuardDupInvoice(list, { invoice_no: "", total: 166 }).text, /نفس المجموع/);
+  assert.equal(plain(L.olvGuardDupInvoice(list, { invoice_no: "90", total: 50 })).sev, "mid");
+  assert.equal(L.olvGuardDupInvoice([list[1]], { invoice_no: "5" }), null);
+});

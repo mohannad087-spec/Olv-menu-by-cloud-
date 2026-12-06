@@ -61,8 +61,9 @@
   #olv-bot-say{position:fixed;z-index:46;max-width:220px;padding:9px 13px;border-radius:14px;background:var(--ink-2);color:var(--paper);border:1px solid var(--hair);box-shadow:0 10px 30px rgba(20,16,60,.18);font:600 13.5px/1.5 Tajawal,sans-serif;direction:rtl;pointer-events:none;opacity:0;transform:translateY(6px) scale(.96);transition:opacity .25s,transform .3s cubic-bezier(.34,1.56,.64,1);}
   #olv-bot-say.on{opacity:1;transform:none;}
   #olv-bot-say.act{max-width:270px;pointer-events:auto;cursor:pointer;border-color:color-mix(in srgb,var(--danger) 45%,var(--hair));}
-  #olv-bot-say.act::after{content:"اكبس لتشوف التصحيح";display:block;margin-top:4px;font-size:11.5px;font-weight:700;color:var(--gold);}
+  #olv-bot-say.act::after{content:attr(data-hint);display:block;margin-top:4px;font-size:11.5px;font-weight:700;color:var(--gold);}
   #olv-bot-say:not(.on){pointer-events:none;}
+  .olv-guard-flag{outline:2px solid var(--danger)!important;outline-offset:2px;border-radius:8px;}
   #olv-bot-panel .bp-live{border:1px solid color-mix(in srgb,var(--danger) 35%,var(--hair));background:color-mix(in srgb,var(--danger) 5%,var(--ink-2));border-radius:16px;padding:10px 12px;margin-bottom:10px;}
   #olv-bot-panel .bp-live h4{margin:0 0 4px;font-size:14px;display:flex;align-items:center;gap:6px;}
   #olv-bot-panel .bp-live h4 i{width:8px;height:8px;border-radius:50%;background:var(--danger);box-shadow:0 0 0 0 var(--danger);animation:nbLive 1.6s infinite;}
@@ -346,7 +347,9 @@
     if (!say || !bot || panel && panel.classList.contains("on")) return;
     if (quiet() && !kind) return; // «قليل الحكي»: بيحكي التنبيهات والتذكيرات بس
     say.textContent = text;
-    say.classList.toggle("act", kind === "alert");
+    say.classList.toggle("act", kind === "alert" || kind === "fix");
+    say.dataset.hint = kind === "fix" && say._fixLabel ? "اكبس هون: " + say._fixLabel : "اكبس لتشوف التصحيح";
+    if (kind !== "fix") say._fix = null;
     const r = bot.getBoundingClientRect();
     say.style.bottom = (innerHeight - r.top + 8) + "px";
     if (r.left + r.width / 2 > innerWidth / 2) { say.style.right = Math.max(8, innerWidth - r.right) + "px"; say.style.left = "auto"; }
@@ -663,6 +666,75 @@
     }
   }
 
+  // ---------------- الفحص وإنت بتكتب ----------------
+  // على صفحتي المصروفات وفواتير المشتريات: لما تكتب تاريخ أو مبلغ أو رقم فاتورة، بيفحص قبل ما تحفظ.
+  // بيعلّم الخانة بإطار أحمر وبيحكيلك، وإذا في تصحيح أكيد (تاريخ) بتكبس على الفقاعة وبيصحّحه بالخانة (ما بيحفظ شي).
+  const GUARD = {
+    "expenses.html": { date: "#expense_date", amount: "#amount", desc: "#description", form: "#add-group", edit: () => /تعديل/.test((document.getElementById("add-title") || {}).textContent || "") },
+    "purchase-invoices.html": { date: "#pi-date", supplier: "#pi-supplier", no: "#pi-no", total: "#pi-total", edit: () => !!document.getElementById("pi-edit-banner") },
+  };
+  const said = new Map(); // نفس الملاحظة ما بتنعاد
+  function sayOnce(key, text, kind, fixLabel, fix) {
+    if (said.get(key) && Date.now() - said.get(key) < 10 * 60e3) return;
+    said.set(key, Date.now());
+    feel("worried", 2600); pulse("wiggle", 700);
+    say._fixLabel = fixLabel || "";
+    speak(text, 9000, kind);
+    if (kind === "fix") say._fix = fix;
+  }
+  function flag(el, on) { if (el) el.classList.toggle("olv-guard-flag", !!on); }
+  function setValue(el, v) {
+    el.value = v;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  function setupGuard(g) {
+    const q = (sel) => (sel ? document.querySelector(sel) : null);
+    let t = 0;
+    const run = async (target) => {
+      try {
+        await ensureLive();
+        const db = window.supabaseClient;
+        const td = today();
+        const dEl = q(g.date);
+        const date = dEl && dEl.value;
+        // 1) التاريخ
+        if (dEl && (!target || target === dEl)) {
+          const bad = olvGuardDate(date, td);
+          flag(dEl, bad);
+          if (bad) sayOnce("date:" + date, bad.text, "fix", "خلّيه " + bad.suggest, () => { setValue(dEl, bad.suggest); flag(dEl, false); });
+          if (bad) return;
+        }
+        if (!date || g.edit()) return;
+        // 2) مصروف مكرر
+        if (g.amount) {
+          const aEl = q(g.amount), amount = aEl && aEl.value;
+          if (!(Number(amount) > 0)) return;
+          const hit = olvGuardDupExpense(await olvGuardLoadExpenses(db, date), { amount, description: (q(g.desc) || {}).value });
+          flag(aEl, hit);
+          if (hit) sayOnce("exp:" + date + ":" + amount + ":" + hit.hit.id, hit.text, "must");
+        }
+        // 3) فاتورة مكررة
+        if (g.supplier) {
+          const sEl = q(g.supplier), sup = sEl && sEl.value;
+          if (!sup) return;
+          const nEl = q(g.no);
+          const total = Number(String((q(g.total) || {}).textContent || "").replace(/[^\d.]/g, "")) || 0;
+          const hit = olvGuardDupInvoice(await olvGuardLoadInvoices(db, sup, date), { invoice_no: nEl && nEl.value, total });
+          flag(nEl, hit && hit.sev === "high");
+          if (hit) sayOnce("inv:" + sup + ":" + date + ":" + hit.hit.id + ":" + hit.sev, hit.text, "must");
+        }
+      } catch (e) { console.warn("[olv-bot] فحص الخانات:", e); }
+    };
+    const sels = [g.date, g.amount, g.desc, g.supplier, g.no].filter(Boolean).join(",");
+    document.addEventListener("change", (e) => {
+      const el = e.target;
+      if (!el.matches || !el.matches(sels)) return;
+      clearTimeout(t);
+      t = setTimeout(() => run(el), 500);
+    });
+  }
+
   // ---------------- السحب والمداعبة ----------------
   const POS_KEY = "olv_audit_bot_pos_v1";
   function restorePos() {
@@ -761,7 +833,13 @@
     setTimeout(microLoop, 6000);
     setInterval(lifeTick, 1000);
     hookToasts();
-    say.addEventListener("click", () => { if (say.classList.contains("act")) { say.classList.remove("on"); openPanel(); } });
+    say.addEventListener("click", () => {
+      if (!say.classList.contains("act")) return;
+      say.classList.remove("on");
+      if (say._fix) { const f = say._fix; say._fix = null; f(); feel("happy", 1200); pulse("nod", 700); return; }
+      openPanel();
+    });
+    if (GUARD[page]) setupGuard(GUARD[page]);
     setTimeout(() => watch(false), 6000);
     setInterval(() => { if (!document.hidden) watch(false); }, WATCH_MS);
     document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - lastWatch > WATCH_MS) watch(false); });

@@ -208,3 +208,57 @@ async function olvLiveBaseline(db, today) {
   try { localStorage.setItem(KEY, JSON.stringify(out)); } catch (_) { /* */ }
   return out;
 }
+
+// ---------------------------------------------------------------
+// 4) الفحص وإنت بتكتب (فاتورة مشتريات / مصروف): قبل الحفظ
+// ---------------------------------------------------------------
+// تاريخ بعيد عن اليوم (أكتر من 20 يوم لورا) أو بالمستقبل: { gap, suggest, text } أو null
+function olvGuardDate(date, today, maxDays = 20) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ""))) return null;
+  const gap = olvADaysBetween(date, today); // موجب = التاريخ قبل اليوم
+  if (gap < -1) {
+    const suggest = olvASuggestDate(date, today);
+    return { gap, suggest, text: `التاريخ ${date} بالمستقبل (بعد ${-gap} يوم). ${suggest !== date ? "يمكن قصدك " + suggest + "؟" : "متأكد؟"}` };
+  }
+  if (gap > maxDays) {
+    const suggest = olvASuggestDate(date, today);
+    return { gap, suggest, text: `التاريخ ${date} قبل ${gap} يوم، فالمبلغ رح يروح على شهر ثاني. يمكن قصدك ${suggest}${suggest === today ? " (اليوم)" : ""}؟` };
+  }
+  return null;
+}
+
+// مصروف بنفس المبلغ بنفس اليوم (والوصف إذا مكتوب): أول واحد شبهه أو null
+function olvGuardDupExpense(list, { amount, description }) {
+  const a = olvL2(amount);
+  if (!(a > 0)) return null;
+  const desc = olvANorm(description);
+  const same = (list || []).filter((e) => olvL2(e.amount) === a);
+  if (!same.length) return null;
+  const exact = desc ? same.find((e) => olvANorm(e.description) === desc) : null;
+  const hit = exact || same[0];
+  return { hit, exact: !!exact, text: `في مصروف ${exact ? "بنفس الوصف و" : ""}بنفس المبلغ (${olvLMoney(a)}) بنفس اليوم: «${String(hit.description || "بدون وصف").slice(0, 40)}». تأكد إنه مش مكرر` };
+}
+
+// فاتورة لنفس المورّد بنفس اليوم: بنفس الرقم = أكيد مكررة، بنفس المجموع = غالباً مكررة، غير هيك تنبيه خفيف
+function olvGuardDupInvoice(list, { invoice_no, total }) {
+  const rows = (list || []).filter((i) => i.status !== "voided");
+  if (!rows.length) return null;
+  const no = String(invoice_no || "").trim();
+  const byNo = no ? rows.find((i) => String(i.invoice_no || "").trim() === no) : null;
+  if (byNo) return { sev: "high", hit: byNo, text: `فاتورة رقم ${no} لنفس المورّد مسجّلة قبل (${olvLMoney(byNo.total_amount)}). لا تحفظها مرتين` };
+  const t = olvL2(total);
+  const byTotal = t > 0 ? rows.find((i) => olvL2(i.total_amount) === t) : null;
+  if (byTotal) return { sev: "high", hit: byTotal, text: `في فاتورة لنفس المورّد بنفس اليوم وبنفس المجموع (${olvLMoney(t)})${byTotal.invoice_no ? " رقمها " + byTotal.invoice_no : ""}. غالباً نفسها` };
+  return { sev: "mid", hit: rows[0], text: `في ${rows.length === 1 ? "فاتورة" : rows.length + " فواتير"} لنفس المورّد بنفس اليوم (${rows.map((i) => olvLMoney(i.total_amount)).join("، ")}). تأكد إنها مش نفسها` };
+}
+
+async function olvGuardLoadExpenses(db, date) {
+  const r = await db.from("expenses").select("id, amount, description, category_id, expense_date").eq("expense_date", date).limit(500);
+  if (r.error) throw r.error;
+  return r.data || [];
+}
+async function olvGuardLoadInvoices(db, supplierId, date) {
+  const r = await db.from("purchase_invoices").select("id, invoice_no, total_amount, status, invoice_date").eq("supplier_id", supplierId).eq("invoice_date", date).limit(100);
+  if (r.error) throw r.error;
+  return r.data || [];
+}
