@@ -1368,6 +1368,11 @@
     function draftIsEmpty() {
       return !pages.length && !lines.some((l) => l.itemKey || l.typed || l.unmatchedName || Number(l.qty) || Number(l.price));
     }
+    // معرّف المسودة بيتولّد عند الجهاز أول ما يصير بالنموذج شي: هيك أي إعادة محاولة أو إعادة تحميل بتكمّل على نفس الصف
+    function ensureDraftId() {
+      if (!draftId) draftId = crypto.randomUUID ? crypto.randomUUID() : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => { const r = Math.random() * 16 | 0; return (c === "x" ? r : (r & 3 | 8)).toString(16); });
+      return draftId;
+    }
     function collectDraft() {
       const fields = {};
       DRAFT_IDS.forEach((id) => { fields[id] = document.getElementById(id).value; });
@@ -1446,21 +1451,15 @@
         if (draftId) { const id = draftId; draftId = null; draftLabel = ""; await dropDraftRow(id); setDraftStatus(""); }
         return;
       }
+      ensureDraftId();
       writeLocal(data, savedPaths);
       setDraftStatus("عم تنحفظ المسودة…");
       try {
         const paths = await syncDraftPhotos();
-        const row = { data, photo_paths: paths, label: draftLabel || null, updated_at: new Date().toISOString() };
-        if (draftId) {
-          const { data: up, error } = await window.supabaseClient.from("purchase_invoice_drafts").update(row).eq("id", draftId).select("id");
-          if (error) throw error;
-          if (!up || !up.length) draftId = null; // انحذفت من جهاز ثاني: بنعمل وحدة جديدة
-        }
-        if (!draftId) {
-          const { data: ins, error } = await window.supabaseClient.from("purchase_invoice_drafts").insert(row).select("id").single();
-          if (error) throw error;
-          draftId = ins.id;
-        }
+        const row = { id: draftId, data, photo_paths: paths, label: draftLabel || null, updated_at: new Date().toISOString() };
+        // upsert بنفس المعرّف: لو انرسل الطلب مرتين (إعادة تحميل، نت بطيء) بيبقى صف واحد مش نسخ مكررة
+        const { error } = await window.supabaseClient.from("purchase_invoice_drafts").upsert(row, { onConflict: "id" });
+        if (error) throw error;
         const gone = savedPaths.filter((p) => !paths.includes(p));
         savedPaths = paths;
         if (gone.length) removeDraftFiles(gone);
@@ -1482,7 +1481,7 @@
     ["input", "change", "click"].forEach((ev) => document.getElementById("pi-form-group").addEventListener(ev, scheduleDraft));
     // إغلاق الصفحة: الكتابة المحلية متزامنة (تنرفع للسحابة أول ما تفتح الصفحة)
     function flushLocalNow() {
-      try { if (!editingId && !draftLoading && !draftIsEmpty()) writeLocal(collectDraft(), savedPaths); } catch (e) { /* تجاهل */ }
+      try { if (!editingId && !draftLoading && !draftIsEmpty()) { ensureDraftId(); writeLocal(collectDraft(), savedPaths); } } catch (e) { /* تجاهل */ }
     }
     window.addEventListener("pagehide", flushLocalNow);
     document.addEventListener("visibilitychange", () => { if (document.hidden) { flushLocalNow(); saveDraft(); } });
