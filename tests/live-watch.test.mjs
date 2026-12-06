@@ -152,3 +152,24 @@ test("فاتورة مكررة وإنت بتكتب: بالرقم، بالمجمو
   assert.equal(plain(L.olvGuardDupInvoice(list, { invoice_no: "90", total: 50 })).sev, "mid");
   assert.equal(L.olvGuardDupInvoice([list[1]], { invoice_no: "5" }), null);
 });
+
+test("أمر مصروف بالكلام: المبلغ والتصنيف والدفع والتاريخ والوصف", () => {
+  const categories = [{ id: "c1", name: "رواتب وأجور" }, { id: "c2", name: "فواتير وخدمات" }, { id: "c3", name: "صيانة" }, { id: "c4", name: "مصاريف أخرى" }];
+  const a = plain(L.olvParseExpenseCommand("سجّل مصروف غاز ١٢ دينار من الدرج", { today, categories }));
+  assert.deepEqual(a, { amount: 12, date: today, pay: "drawer", categoryId: "c2", categoryName: "فواتير وخدمات", description: "غاز" });
+  const b = plain(L.olvParseExpenseCommand("دفعت 7.5 مبارح للفني اللي صلّح المكيف من برا الدرج", { today, categories }));
+  assert.equal(b.amount, 7.5);
+  assert.equal(b.date, "2026-12-05");
+  assert.equal(b.pay, "cash");
+  assert.equal(b.categoryId, "c3");
+  assert.match(b.description, /المكيف/);
+  assert.equal(L.olvParseExpenseCommand("قديش بعنا اليوم؟", { today, categories }), null);
+  assert.equal(L.olvParseExpenseCommand("سجل مصروف غاز", { today, categories }), null);
+  assert.equal(plain(L.olvParseExpenseCommand("سجل مصروف ثلج 3 ذمة", { today, categories })).pay, "credit");
+});
+
+test("أمر فتح صفحة", () => {
+  assert.equal(L.olvParseNavCommand("افتح الرواتب").href, "payroll.html");
+  assert.equal(L.olvParseNavCommand("وديني على فواتير المشتريات").href, "purchase-invoices.html");
+  assert.equal(L.olvParseNavCommand("شو الرواتب هالشهر؟"), null);
+});

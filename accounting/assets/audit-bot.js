@@ -63,6 +63,23 @@
   #olv-bot-say.act{max-width:270px;pointer-events:auto;cursor:pointer;border-color:color-mix(in srgb,var(--danger) 45%,var(--hair));}
   #olv-bot-say.act::after{content:attr(data-hint);display:block;margin-top:4px;font-size:11.5px;font-weight:700;color:var(--gold);}
   #olv-bot-say:not(.on){pointer-events:none;}
+  #olv-bot.talking .nb-mouth{opacity:1;border-radius:50%;width:9px;height:6px;margin-left:-4.5px;border:2px solid var(--eye);animation:nbTalk .22s ease-in-out infinite alternate;}
+  @keyframes nbTalk{from{transform:scaleY(.4);}to{transform:scaleY(1.2);}}
+  #olv-bot-panel .bp-mic{width:44px;min-height:44px;flex:none;border-radius:12px;border:1px solid var(--hair);background:var(--ink-3);color:var(--paper);display:grid;place-items:center;cursor:pointer;}
+  #olv-bot-panel .bp-mic svg{width:20px;height:20px;}
+  #olv-bot-panel .bp-mic.on{background:var(--danger);color:#fff;border-color:var(--danger);animation:nbLive 1.2s infinite;box-shadow:0 0 0 0 var(--danger);}
+  #olv-bot-panel .bp-h .bp-x + .bp-x{margin-inline-start:-4px;}
+  #olv-bot-panel .bp-set[hidden],#olv-bot-panel .bp-b[hidden]{display:none!important;}
+  #olv-bot-panel .bp-set{flex:1;overflow:auto;padding:14px 16px;display:flex;flex-direction:column;gap:14px;}
+  #olv-bot-panel .bp-set label.l{display:block;font-weight:700;font-size:13.5px;margin-bottom:6px;}
+  #olv-bot-panel .bp-set input[type=text],#olv-bot-panel .bp-set input[type=number]{width:100%;min-height:44px;font-size:16px;border-radius:12px;border:1px solid var(--hair);background:var(--ink-3);color:var(--paper);padding:0 12px;font-family:inherit;box-sizing:border-box;}
+  #olv-bot-panel .bp-sw{display:flex;gap:10px;flex-wrap:wrap;}
+  #olv-bot-panel .bp-sw button{width:40px;height:40px;border-radius:50%;border:3px solid transparent;cursor:pointer;background:var(--c);box-shadow:inset 0 0 0 2px rgba(255,255,255,.6);}
+  #olv-bot-panel .bp-sw button[aria-pressed=true]{border-color:var(--paper);}
+  #olv-bot-panel .bp-seg{display:flex;gap:6px;flex-wrap:wrap;}
+  #olv-bot-panel .bp-seg button{min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--hair);background:var(--ink-3);color:var(--paper);font:600 13.5px Tajawal,sans-serif;cursor:pointer;}
+  #olv-bot-panel .bp-seg button[aria-pressed=true]{background:var(--gold);color:#fff;border-color:var(--gold);}
+  #olv-bot-panel .bp-set small{color:var(--muted);font-size:12px;display:block;margin-top:4px;line-height:1.5;}
   .olv-guard-flag{outline:2px solid var(--danger)!important;outline-offset:2px;border-radius:8px;}
   #olv-bot-panel .bp-live{border:1px solid color-mix(in srgb,var(--danger) 35%,var(--hair));background:color-mix(in srgb,var(--danger) 5%,var(--ink-2));border-radius:16px;padding:10px 12px;margin-bottom:10px;}
   #olv-bot-panel .bp-live h4{margin:0 0 4px;font-size:14px;display:flex;align-items:center;gap:6px;}
@@ -128,7 +145,7 @@
   // ---------------- الشكل: رفيق كروي بشاشة وعيون ----------------
   // كرة لؤلؤية على قاعدة صغيرة، بوجهها شاشة داكنة وعيون ضوئية بتتشكّل حسب المزاج. الراس كله بيلف (3D) لعند الماوس.
   const CSS = `
-  #olv-bot{position:fixed;z-index:46;right:14px;bottom:calc(14px + var(--bnav-h,0px) + env(safe-area-inset-bottom));width:76px;height:86px;padding:0;border:0;background:none;cursor:pointer;touch-action:none;-webkit-tap-highlight-color:transparent;direction:ltr;--rx:0deg;--ry:0deg;--rz:0deg;--fx:0px;--fy:0px;--eye:#8ff3ff;--glow:rgba(110,235,255,.75);--ring:var(--gold);}
+  #olv-bot{position:fixed;z-index:46;right:14px;bottom:calc(14px + var(--bnav-h,0px) + env(safe-area-inset-bottom));width:76px;height:86px;padding:0;border:0;background:none;cursor:pointer;touch-action:none;-webkit-tap-highlight-color:transparent;direction:ltr;--rx:0deg;--ry:0deg;--rz:0deg;--fx:0px;--fy:0px;--eye:#8ff3ff;--glow:rgba(110,235,255,.75);--ring:var(--ring-base,var(--gold));}
   #olv-bot:focus-visible{outline:3px solid var(--gold);outline-offset:4px;border-radius:24px;}
   #olv-bot .nb-stage{position:absolute;inset:0;perspective:320px;}
   #olv-bot .nb-bob{position:absolute;left:4px;top:2px;width:68px;height:66px;animation:nbBob 3.6s ease-in-out infinite;}
@@ -343,9 +360,12 @@
     return true;
   }
   // kind: "alert" = تنبيه بينكبس عليه (بيفتح النافذة)، "must" = لازم ينحكى حتى لو «قليل الحكي»
+  let holdSay = 0;
   function speak(text, ms = 5000, kind = "") {
     if (!say || !bot || panel && panel.classList.contains("on")) return;
     if (quiet() && !kind) return; // «قليل الحكي»: بيحكي التنبيهات والتذكيرات بس
+    if (Date.now() < holdSay && kind !== "alert") return; // في كلام مهم لسا ظاهر
+    if (kind === "must") holdSay = Date.now() + ms;
     say.textContent = text;
     say.classList.toggle("act", kind === "alert" || kind === "fix");
     say.dataset.hint = kind === "fix" && say._fixLabel ? "اكبس هون: " + say._fixLabel : "اكبس لتشوف التصحيح";
@@ -498,7 +518,8 @@
     if (mood === "think") show(base);
   }
   function bubble(kind, text) {
-    const chat = panel.querySelector(".bp-chat");
+    let chat = panel.querySelector(".bp-chat");
+    if (!chat) { chat = document.createElement("div"); chat.className = "bp-chat"; panel.querySelector(".bp-b").appendChild(chat); }
     const el = document.createElement("div");
     el.className = "bp-msg " + kind;
     el.textContent = text;
@@ -506,11 +527,12 @@
     el.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
     return el;
   }
-  async function ask(q) {
+  async function ask(q, opts = {}) {
     q = String(q || "").trim();
     if (!q) return;
     const input = panel.querySelector(".bp-ask input");
     input.value = "";
+    if (await runCommand(q, opts)) return;
     if (!result) { try { await check(false); render(); } catch (e) { return; } }
     bubble("me", q);
     const wait = bubble("ai", "عم فكّر…");
@@ -520,6 +542,7 @@
       const ctx = `(المالك فاتح صفحة «${pageName()}»${area ? "، قسم " + AREA_LABEL[area] : ""}، وبيسأل عنها) `;
       const r = await olvAuditCallAI(window.supabaseClient, { mode: "ask", facts: result.facts, question: (ctx + q).slice(0, 400), history: history.slice(-6) });
       wait.textContent = r.answer || "ما طلع جواب، جرّب صياغة ثانية.";
+      if (opts.voice || prefs().voice === "always") speakAloud(r.answer || "");
       history.push({ role: "user", text: q }, { role: "assistant", text: r.answer || "" });
       show(base); feel("happy", 1400); pulse("nod", 700);
     } catch (err) {
@@ -535,12 +558,17 @@
     panel.setAttribute("role", "dialog");
     panel.setAttribute("aria-label", "المدقق الذكي");
     panel.innerHTML = `
-      <div class="bp-h"><div class="t"><b>المدقق الذكي</b><small></small></div><button type="button" class="bp-x" aria-label="سكّر">${icon("x")}</button></div>
+      <div class="bp-h"><div class="t"><b class="bp-name"></b><small></small></div><button type="button" class="bp-x bp-gear" aria-label="إعدادات الرفيق" title="اسمه ولونه وكثرة حكيه">${icon("gear")}</button><button type="button" class="bp-x" aria-label="سكّر">${icon("x")}</button></div>
       <div class="bp-b"></div>
-      <form class="bp-ask"><input type="text" placeholder="اسألني عن هالصفحة…" aria-label="سؤالك للمدقق" maxlength="300"><button class="btn gold" type="submit">اسأل</button></form>
+      <div class="bp-set" hidden></div>
+      <form class="bp-ask">${MIC_OK ? `<button type="button" class="bp-mic" aria-label="احكي بصوتك" title="احكي بصوتك">${MIC_SVG}</button>` : ""}<input type="text" placeholder="اسألني، أو قلّي «سجّل مصروف غاز 12»…" aria-label="سؤالك أو أمرك للمدقق" maxlength="300"><button class="btn gold" type="submit">اسأل</button></form>
       <div class="bp-foot"><a href="audit.html">${icon("sparkle")}<span>الفحص الكامل لكل البرنامج</span></a></div>`;
     document.body.appendChild(panel);
-    panel.querySelector(".bp-x").addEventListener("click", closePanel);
+    panel.querySelector(".bp-x:not(.bp-gear)").addEventListener("click", closePanel);
+    panel.querySelector(".bp-gear").addEventListener("click", toggleSettings);
+    const mic = panel.querySelector(".bp-mic");
+    if (mic) mic.addEventListener("click", () => listen(mic));
+    applyPrefs();
     panel.querySelector(".bp-ask").addEventListener("submit", (e) => { e.preventDefault(); ask(panel.querySelector(".bp-ask input").value); });
     panel.addEventListener("click", (e) => {
       const s = e.target.closest(".bp-sugg button");
@@ -664,6 +692,165 @@
         speak(dayMood.text, 7000);
       }
     }
+  }
+
+  // ---------------- الأوامر والصوت والشخصية ----------------
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const MIC_OK = !!SR;
+  const MIC_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>`;
+  const PAY_LABEL = { drawer: "من الدرج", cash: "من برّا الدرج", credit: "ذمة (لسا ما اندفع)" };
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  async function runCommand(q, opts) {
+    try { await ensureLive(); } catch (_) { return false; }
+    const nav = olvParseNavCommand(q);
+    if (nav) {
+      bubble("me", q);
+      const m = `تمام، عم وديك على ${nav.name}`;
+      bubble("ai", m);
+      if (opts.voice) speakAloud(m);
+      feel("happy", 1000); pulse("hop", 600);
+      setTimeout(() => { location.href = nav.href; }, 800);
+      return true;
+    }
+    let cats = [];
+    try { cats = await olvLiveCategories(window.supabaseClient); } catch (_) { /* بنكمّل بدون تصنيف */ }
+    const cmd = olvParseExpenseCommand(q, { today: today(), categories: cats });
+    if (!cmd) return false;
+    bubble("me", q);
+    const here = page === "expenses.html";
+    const m = `فهمت: مصروف ${money(cmd.amount)}${cmd.description ? " «" + cmd.description + "»" : ""}${cmd.categoryName ? " على " + cmd.categoryName : ""}، ${PAY_LABEL[cmd.pay]}، ${cmd.date === today() ? "اليوم" : cmd.date}. ${here ? "عبّيتلك الخانات، راجعها واكبس «حفظ المصروف»." : "عم وديك على المصروفات وبعبّيلك ياه، وإنت بتحفظ."}${cmd.categoryName ? "" : " اختار التصنيف إنت."}`;
+    bubble("ai", m);
+    if (opts.voice) speakAloud(m);
+    feel("happy", 1400); pulse("nod", 700);
+    if (here) { await wait(900); closePanel(); await fillExpense(cmd); }
+    else {
+      try { sessionStorage.setItem("olv_bot_cmd", JSON.stringify({ at: Date.now(), cmd })); } catch (_) { /* */ }
+      setTimeout(() => { location.href = "expenses.html"; }, 1200);
+    }
+    return true;
+  }
+  // بيعبّي نموذج «سجّل مصروف» بس، ما بيحفظ: الحفظ بإيد المالك
+  async function fillExpense(cmd) {
+    const grp = document.getElementById("add-group"), tgl = document.getElementById("add-toggle");
+    if (/تعديل/.test((document.getElementById("add-title") || {}).textContent || "") && grp && !grp.hidden) { speak("عندك مصروف مفتوح للتعديل. سكّره أول وبعدين اطلب مني", 6000, "must"); return; }
+    if (grp && grp.hidden && tgl) { tgl.click(); await wait(400); }
+    const $id = (id) => document.getElementById(id);
+    if ($id("amount")) setValue($id("amount"), String(cmd.amount));
+    if ($id("description")) setValue($id("description"), cmd.description || "");
+    // الصفحة أحياناً بتعيد رسم التصنيفات بعد التحميل، فمنتأكد مرتين
+    const pickCat = () => { if (!cmd.categoryId) return; const c = document.querySelector(`#cat-chips [data-cat="${window.CSS.escape(cmd.categoryId)}"]`); if (c && c.getAttribute("aria-pressed") !== "true") c.click(); };
+    pickCat(); setTimeout(pickCat, 700); setTimeout(pickCat, 1800);
+    if (cmd.date && $id("expense_date")) setValue($id("expense_date"), cmd.date);
+    const p = document.querySelector(`#pay-chips [data-pay="${cmd.pay}"]`);
+    if (p) p.click();
+    const save = $id("save-btn");
+    if (save) {
+      save.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
+      flag(save, true); setTimeout(() => flag(save, false), 7000);
+    }
+    feel("happy", 1600); pulse("hop", 600);
+    speak("عبّيتلك المصروف. راجعه واكبس «حفظ المصروف»" + (cmd.categoryId ? "" : "، واختار التصنيف"), 7000, "must");
+  }
+  async function pendingCommand() {
+    let c = null;
+    try { c = JSON.parse(sessionStorage.getItem("olv_bot_cmd") || "null"); sessionStorage.removeItem("olv_bot_cmd"); } catch (_) { return; }
+    if (!c || Date.now() - c.at > 2 * 60e3) return;
+    for (let i = 0; i < 30 && !document.querySelector("#cat-chips [data-cat]"); i++) await wait(200);
+    await wait(1200); // نخلّي الصفحة تخلص تحميل
+    await fillExpense(c.cmd);
+  }
+  // الصوت: بيسمعك (التعرّف على الكلام من المتصفح) وبيرد بصوت عربي إذا الجهاز فيه
+  let rec = null;
+  function listen(btn) {
+    if (rec) { rec.stop(); return; }
+    const input = panel.querySelector(".bp-ask input");
+    rec = new SR();
+    rec.lang = "ar-JO"; rec.interimResults = true; rec.maxAlternatives = 1;
+    let finalText = "";
+    btn.classList.add("on"); btn.setAttribute("aria-label", "وقّف الاستماع");
+    busy("curious");
+    input.placeholder = "عم بسمعك…";
+    rec.onresult = (e) => {
+      let txt = "";
+      for (let i = 0; i < e.results.length; i++) { txt += e.results[i][0].transcript; if (e.results[i].isFinal) finalText = txt; }
+      input.value = txt;
+    };
+    rec.onerror = (e) => { if (e.error === "not-allowed") bubble("ai", "لازم تسمح للمتصفح يستعمل المايك (من القفل جنب العنوان)."); else if (e.error !== "no-speech" && e.error !== "aborted") bubble("ai", "ما قدرت أسمعك: " + e.error); };
+    rec.onend = () => {
+      rec = null;
+      btn.classList.remove("on"); btn.setAttribute("aria-label", "احكي بصوتك");
+      input.placeholder = "اسألني، أو قلّي «سجّل مصروف غاز 12»…";
+      show(base);
+      const q = (finalText || input.value || "").trim();
+      if (q) ask(q, { voice: true });
+    };
+    try { rec.start(); } catch (_) { rec = null; btn.classList.remove("on"); }
+  }
+  let warnedVoice = false;
+  function speakAloud(text) {
+    if (prefs().voice === "never" || !("speechSynthesis" in window)) return;
+    const clean = String(text || "").replace(/^[-•]\s*/gm, "").replace(/[*_#«»]/g, "").slice(0, 600);
+    if (!clean) return;
+    const go = () => {
+      const v = speechSynthesis.getVoices().find((x) => /^ar/i.test(x.lang));
+      if (!v) { if (!warnedVoice && panel) { warnedVoice = true; bubble("ai", "(جهازك ما فيه صوت عربي، فبكتبلك الجواب بس. بتقدر تنزّل صوت عربي من إعدادات الجهاز ← اللغة والكلام)"); } return; }
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(clean);
+      u.voice = v; u.lang = v.lang; u.rate = 1;
+      u.onstart = () => bot && bot.classList.add("talking");
+      u.onend = u.onerror = () => bot && bot.classList.remove("talking");
+      speechSynthesis.speak(u);
+    };
+    if (speechSynthesis.getVoices().length) go(); else speechSynthesis.addEventListener("voiceschanged", go, { once: true });
+  }
+  // الشخصية: الاسم واللون وكثرة الحكي والصوت وحد دين المورّد (محفوظة على هالجهاز)
+  const COLORS = [["var(--gold)", "نيلي"], ["var(--olive)", "بنفسجي"], ["#ec4899", "وردي"], ["#f97316", "برتقالي"], ["#06b6d4", "سماوي"]];
+  function savePrefs(patch) { writeJ("olv_bot_prefs_v1", Object.assign(prefs(), patch)); applyPrefs(); }
+  function botName() { return (prefs().name || "").trim() || "المدقق الذكي"; }
+  function applyPrefs() {
+    const p = prefs();
+    if (bot) {
+      if (p.color) bot.style.setProperty("--ring-base", p.color); else bot.style.removeProperty("--ring-base");
+      bot.title = botName() + ": اكبس وبفحصلك هالصفحة";
+    }
+    if (panel) { panel.querySelector(".bp-name").textContent = botName(); panel.setAttribute("aria-label", botName()); }
+  }
+  function toggleSettings() {
+    const set = panel.querySelector(".bp-set"), body = panel.querySelector(".bp-b");
+    const opening = set.hidden;
+    set.hidden = !opening; body.hidden = opening;
+    if (!opening) return;
+    const p = prefs();
+    const seg = (key, opts) => `<div class="bp-seg" data-k="${key}">${opts.map(([v, l]) => `<button type="button" data-v="${v}" aria-pressed="${String(p[key] || opts[0][0]) === v}">${l}</button>`).join("")}</div>`;
+    set.innerHTML = `
+      <div><label class="l" for="bp-nm">اسمه</label><input type="text" id="bp-nm" maxlength="20" placeholder="المدقق الذكي" value="${esc(p.name || "")}"></div>
+      <div><span class="l" style="display:block;font-weight:700;font-size:13.5px;margin-bottom:6px;">لونه</span><div class="bp-sw">${COLORS.map(([c, l]) => `<button type="button" style="--c:${c}" data-c="${c}" aria-label="${l}" title="${l}" aria-pressed="${(p.color || COLORS[0][0]) === c}"></button>`).join("")}</div></div>
+      <div><span class="l" style="display:block;font-weight:700;font-size:13.5px;margin-bottom:6px;">كثرة الحكي</span>${seg("talk", [["normal", "عادي"], ["chatty", "حكواتي"], ["quiet", "قليل الحكي"]])}<small>«قليل الحكي» بيحكي التنبيهات المهمة والتذكيرات بس.</small></div>
+      <div><span class="l" style="display:block;font-weight:700;font-size:13.5px;margin-bottom:6px;">يرد بصوت</span>${seg("voice", [["mic", "لما أحكي بالمايك"], ["always", "دايماً"], ["never", "أبداً"]])}</div>
+      <div><label class="l" for="bp-debt">نبّهني إذا دين مورّد عدّى</label><input type="number" id="bp-debt" min="10" step="10" inputmode="numeric" value="${esc(p.debtLimit)}"><small>بالدينار. التنبيه بيرجع كل ما زاد الدين 100 كمان.</small></div>
+      <button type="button" class="btn gold" data-done>خلص</button>`;
+    set.querySelector("#bp-nm").addEventListener("input", (e) => savePrefs({ name: e.target.value.slice(0, 20) }));
+    set.querySelector("#bp-debt").addEventListener("change", (e) => { const v = Number(e.target.value); if (v >= 10) savePrefs({ debtLimit: v }); });
+    set.onclick = (e) => {
+      const sw = e.target.closest("[data-c]");
+      if (sw) { savePrefs({ color: sw.dataset.c }); set.querySelectorAll("[data-c]").forEach((b) => b.setAttribute("aria-pressed", String(b === sw))); feel("love", 1200); hearts(3); return; }
+      const sb = e.target.closest(".bp-seg button");
+      if (sb) { const k = sb.parentElement.dataset.k; savePrefs({ [k]: sb.dataset.v }); sb.parentElement.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === sb))); feel("happy", 900); return; }
+      if (e.target.closest("[data-done]")) toggleSettings();
+    };
+  }
+  // «حكواتي»: كل كم دقيقة بيحكي شي مفيد
+  const TIPS = [
+    "بتعرف إنك بتقدر تقلّي «سجّل مصروف ثلج 3 من الدرج» وأنا بعبّيه؟",
+    "قفّل الدرج آخر كل شفت، هيك بنعرف العجز بوقته.",
+    "صوّر فاتورة المورّد بفواتير المشتريات وأنا بقرأها عنك.",
+    "إذا بدك تشوف كل الأخطاء مرة وحدة: اكبس «الفحص الكامل» تحت بالنافذة.",
+    "قلّي «افتح الذمم» وبوديك عليها فوراً.",
+  ];
+  function chattyTick() {
+    if (prefs().talk !== "chatty" || !bot || document.hidden || transientT || BUSY.includes(mood) || (panel && panel.classList.contains("on"))) return;
+    const t = Math.random() < .5 && dayMood && dayMood.text ? dayMood.text : TIPS[Math.floor(Math.random() * TIPS.length)];
+    feel("curious", 1200); speak(t, 6500);
   }
 
   // ---------------- الفحص وإنت بتكتب ----------------
@@ -840,6 +1027,9 @@
       openPanel();
     });
     if (GUARD[page]) setupGuard(GUARD[page]);
+    applyPrefs();
+    setInterval(chattyTick, 6 * 60e3);
+    if (page === "expenses.html") setTimeout(() => ensureLive().then(pendingCommand).catch(() => {}), 600);
     setTimeout(() => watch(false), 6000);
     setInterval(() => { if (!document.hidden) watch(false); }, WATCH_MS);
     document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - lastWatch > WATCH_MS) watch(false); });
@@ -856,7 +1046,7 @@
     const greeted = greet();
     if (n) {
       const k = "olv_bot_said_" + page;
-      if (!greeted && !sessionStorage.getItem(k)) { sessionStorage.setItem(k, "1"); setTimeout(() => { pulse("wiggle", 700); speak(`لقيت ${n} ${n === 1 ? "ملاحظة" : "ملاحظات"} ${area ? "بـ" + AREA_LABEL[area] : ""}. اكبس عليّ`); }, 1600); }
+      if (!greeted && !sessionStorage.getItem(k) && !sessionStorage.getItem("olv_bot_cmd")) { sessionStorage.setItem(k, "1"); setTimeout(() => { pulse("wiggle", 700); speak(`لقيت ${n} ${n === 1 ? "ملاحظة" : "ملاحظات"} ${area ? "بـ" + AREA_LABEL[area] : ""}. اكبس عليّ`); }, 1600); }
       setInterval(() => { if (base === "worried" && mood === "worried" && !document.hidden && !(panel && panel.classList.contains("on"))) pulse("wiggle", 700); }, 24000);
     }
   }

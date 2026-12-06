@@ -262,3 +262,82 @@ async function olvGuardLoadInvoices(db, supplierId, date) {
   if (r.error) throw r.error;
   return r.data || [];
 }
+
+// ---------------------------------------------------------------
+// 5) أوامر بالكلام: «سجّل مصروف غاز 12 من الدرج» و«افتح الرواتب»
+// ---------------------------------------------------------------
+// بيفهم الأمر محلياً (بدون ذكاء اصطناعي ولا نت) وبيرجّع شو لازم ينعبّى. الرفيق بيعبّي الخانات بس، والحفظ بإيد المالك.
+const olvLDigits = (s) => String(s || "").replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/[۰-۹]/g, (d) => "۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/٫/g, ".");
+const OLV_LIVE_PAGES = [
+  [/رواتب|راتب|معاشات/, "payroll.html", "الرواتب"],
+  [/ذمم|ذمه|ديون/, "dhamam.html", "الذمم"],
+  [/فواتير المشتريات|فاتوره مشتريات|فواتير الشراء|مشتريات/, "purchase-invoices.html", "فواتير المشتريات"],
+  [/موردين|مورد/, "suppliers.html", "الموردين"],
+  [/مصروفات|مصاريف|مصروف/, "expenses.html", "المصروفات"],
+  [/خزينه|الدرج|تقفيل/, "cash-register.html", "الخزينة"],
+  [/مبيعات/, "sales.html", "المبيعات"],
+  [/تقارير|تقرير/, "reports.html", "التقارير"],
+  [/حضور|بصمات|بصمه|دوام/, "attendance.html", "الحضور"],
+  [/مخزون|جرد|مواد/, "inventory.html", "المخزون"],
+  [/طاولات/, "tables.html", "الطاولات"],
+  [/مدقق|الفحص الكامل/, "audit.html", "المدقق الذكي"],
+  [/الرئيسيه|الصفحه الرئيسيه|البيت/, "index.html", "الرئيسية"],
+];
+function olvParseNavCommand(text) {
+  const t = olvANorm(text);
+  if (!/^(افتح|افتحلي|وديني|روح|روحلي|خذني|خدني|فرجيني|ورجيني|اعرض)( |$)/.test(t)) return null;
+  const hit = OLV_LIVE_PAGES.find(([re]) => re.test(t));
+  return hit ? { href: hit[1], name: hit[2] } : null;
+}
+// كلمات بتدل على تصنيف (لما اسم التصنيف نفسه مش مكتوب)
+const OLV_LIVE_CAT_HINTS = [
+  [/غاز|كهربا|كهرباء|مياه|(^| )مي( |$)|انترنت|(^| )نت( |$)|فاتوره|اشتراك/, /فواتير|خدمات|كهرب/],
+  [/راتب|اجره|يوميه|سلفه|معاش/, /رواتب|اجور/],
+  [/ايجار|اجار/, /ايجار/],
+  [/تنظيف|منظفات|كلور|صابون|محارم/, /تنظيف|نظافه/],
+  [/صيانه|تصليح|صلح|فني|مكيف|سباك|كهربجي/, /صيانه/],
+  [/توصيل|بنزين|سياره|تكسي|تاكسي|مواصلات/, /توصيل|مواصلات|نقل/],
+  [/ثلج|خضره|خضار|لحمه|خبز|حليب|بضاعه|مواد/, /مشتريات|مخزون|بضاعه/],
+];
+// كلمة مع بادئاتها الشائعة (و، ل، ب، لل، ال) — حدود الكلمات بـ RegExp ما بتشتغل عالعربي، فمنقسّم على المسافات
+const olvLStem = (w) => w.replace(/^(و|ف)?(لل|ال|ل|ب|ع)?/, "");
+function olvLHas(tokens, set) { return tokens.some((w) => set.has(w) || set.has(olvLStem(w))); }
+const OLV_LIVE_STOP = new Set(["سجل", "سجللي", "سجلي", "اكتب", "اكتبلي", "ضيف", "ضيفلي", "اضف", "حط", "حطلي", "بدي", "لو", "سمحت", "مصروف", "مصاريف", "دفعت", "صرفت", "اشتريت",
+  "دينار", "دنانير", "ليره", "ليرات", "قرش", "jd", "jod", "اليوم", "مبارح", "امبارح", "امس", "اول", "قبل", "من", "ع", "على", "في", "الى", "عن", "مع", "و", "ب", "ل", "يا"]);
+const OLV_LIVE_CREDIT = new Set(["ذمه", "اجل", "دين", "حساب", "عالحساب"]);
+const OLV_LIVE_CASH = new Set(["برا", "بره", "بنك", "جيبي", "جيب", "تحويل", "بطاقه", "فيزا"]);
+const OLV_LIVE_DRAWER = new Set(["درج", "الدرج", "كاش", "الكاش"]);
+function olvParseExpenseCommand(text, { today, categories } = {}) {
+  const t = olvANorm(olvLDigits(text)).replace(/[؟?!،,:؛]/g, " ").replace(/\s+/g, " ").trim();
+  const tokens = t.split(" ").filter(Boolean);
+  if (!olvLHas(tokens, new Set(["مصروف", "مصاريف", "دفعت", "صرفت", "اشتريت", "سجل", "سجللي", "اكتب", "ضيف", "اضف"]))) return null;
+  const m = t.match(/(\d+(?:\.\d+)?)/);
+  if (!m) return null;
+  const amount = Number(m[1]);
+  if (!(amount > 0)) return null;
+  let date = today || null;
+  if (today && /(^| )(اول|قبل) (مبارح|امبارح)/.test(t)) date = olvLShift(today, -2);
+  else if (today && olvLHas(tokens, new Set(["مبارح", "امبارح", "امس"]))) date = olvLShift(today, -1);
+  const pay = olvLHas(tokens, OLV_LIVE_CREDIT) ? "credit" : olvLHas(tokens, OLV_LIVE_CASH) ? "cash" : "drawer";
+  // التصنيف: اسم التصنيف مكتوب، وإلا كلمة بتدل عليه
+  const cats = (categories || []).map((c) => ({ ...c, n: olvANorm(c.name) }));
+  let cat = cats.find((c) => c.n && t.includes(c.n)) || null;
+  if (!cat) {
+    for (const [hint, catRe] of OLV_LIVE_CAT_HINTS) {
+      if (!hint.test(t)) continue;
+      cat = cats.find((c) => catRe.test(c.n)) || null;
+      if (cat) break;
+    }
+  }
+  // الوصف: اللي بيضل بعد ما نشيل كلمات الأمر والمبلغ والتاريخ وطريقة الدفع
+  const skip = (w) => /^\d/.test(w) || OLV_LIVE_STOP.has(w) || OLV_LIVE_STOP.has(olvLStem(w)) || OLV_LIVE_CREDIT.has(olvLStem(w)) || OLV_LIVE_CASH.has(olvLStem(w)) || OLV_LIVE_DRAWER.has(w) || OLV_LIVE_DRAWER.has(olvLStem(w));
+  const description = tokens.filter((w) => !skip(w)).join(" ").slice(0, 120);
+  return { amount: olvL2(amount), date, pay, categoryId: cat ? cat.id : null, categoryName: cat ? cat.name : null, description };
+}
+
+// تصنيفات المصروفات (لفهم أمر «سجّل مصروف»)
+async function olvLiveCategories(db) {
+  const r = await db.from("expense_categories").select("id, name").order("name").limit(500);
+  if (r.error) throw r.error;
+  return r.data || [];
+}
