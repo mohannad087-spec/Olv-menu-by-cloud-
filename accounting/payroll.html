@@ -659,6 +659,8 @@
 
     const allDayRowsBy = (id) => allDayRows.filter((d) => d.profile_id === id).map((d) => ({ date: d.work_date, hours: d.hours, status: d.status }));
 
+    // runCompute بيستنّى تحميل الموظفين/السلف/السجل (أول فتح للصفحة) قبل ما يحسب
+    let bootReady = Promise.resolve();
     async function runCompute() {
       if (!canManage) return;
       errBox.style.display = "none";
@@ -670,27 +672,34 @@
       $("py-sub").textContent = `لحد ${shortDate(range.to)} (آخر يوم دوام مكتمل، من آخر دفعة لكل موظف)`;
       const employeeId = $("f-employee").value;
       try {
-        await Promise.all([loadLedger(), loadAdjustments()]);
+        // الطلبات المستقلة بتنبعت مع بعض (بدل وحدة ورا وحدة) — نفس البيانات، بس الصفحة بتفتح أسرع
         // الموظف اللي ما إله دفعة بيبدأ حسابه من أول بصمة بالنظام (مش من أول الشهر المختار)، حتى ما تضيع ساعات الشهر اللي قبل
-        const { data: first } = await window.supabaseClient.from("employee_punches").select("punched_at").neq("source", "excluded").order("punched_at", { ascending: true }).limit(1);
+        const [, , { data: first }] = await Promise.all([loadLedger(), loadAdjustments(),
+          window.supabaseClient.from("employee_punches").select("punched_at").neq("source", "excluded").order("punched_at", { ascending: true }).limit(1)]);
         const firstDay = first && first[0] ? olvWorkDay(first[0].punched_at) : range.from;
         const noPayStart = firstDay < range.from ? firstDay : range.from;
         const startOf = (id) => { const l = ledger.get(id); return l ? addDays(l.lastEnd, 1) : noPayStart; };
         // الموظفين اللي إلهم دفعة سابقة بيبدأ حسابهم من اليوم اللي بعدها، والباقي من بداية الفترة المختارة
         const starts = new Set([noPayStart, range.from, ...[...ledger.keys()].map(startOf)]);
         const hoursByStart = new Map();
-        for (const from of starts) {
-          if (from > range.to) { hoursByStart.set(from, new Map()); continue; }
-          const { data, error } = await window.supabaseClient.rpc("attendance_summary", { p_from: from, p_to: range.to });
-          if (error) throw error;
-          hoursByStart.set(from, hoursMapFrom(data));
+        // ساعات كل بداية + أيام الحضور: كلها مع بعض بنفس اللحظة
+        const [sums, daily] = await Promise.all([
+          Promise.all([...starts].map((from) => (from > range.to ? Promise.resolve({ data: null, skip: true })
+            : window.supabaseClient.rpc("attendance_summary", { p_from: from, p_to: range.to })).then((r) => [from, r]))),
+          window.supabaseClient.rpc("attendance_daily", { p_from: noPayStart, p_to: range.to }),
+          bootReady,
+        ]);
+        for (const [from, r] of sums) {
+          if (r.skip) { hoursByStart.set(from, new Map()); continue; }
+          if (r.error) throw r.error;
+          hoursByStart.set(from, hoursMapFrom(r.data));
         }
         const profileIds = new Set([...(hoursByStart.get(noPayStart) || new Map()).keys(), ...unsettledAdvances.map((a) => a.profile_id), ...unsettledAdj.map((a) => a.profile_id), ...ledger.keys()]);
         [...starts].forEach((f) => (hoursByStart.get(f) || new Map()).forEach((_, id) => profileIds.add(id)));
         if (employeeId) [...profileIds].forEach((id) => { if (id !== employeeId) profileIds.delete(id); });
         // أيام حضور كل موظف (أي بصمة باليوم) لحساب أيام الإجازة، من أول يوم دوام إله
         const attended = new Map();
-        const { data: dayRows, error: dayErr } = await window.supabaseClient.rpc("attendance_daily", { p_from: noPayStart, p_to: range.to });
+        const { data: dayRows, error: dayErr } = daily;
         if (dayErr) throw dayErr;
         // أيام «مهمل» (بصمات متقاربة، مثل يوم تسجيل الإصبع على الجهاز) مش دوام فعلي، فما بتبدأ منها أسابيع المكافأة
         (dayRows || []).forEach((d) => { if (d.status === "ignored") return; if (!attended.has(d.profile_id)) attended.set(d.profile_id, new Set()); attended.get(d.profile_id).add(fmtDate(d.work_date)); });
@@ -727,10 +736,11 @@
           .filter((r) => history.some((p) => p.profile_id === r.profileId) || r.hours > 0 || Math.abs(r.reconDet) >= 0.02 || r.advancesTotal > 0 || Math.abs(r.adjTotal) >= 0.005 || Math.abs(r.carry) >= 0.005)
           .sort((a, b) => empName(a.profileId).localeCompare(empName(b.profileId), "ar"));
         // حضور آخر 31 يوم لملف كل موظف (إذا فشل ما بنوقف الصفحة)
-        try { await loadPunchDays(previewRows.map((x) => x.profileId), addDays(range.to, -48), range.to); } catch (e) { punchDays = new Map(); }
+        // (بصمات الملف والإضافي بيتجيبوا مع بعض)
+        const punchDaysJob = loadPunchDays(previewRows.map((x) => x.profileId), addDays(range.to, -48), range.to).catch(() => { punchDays = new Map(); });
         // الإضافي (ساعات الشفت فوق 9) ضمن فترة كل موظف: عرض بس، الأجر ما بيتغير لأن الساعات محسوبة كلها
         previewRows.forEach((r) => { r.ot = 0; });
-        try {
+        const otJob = (async () => {
           const minFrom = previewRows.reduce((m, r) => (r.from < m ? r.from : m), range.to);
           if (previewRows.length && minFrom <= range.to) {
             const b = olvWorkRangeBounds(minFrom, range.to);
@@ -744,7 +754,8 @@
               if (h && row && !row.cap && sh.work_date >= startOfRow.get(sh.profile_id) && h > OLV_OVERTIME_AFTER_H) row.ot += h - OLV_OVERTIME_AFTER_H;
             });
           }
-        } catch (e) { /* الإضافي عرض بس، لو فشل ما بنوقف الصفحة */ }
+        })().catch(() => { /* الإضافي عرض بس، لو فشل ما بنوقف الصفحة */ });
+        await Promise.all([punchDaysJob, otJob]);
         renderPreview();
         try { renderHealth(); } catch (e) { /* الفحص عرض بس، لو فشل ما بنوقف الصفحة */ }
       } catch (err) {
@@ -1566,10 +1577,14 @@ function onePdf(i){secs.forEach(function(s,j){s.classList.toggle("on",i===j)});d
     (async () => {
       const session = await olvRequireAuth();
       if (!session) return;
-      const { data: myProfile, error } = await window.supabaseClient
-        .from("profiles").select("role").eq("id", session.user.id).single();
-      if (error) { olvShowError(errBox, error); return; }
-      myRole = myProfile ? myProfile.role : null;
+      // الدور بيجي جاهز من فحص الدخول (olvRequireAuth) — بدون طلب زيادة؛ لو مش موجود منسأل
+      myRole = window.olvRole || null;
+      if (!myRole) {
+        const { data: myProfile, error } = await window.supabaseClient
+          .from("profiles").select("role").eq("id", session.user.id).single();
+        if (error) { olvShowError(errBox, error); return; }
+        myRole = myProfile ? myProfile.role : null;
+      }
       canManage = myRole === "owner" || myRole === "manager";
       // staff بيشوف بس سجل رواتبه هو (RLS بتحصر النتيجة تلقائيًا)، بدون أي واجهة احتساب/سلف
       $("payroll-content").hidden = false;
@@ -1580,10 +1595,10 @@ function onePdf(i){secs.forEach(function(s,j){s.classList.toggle("on",i===j)});d
       $("to_date").value = t;
       $("a-date").value = t;
       try {
-        await loadProfiles();
-        if (canManage) await loadUnsettledAdvances();
-        await loadHistory();
-        if (canManage) await runCompute();
+        // الموظفين والسلف والسجل مع بعض، وحساب الرواتب بيبلّش يجيب البصمات بنفس الوقت وبيستنّاهم قبل ما يحسب
+        const boot = Promise.all([loadProfiles(), canManage ? loadUnsettledAdvances() : null, loadHistory()]);
+        bootReady = boot.catch(() => {});
+        await Promise.all([boot, canManage ? runCompute() : null]);
       } catch (err) {
         olvShowError(errBox, err);
       }

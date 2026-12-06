@@ -88,10 +88,15 @@
 
     // ---------- تحميل ----------
     async function loadItems() {
-      const [{ data: ing, error: e1 }, { data: sup, error: e2 }] = await Promise.all([
+      // كل الطلبات مع بعض (المواد، الكتالوج، الأسماء البديلة، الباركودات) بدل وحدة ورا وحدة
+      const [{ data: ing, error: e1 }, { data: sup, error: e2 }, , cat, al, bc] = await Promise.all([
         window.supabaseClient.from("ingredients").select("id, name, unit, unit_price, current_stock, purchase_unit, purchase_unit_factor, menu_enabled, menu_price, menu_price_auto, menu_cat").order("name"),
         window.supabaseClient.from("supplies").select("id, name, unit, unit_price, current_stock, purchase_unit, purchase_unit_factor").order("name"),
         window.supabaseClient.from("app_settings").select("value").eq("key", "menu_markup_pct").maybeSingle().then((r) => { const v = r.data && Number(r.data.value); if (Number.isFinite(v)) menuMarkup = v; }, () => {}),
+        olvCatalogFind().catch(() => null),
+        window.supabaseClient.from("app_settings").select("value").eq("key", "invoice_item_aliases").maybeSingle().then((r) => r, () => ({ data: null })),
+        // الباركودات (لو الجدول لسا مش موجود بالسيرفر منكمّل بدونها)
+        window.supabaseClient.from("item_barcodes").select("code, item_kind, item_id, unit_mode").then((r) => r, () => ({ data: null })),
       ]);
       if (e1) throw e1;
       if (e2) throw e2;
@@ -99,20 +104,17 @@
         ...(ing || []).map((i) => ({ ...i, kind: "ingredient" })),
         ...(sup || []).map((i) => ({ ...i, kind: "supply" })),
       ];
-      await refreshCatalogHints();
+      await refreshCatalogHints(cat);
       try {
-        const { data: al } = await window.supabaseClient.from("app_settings").select("value").eq("key", "invoice_item_aliases").maybeSingle();
-        const v = al && al.value; const o = typeof v === "string" ? JSON.parse(v) : v;
+        const v = al.data && al.data.value; const o = typeof v === "string" ? JSON.parse(v) : v;
         aliases = o && typeof o === "object" && !Array.isArray(o) ? o : {};
       } catch (_) { aliases = aliases || {}; }
-      // الباركودات (لو الجدول لسا مش موجود بالسيرفر منكمّل بدونها)
-      const { data: bc } = await window.supabaseClient.from("item_barcodes").select("code, item_kind, item_id, unit_mode").then((r) => r, () => ({ data: null }));
-      barcodes = new Map((bc || []).map((b) => [b.code, b]));
+      barcodes = new Map((bc.data || []).map((b) => [b.code, b]));
     }
     const catLabel = (e) => `${e.name} — ${e.unit} · من الكتالوج`;
-    async function refreshCatalogHints() {
+    async function refreshCatalogHints(pre) {
       try {
-        const cat = await olvCatalogFind();
+        const cat = pre || await olvCatalogFind();
         const have = new Set(items.map((it) => olvCatNorm(it.name)));
         catalogOnly = cat.filter((e) => !have.has(e.key));
       } catch (_) { catalogOnly = []; }
@@ -1854,16 +1856,15 @@
         // الدفعات اللاحقة للمورّد (من صفحة الموردين) بتتوزّع على فواتيره من الأقدم — فشلها ما بيوقف السجل
         const settle = {};
         const openIds = (data || []).filter((i) => i.status === "active" && i.supplier_id && i.payment_type !== "cash").map((i) => i.id);
-        if (openIds.length) {
-          const st = await window.supabaseClient.from("purchase_invoice_settlement").select("invoice_id, remaining").in("invoice_id", openIds);
-          (st.data || []).forEach((r) => { settle[r.invoice_id] = Number(r.remaining); });
-        }
         const drawerOf = {};
         const expIds = (data || []).filter((i) => i.status === "active" && i.payment_type === "cash" && i.expense_id).map((i) => i.expense_id);
-        if (expIds.length) {
-          const ex = await window.supabaseClient.from("expenses").select("id, from_drawer").in("id", expIds);
-          (ex.data || []).forEach((r) => { drawerOf[r.id] = r.from_drawer === true; });
-        }
+        // المتبقي على الفواتير ومصدر الدفع (درج/خارجي) مع بعض
+        const [st, ex] = await Promise.all([
+          openIds.length ? window.supabaseClient.from("purchase_invoice_settlement").select("invoice_id, remaining").in("invoice_id", openIds) : null,
+          expIds.length ? window.supabaseClient.from("expenses").select("id, from_drawer").in("id", expIds) : null,
+        ]);
+        ((st && st.data) || []).forEach((r) => { settle[r.invoice_id] = Number(r.remaining); });
+        ((ex && ex.data) || []).forEach((r) => { drawerOf[r.id] = r.from_drawer === true; });
         const canPay = ["owner", "manager"].includes(window.olvRole);
         payable = {};
         invRows = (data || []).map((i) => {
@@ -2587,13 +2588,15 @@
       document.getElementById("pi-date").value = olvToday();
       restoreTaxPrefs();
       try {
+        // سجل الفواتير بيبلّش يتحمّل من أول لحظة، مع المواد والموردين
+        const historyJob = loadHistory();
         await Promise.all([loadItems(), loadSuppliers()]);
         lines = [newLine()];
         const poId = new URLSearchParams(location.search).get("po");
         if (!poId) { await initDrafts(); }
         else { try { await prefillFromOrder(poId); openForm(true); } catch (err) { olvShowError(document.getElementById("err"), err); } }
         renderLines();
-        await loadHistory();
+        await historyJob;
       } catch (err) { olvShowError(document.getElementById("err"), err); }
     })();
     });
