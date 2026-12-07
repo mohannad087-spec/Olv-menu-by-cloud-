@@ -153,7 +153,7 @@
   #olv-bot-panel .bp-foot a{font-size:13px;font-weight:700;color:var(--gold-hi,var(--gold));text-decoration:none;display:inline-flex;gap:6px;align-items:center;}
   #olv-bot-panel .bp-foot .icon{width:16px;height:16px;}
   @media (max-width:640px){
-    #olv-bot-panel{left:8px!important;right:8px!important;width:auto;bottom:calc(8px + var(--bnav-h,0px) + env(safe-area-inset-bottom))!important;top:auto!important;max-height:min(78vh,640px);border-radius:22px;transform-origin:bottom center;}
+    #olv-bot-panel{left:8px!important;right:8px!important;width:auto;bottom:calc(8px + var(--bnav-h,0px) + env(safe-area-inset-bottom))!important;top:auto!important;max-height:min(78vh,640px)!important;border-radius:22px;transform-origin:bottom center;}
   }
 
   #olv-bot-panel .bp-goals{display:flex;gap:10px;margin-bottom:10px;background:var(--ink-3);border-radius:12px;padding:8px 10px;}
@@ -285,6 +285,9 @@
   #olv-bot .acc-shades{left:12px;top:-2px;width:44px;transform:rotate(-4deg);}
   #olv-bot .acc-lantern{right:-13px;top:32px;width:16px;transform-origin:top center;animation:nbSwing 3s ease-in-out infinite;}
   #olv-bot .acc-moon{left:10px;top:-9px;width:15px;transform:rotate(-20deg);}
+  #olv-bot .acc-crown{left:17px;top:-17px;width:34px;transform:rotate(-6deg);}
+  #olv-bot .acc-bow{left:40px;top:-8px;width:26px;transform:rotate(18deg);}
+  #olv-bot .acc-phones{left:-5px;top:-4px;width:78px;}
   @keyframes nbSwing{0%,100%{transform:rotate(7deg)}50%{transform:rotate(-7deg)}}
   #olv-bot.drop .nb-base{box-shadow:0 0 0 3px var(--gold),0 0 26px var(--gold);}
   #olv-bot.drop::after{content:"فلّت الفاتورة";position:absolute;bottom:100%;left:50%;transform:translateX(-50%);white-space:nowrap;background:var(--ink-2);color:var(--paper);border:1px solid var(--hair);border-radius:10px;padding:4px 8px;font:700 12px Tajawal,sans-serif;direction:rtl;}
@@ -407,6 +410,7 @@
     const wrapped = function (msg, opts) {
       try {
         const t = opts && opts.type;
+        dispatchEvent(new CustomEvent("olv-bot:toast", { detail: { type: t, msg: String(msg || "") } }));
         if (t === "ok") { feel(Math.random() < .3 ? "love" : "happy", 1500); pulse("hop", 600); soonWatch(); }
         else if (t === "danger") { feel("sad", 1900); pulse("wiggle", 700); }
         else if (!BUSY.includes(mood)) feel("curious", 900);
@@ -422,7 +426,13 @@
     localStorage.setItem(k, "1");
     const h = new Date().getHours();
     const msg = h < 5 ? "سهرانين الليلة! أنا صاحي معك" : h < 12 ? "صباح الخير! اكبس عليّ وبفحصلك أي صفحة" : h < 18 ? "أهلين! اكبس عليّ وبراجعلك أرقام الصفحة" : "مسا الخير! بدك أراجعلك أرقام اليوم؟";
-    setTimeout(() => { feel("happy", 1800); pulse("hop", 600); speak(msg, 4500); }, 1500);
+    // بيتذكّرك (bot-alive.js): بالاسم، وإذا غبت يومين أو أكتر بيشتاقلك
+    setTimeout(() => {
+      let w = null;
+      try { w = window.__olvBotAlive && window.__olvBotAlive.welcome(); } catch (_) { /* */ }
+      if (w && w.miss) { feel("love", 2600); hearts(7); pulse("hop", 600); speak(w.text, 5000); return; }
+      feel("happy", 1800); pulse("hop", 600); speak(w ? w.text : msg, 4500);
+    }, 1500);
     return true;
   }
   // kind: "alert" = تنبيه بينكبس عليه (بيفتح النافذة)، "must" = لازم ينحكى حتى لو «قليل الحكي»
@@ -503,9 +513,17 @@
     panel.style.left = onRight ? Math.max(12, r.right - w) + "px" : Math.max(12, Math.min(r.left, innerWidth - w - 12)) + "px";
     panel.style.right = "auto";
     panel.style.transformOrigin = onRight ? "bottom right" : "bottom left";
-    const bottom = innerHeight - r.top + 12;
-    panel.style.bottom = Math.min(bottom, innerHeight - 200) + "px";
-    panel.style.top = "auto";
+    // فوق الرفيق أو تحته، وين في مساحة أكتر، وما بتطلع برّا الشاشة أبداً
+    const above = r.top - 24, below = innerHeight - r.bottom - 24;
+    if (above >= Math.min(640, below) || above >= 420) {
+      panel.style.bottom = (innerHeight - r.top + 12) + "px"; panel.style.top = "auto";
+      panel.style.maxHeight = Math.max(240, Math.min(640, above)) + "px";
+      panel.style.transformOrigin = onRight ? "bottom right" : "bottom left";
+    } else {
+      panel.style.top = (r.bottom + 12) + "px"; panel.style.bottom = "auto";
+      panel.style.maxHeight = Math.max(240, Math.min(640, below)) + "px";
+      panel.style.transformOrigin = onRight ? "top right" : "top left";
+    }
   }
   function grade(s) {
     if (s >= 90) return ["دقيقة", "var(--ok)"];
@@ -736,6 +754,7 @@
         try { bl = await olvLiveBaseline(db, d.today); } catch (_) { /* المزاج مش أساسي */ }
         const nowMin = Math.round((Date.now() - Date.parse(d.today + "T00:00:00Z")) / 60000);
         dayMood = bl ? olvLiveDayMood({ today: d.today, todaySales: d.todaySales, past: bl.past, nowMin }) : null;
+        window.__olvBotDay = dayMood;
         react(d, bl);
       } catch (e) { console.warn("[olv-bot] العين الحيّة:", e); }
     })();
@@ -757,6 +776,7 @@
     if (loud.length) {
       const top = loud[0];
       fresh = loud;
+      setTimeout(() => dispatchEvent(new CustomEvent("olv-bot:alerts", { detail: loud })), 1600);
       feel("surprised", 600);
       setTimeout(() => { pulse("wiggle", 700); speak(top.text + (fresh.length > 1 ? ` (و${fresh.length - 1} كمان)` : ""), 9000, "alert"); }, 600);
       return;
@@ -786,6 +806,7 @@
       const mk = "olv_live_mood_" + d.today + "_" + dayMood.state;
       if (!localStorage.getItem(mk)) {
         localStorage.setItem(mk, "1");
+        dispatchEvent(new CustomEvent("olv-bot:day", { detail: dayMood }));
         if (dayMood.state === "record") { feel("love", 2600); hearts(8); pulse("hop", 600); }
         else if (dayMood.state === "great") { feel("happy", 2000); pulse("hop", 600); }
         else feel("curious", 1600);
@@ -984,7 +1005,8 @@
       <div><span class="l" style="display:block;font-weight:700;font-size:13.5px;margin-bottom:6px;">صوته</span>${seg("voiceName", VOICES)}<button type="button" class="bp-try" data-try>${SPEAKER_SVG}<span>اسمع صوته</span></button><small>صوت بشري طبيعي بلهجتنا (بدو نت). «صوت الجهاز» بيشتغل بدون نت بس بيطلع آلي.</small></div>
       <div class="bp-row2"><div><label class="l" for="bp-gd">هدف مبيعات اليوم</label><input type="number" id="bp-gd" min="0" step="10" inputmode="numeric" value="${esc(p.goalDay || "")}" placeholder="مثلاً 400"></div><div><label class="l" for="bp-gm">هدف الشهر</label><input type="number" id="bp-gm" min="0" step="100" inputmode="numeric" value="${esc(p.goalMonth || "")}" placeholder="مثلاً 12000"></div></div>
       <small style="margin-top:-8px">بالدينار. لما نوصل الهدف بيحتفل، وبتشوف وين وصلنا كل ما تفتحه. فاضي = بدون هدف.</small>
-      <div><span class="l" style="display:block;font-weight:700;font-size:13.5px;margin-bottom:6px;">مظهر المناسبات</span>${seg("season", [["auto", "تلقائي"], ["ramadan", "رمضان"], ["eid", "العيد"], ["winter", "الشتا"], ["summer", "الصيف"], ["off", "بدون"]])}<small>«تلقائي» بيلبس حسب التاريخ: فانوس برمضان، طاقية العيد، طاقية صوف بالشتا، ونظارة بالصيف.</small></div>
+      <div><span class="l" style="display:block;font-weight:700;font-size:13.5px;margin-bottom:6px;">شو يلبس</span>${seg("season", [["auto", "تلقائي"], ["crown", "تاج"], ["bow", "فيونكة"], ["headphones", "سماعات"], ["summer", "نظارة"], ["winter", "طاقية صوف"], ["eid", "طاقية العيد"], ["ramadan", "فانوس"], ["off", "بدون"]])}<small>«تلقائي» بيلبس لحاله حسب المناسبة: فانوس برمضان، طاقية العيد، طاقية صوف بالشتا، نظارة بالصيف، وتاج بيوم قياسي.</small></div>
+      <div><span class="l" style="display:block;font-weight:700;font-size:13.5px;margin-bottom:6px;">أصواته الصغيرة</span>${seg("sfx", [["on", "شغّالة"], ["off", "مطفية"]])}<small>ضحكة لما تدغدغه، تنهيدة لما يزهق، «واو» لما ينصدم. خفيفة وواطية.</small></div>
       ${mutedHtml()}
       ${ignoredHtml()}
       <div><label class="l" for="bp-debt">نبّهني إذا دين مورّد عدّى</label><input type="number" id="bp-debt" min="10" step="10" inputmode="numeric" value="${esc(p.debtLimit)}"><small>بالدينار. التنبيه بيرجع كل ما زاد الدين 100 كمان.</small></div>
@@ -1168,6 +1190,7 @@
       .find(([k, key]) => g[k] && g[k].pct >= 100 && !localStorage.getItem(key));
     if (!hit) return false;
     localStorage.setItem(hit[1], "1");
+    dispatchEvent(new CustomEvent("olv-bot:goal", { detail: hit[0] }));
     feel("love", 3200); hearts(10); pulse("hop", 600); setTimeout(() => { hearts(8); pulse("hop", 600); }, 900);
     speak(hit[2] + " تسلم إيدين الكل", 8000, "must");
     return true;
@@ -1286,6 +1309,11 @@
   const METHOD_LABEL = { cash: "كاش", bank: "بنك", click: "كليك" };
   async function brainCommand(q, opts) {
     const reply = (m) => { bubble("ai", m); if (opts.voice || prefs().voice === "always") speakAloud(m); };
+    if (/(نلعب|العب|إلعب|غميض|غمّيض)/.test(q) && window.__olvBotAlive) {
+      bubble("me", q); reply("يلا! سكّر النافذة ودوّر عليّ");
+      setTimeout(() => { closePanel(); window.__olvBotAlive.game(); }, 900);
+      return true;
+    }
     if (/(شو|ايش|إيش) (تعلمت|تعلّمت)|شو بتعرف عن(ا|نا)/.test(q)) {
       if (!lastD) { try { await watch(true); } catch (_) { /* */ } }
       const lines = insightLines();
@@ -1437,8 +1465,15 @@
     winter: { label: "الشتا", svg: `<svg class="acc-beanie" viewBox="0 0 60 30"><circle cx="30" cy="5" r="5" fill="#f8fafc"/><path d="M8 26C8 12 18 7 30 7s22 5 22 19z" fill="#6366f1"/><path d="M14 13l6 13M24 9l3 17M36 9l-3 17M46 13l-6 13" stroke="#818cf8" stroke-width="2"/><rect x="5" y="22" width="50" height="8" rx="4" fill="#4338ca"/></svg>` },
     summer: { label: "الصيف", svg: `<svg class="acc-shades" viewBox="0 0 56 18"><path d="M3 4h20l-2 9a4 4 0 0 1-4 3h-8a4 4 0 0 1-4-3zM33 4h20l-2 9a4 4 0 0 1-4 3h-8a4 4 0 0 1-4-3z" fill="#1e1b4b" stroke="#f97316" stroke-width="1.6"/><path d="M23 6c2-1.5 8-1.5 10 0" stroke="#f97316" stroke-width="2" fill="none"/><path d="M7 7l5 0M37 7l5 0" stroke="#a5b4fc" stroke-width="1.6" stroke-linecap="round"/></svg>` },
   };
+  // إكسسوارات بيختارها المالك (مش مناسبات)
+  SEASONS.crown = { label: "تاج", svg: `<svg class="acc-crown" viewBox="0 0 40 24"><path d="M3 21 1 6l10 7 9-12 9 12 10-7-2 15z" fill="#facc15" stroke="#b45309" stroke-width="1.4" stroke-linejoin="round"/><rect x="3" y="18" width="34" height="5" rx="2" fill="#f59e0b"/><circle cx="20" cy="13" r="2.6" fill="#ec4899"/><circle cx="10" cy="16" r="1.8" fill="#6366f1"/><circle cx="30" cy="16" r="1.8" fill="#6366f1"/></svg>` };
+  SEASONS.bow = { label: "فيونكة", svg: `<svg class="acc-bow" viewBox="0 0 36 20"><path d="M18 10 3 2c-3 4-3 12 0 16zM18 10l15-8c3 4 3 12 0 16z" fill="#ec4899" stroke="#be185d" stroke-width="1.3" stroke-linejoin="round"/><rect x="14" y="6" width="8" height="8" rx="3" fill="#f472b6" stroke="#be185d" stroke-width="1.3"/></svg>` };
+  SEASONS.headphones = { label: "سماعات", svg: `<svg class="acc-phones" viewBox="0 0 80 50"><path d="M8 34C8 14 22 4 40 4s32 10 32 30" fill="none" stroke="#312e81" stroke-width="5" stroke-linecap="round"/><rect x="0" y="28" width="14" height="20" rx="6" fill="#6366f1" stroke="#312e81" stroke-width="2"/><rect x="66" y="28" width="14" height="20" rx="6" fill="#6366f1" stroke="#312e81" stroke-width="2"/></svg>` };
+  let worn = null; // إكسسوار مؤقت (مثلاً تاج بيوم قياسي)
+  function wear(k) { worn = k; applySeason(); }
   function seasonNow() {
     const p = prefs().season || "auto";
+    if (p === "auto" && worn && SEASONS[worn]) return worn;
     if (p === "off") return null;
     if (SEASONS[p]) return p;
     return typeof olvBrainSeason === "function" ? olvBrainSeason(today()) : null;
@@ -1532,12 +1567,12 @@
     } catch (_) { /* المكان الافتراضي */ }
   }
   function enableDrag() {
-    let start = null, moved = false, justDragged = false, turns = [], lastDx = 0, lastX = 0;
+    let start = null, moved = false, justDragged = false, turns = [], lastDx = 0, lastX = 0, trail = [];
     bot.addEventListener("pointerdown", (e) => {
       if (e.button !== 0) return;
       const r = bot.getBoundingClientRect();
       start = { x: e.clientX, y: e.clientY, ox: e.clientX - r.left, oy: e.clientY - r.top };
-      moved = false; turns = []; lastX = e.clientX; lastDx = 0;
+      moved = false; turns = []; lastX = e.clientX; lastDx = 0; trail = [];
       bot.setPointerCapture(e.pointerId);
     });
     bot.addEventListener("pointermove", (e) => {
@@ -1549,6 +1584,7 @@
       if (Math.abs(dx) > 6 && Math.sign(dx) !== Math.sign(lastDx || dx)) { turns.push(Date.now()); turns = turns.filter((t) => Date.now() - t < 900); }
       if (dx) lastDx = dx;
       if (turns.length >= 4 && mood !== "dizzy") show("dizzy");
+      trail.push({ t: performance.now(), x: e.clientX, y: e.clientY }); if (trail.length > 8) trail.shift();
       bot.style.left = Math.max(4, Math.min(innerWidth - 80, e.clientX - start.ox)) + "px";
       bot.style.top = Math.max(60, Math.min(innerHeight - 90, e.clientY - start.oy)) + "px";
       bot.style.right = "auto"; bot.style.bottom = "auto";
@@ -1561,22 +1597,31 @@
       bot.classList.remove("dragging");
       if (wasDrag) {
         justDragged = true; setTimeout(() => { justDragged = false; }, 50);
+        e.preventDefault();
+        // رمي: إذا فلّته وهو ماشي بسرعة بيطير وبيرتطم بالأطراف (bot-alive.js) وبعدين بيلزق عالطرف
+        const now = performance.now(), rec = trail.filter((p) => now - p.t < 90);
+        const a = rec[0], b = rec[rec.length - 1];
+        const vx = a && b && b.t > a.t ? (b.x - a.x) / (b.t - a.t) : 0, vy = a && b && b.t > a.t ? (b.y - a.y) / (b.t - a.t) : 0;
+        if (Math.hypot(vx, vy) > 0.9 && mood !== "dizzy" && window.__olvBotAlive) { window.__olvBotAlive.fling(vx, vy, snap); return; }
         if (mood === "dizzy") { feel("dizzy", 1600); setTimeout(() => speak("دوّختني!", 2200), 200); }
         else { feel("happy", 1100); pulse("hop", 600); }
+        snap();
+      }
+    };
+    function snap() {
         const r = bot.getBoundingClientRect();
         const side = r.left + r.width / 2 < innerWidth / 2 ? "left" : "right";
         bot.style.transition = reduce ? "" : "left .35s cubic-bezier(.34,1.56,.64,1)";
         bot.style.left = side === "left" ? "14px" : (innerWidth - 14 - r.width) + "px";
         setTimeout(() => { bot.style.transition = ""; if (side === "right") { bot.style.right = "14px"; bot.style.left = "auto"; } if (panel && panel.classList.contains("on")) placePanel(); }, 380);
         try { localStorage.setItem(POS_KEY, JSON.stringify({ side, y: r.top / innerHeight })); } catch (_) { /* */ }
-        e.preventDefault();
-      }
-    };
+    }
     bot.addEventListener("pointerup", end);
     bot.addEventListener("pointercancel", end);
     bot.addEventListener("click", () => {
       if (justDragged) return;
       activity();
+      if (window.__olvBotAlive && window.__olvBotAlive.onClick()) return; // لعبة الغميضة: لقيته
       if (panel && panel.classList.contains("on")) { closePanel(); feel("happy", 900); return; }
       feel("wink", 420); pulse("hop", 600);
       setTimeout(openPanel, reduce ? 0 : 260);
@@ -1631,6 +1676,15 @@
     if (page === "suppliers.html") setTimeout(() => ensureLive().then(pendingPayment).catch(() => {}), 600);
     if (page === "purchase-invoices.html") setTimeout(() => pendingInvoice().catch((e) => console.warn("[olv-bot] الفاتورة:", e)), 600);
     setupDrop();
+    // «الرفيق عايش» (bot-alive.js): حركات الماوس والمشاعر الزيادة والشخصية. بيحكي مع الرفيق من هالواجهة بس.
+    window.__olvBot = {
+      el: bot, reduce, show, feel, setMood, pulse, hearts, speak, prefs, today,
+      mood: () => mood, isOpen: () => !!(panel && panel.classList.contains("on")), panel: () => panel,
+      busyNow: () => BUSY.includes(mood) || !!transientT || bot.classList.contains("dragging"),
+      wear,
+      offer(text, label, fn) { say._fixLabel = label; speak(text, 9000, "fix"); say._fix = fn; },
+    };
+    need("bot-alive.js").catch((e) => console.warn("[olv-bot] الحركات:", e));
     ensureLive().then(applySeason).catch(() => {});
     setTimeout(() => watch(false), 6000);
     setInterval(() => { if (!document.hidden) watch(false); }, WATCH_MS);
