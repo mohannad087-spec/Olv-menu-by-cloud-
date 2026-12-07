@@ -91,13 +91,15 @@ test("عين الرفيق (live-watch.js) قراءة بس، والرفيق بي�
 });
 
 test("عقل الرفيق (bot-brain.js) قراءة بس، والرفيق ما بيكتب بالقاعدة غير عن طريق زر التصحيح", () => {
-  for (const f of ["bot-brain.js", "bot-predict.js"]) {
+  for (const f of ["bot-brain.js", "bot-predict.js", "bot-alive.js"]) {
     const src = fs.readFileSync(path.join(ROOT, "accounting", "assets", f), "utf8");
     for (const w of [".insert(", ".update(", ".delete(", ".upsert(", ".rpc("]) assert.ok(!src.includes(w), f + " فيه " + w);
   }
   const bot = fs.readFileSync(path.join(ROOT, "accounting", "assets", "audit-bot.js"), "utf8");
   assert.match(bot, /need\("bot-brain\.js"\)/);
   assert.match(bot, /need\("bot-predict\.js"\)/);
+  assert.match(bot, /need\("bot-alive\.js"\)/);
+  assert.match(fs.readFileSync(path.join(ROOT, "accounting", "assets", "bot-alive.js"), "utf8"), /prefers-reduced-motion/);
   for (const w of [".insert(", ".update(", ".delete(", ".upsert(", ".rpc("]) assert.ok(!bot.includes(w), "audit-bot فيه " + w);
   // الأوامر بتعبّي النموذج بس: ما في كبس على زر الحفظ
   assert.ok(!/save-btn["']?\)?\.click\(|payment-form[^\n]*\.(submit|requestSubmit)\(/.test(bot));
