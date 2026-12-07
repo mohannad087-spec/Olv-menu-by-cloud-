@@ -492,6 +492,40 @@ function olvAuditAttachFixes(findings) {
   });
 }
 
+// ---------------------------------------------------------------
+// «تجاهل هالحالة» و«أنا صح، مش غلط»: المالك بيعلّم حالة إنها مش غلط أو بدّه يتجاهلها.
+// كل حالة إلها مفتاح ثابت (نوع الفحص + رقم السجل، أو المورّد/اليوم/المبلغ إذا ما في سجل)،
+// فلو تغيّر المبلغ أو صارت حالة جديدة بترجع تطلع. والقائمة محفوظة بالسيرفر (app_settings: audit_ignores).
+// ignores = [{ k, t: "ignore"|"right", label, at }]
+// 3 مرات «أنا صح» لنفس نوع الفحص = بينزّل أهميته درجة (تعلّم من المالك).
+// ---------------------------------------------------------------
+function olvAuditRowKey(fid, r) {
+  if (r.ref) return `${fid}:${r.ref}`;
+  if (r.dupIds && r.dupIds.length) return `${fid}:${r.dupIds.slice().sort().join(",")}`;
+  return `${fid}:${[r.supplierId, r.date, r.label, olvA2(r.amount || 0)].filter((x) => x != null && x !== "").join("|")}`;
+}
+function olvAuditApplyIgnores(audit, ignores) {
+  const list = Array.isArray(ignores) ? ignores : [];
+  const hide = new Set(list.map((x) => x && x.k).filter(Boolean));
+  const rightBy = {};
+  list.forEach((x) => { if (x && x.t === "right") { const id = String(x.k).split(":")[0]; rightBy[id] = (rightBy[id] || 0) + 1; } });
+  const down = { high: "mid", mid: "low", low: "low" };
+  let hidden = 0;
+  const findings = (audit.findings || []).map((f) => {
+    const rows = (f.rows || []).map((r) => ({ ...r, key: olvAuditRowKey(f.id, r) }));
+    const keep = rows.filter((r) => !hide.has(r.key));
+    hidden += rows.length - keep.length;
+    if (!keep.length) return null;
+    const learned = (rightBy[f.id] || 0) >= 3 ? rightBy[f.id] : 0;
+    const out = { ...f, rows: keep, count: keep.length === rows.length ? f.count : keep.length, sev: learned ? down[f.sev] : f.sev, learned };
+    if (keep.length !== rows.length && f.amount) out.amount = olvA2(keep.reduce((t, r) => t + (Number(r.amount) || 0), 0));
+    return out;
+  }).filter(Boolean);
+  const rank = { high: 0, mid: 1, low: 2 };
+  findings.sort((a, b) => rank[a.sev] - rank[b.sev] || b.amount - a.amount);
+  return { ...audit, findings, ...olvAuditScore(findings), hidden };
+}
+
 // الدرجة: 100 ناقص وزن كل ملاحظة حسب خطورتها (+ شوي حسب العدد)، ولكل قسم درجته
 function olvAuditScore(findings) {
   // العدد بيزيد الوزن شوي (لحد 3) للمهم والمتوسط بس

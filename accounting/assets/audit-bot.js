@@ -93,6 +93,14 @@
   #olv-bot-panel .bp-live h4 i{width:8px;height:8px;border-radius:50%;background:var(--danger);box-shadow:0 0 0 0 var(--danger);animation:nbLive 1.6s infinite;}
   @keyframes nbLive{70%{box-shadow:0 0 0 7px transparent;}100%{box-shadow:0 0 0 0 transparent;}}
   #olv-bot-panel .bp-live .bp-r + .bp-r{border-top:1px dashed var(--hair);margin-top:6px;}
+  #olv-bot-panel .bp-ign{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;}
+  #olv-bot-panel .bp-ign button{min-height:32px;padding:0 11px;border-radius:999px;border:1px solid var(--hair);background:transparent;color:var(--muted);font:600 12px Tajawal,sans-serif;cursor:pointer;}
+  #olv-bot-panel .bp-ign button[data-t=right]{color:var(--gold);}
+  #olv-bot-panel .bp-ign button:disabled{opacity:.5;}
+  #olv-bot-panel .bp-ignl{display:flex;flex-direction:column;gap:4px;max-height:180px;overflow:auto;}
+  #olv-bot-panel .bp-ignl div{display:flex;align-items:center;gap:6px;font-size:12.5px;}
+  #olv-bot-panel .bp-ignl div span{flex:1;}
+  #olv-bot-panel .bp-ignl button{border:1px solid var(--hair);background:var(--ink-3);color:var(--paper);border-radius:999px;min-height:30px;padding:0 10px;font:600 12px Tajawal,sans-serif;cursor:pointer;}
   #olv-bot-panel .bp-dis{border:0;background:none;color:var(--muted);font:600 12px Tajawal,sans-serif;cursor:pointer;padding:4px 2px;text-decoration:underline;}
   #olv-bot-panel .bp-day{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--paper);background:var(--ink-3);border-radius:12px;padding:8px 10px;margin-bottom:10px;line-height:1.5;}
   #olv-bot-panel .bp-day b{font-size:16px;}
@@ -517,7 +525,8 @@
       } else if (fx.href && !fx.href.startsWith(page)) btn = `<a class="btn small" href="${esc(fx.href)}">افتح</a>`;
       fix = `<div class="bp-fix"><span class="t"><b>التصحيح:</b> ${esc(fx.text)}</span>${btn}</div>`;
     }
-    return `<div class="bp-r"><div class="l"><span>${esc(r.label)}</span><span class="v">${r.amount ? money(r.amount) : ""}</span></div>${r.sub ? `<small>${esc(r.sub)}</small>` : ""}${fix}</div>`;
+    const ign = canFix && r.key ? `<div class="bp-ign"><button type="button" data-bign="${esc(r.key)}" data-t="right">أنا صح، مش غلط</button><button type="button" data-bign="${esc(r.key)}" data-t="ignore">تجاهلها</button></div>` : "";
+    return `<div class="bp-r" data-label="${esc(r.label)}"><div class="l"><span>${esc(r.label)}</span><span class="v">${r.amount ? money(r.amount) : ""}</span></div>${r.sub ? `<small>${esc(r.sub)}</small>` : ""}${fix}${ign}</div>`;
   }
   function render() {
     const body = panel.querySelector(".bp-b");
@@ -533,7 +542,7 @@
     } else {
       html += mine.slice(0, 6).map((f) => {
         const more = f.rows.length - 3;
-        return `<div class="bp-f ${esc(f.sev)}"><h4>${esc(f.title)}<span>${f.count} ${f.count === 1 ? "حالة" : "حالات"}${f.amount > 0 ? " · " + money(f.amount) : ""}</span></h4>
+        return `<div class="bp-f ${esc(f.sev)}" data-ftitle="${esc(f.title)}"><h4>${esc(f.title)}<span>${f.count} ${f.count === 1 ? "حالة" : "حالات"}${f.amount > 0 ? " · " + money(f.amount) : ""}</span></h4>
           ${f.rows.slice(0, 3).map(rowHtml).join("")}
           ${more > 0 ? `<a class="bp-more" href="audit.html">+${more} حالات كمان بالمدقق الكامل</a>` : ""}</div>`;
       }).join("");
@@ -644,6 +653,10 @@
       if (s) { ask(s.textContent); return; }
       const dis = e.target.closest("[data-ldis]");
       if (dis) { dismissLive(dis.dataset.ldis); return; }
+      const bi = e.target.closest("[data-bign]");
+      if (bi) { const f = bi.closest(".bp-f"); markIgnore(bi, { k: bi.dataset.bign, t: bi.dataset.t, label: ((f && f.dataset.ftitle) ? f.dataset.ftitle + ": " : "") + (bi.closest(".bp-r").dataset.label || "") }); return; }
+      const lr = e.target.closest("[data-lright]");
+      if (lr) { const a = liveAlerts.find((x) => x.key === lr.dataset.lright); markIgnore(lr, { k: "live:" + lr.dataset.lright, t: "right", label: a ? a.title + ": " + a.label : lr.dataset.lright }, null, lr.dataset.lright); return; }
       const tk = e.target.closest("[data-task]");
       if (tk) { toggleTask(tk.dataset.task); return; }
       const td = e.target.closest("[data-tdel]");
@@ -672,7 +685,8 @@
   function quiet() { return prefs().talk === "quiet"; }
   function liveActive() {
     const dis = readJ(DIS_KEY, {});
-    return liveAlerts.filter((a) => !dis[a.key]);
+    const ign = new Set(ignList().map((x) => x.k));
+    return liveAlerts.filter((a) => !dis[a.key] && !ign.has("live:" + a.key));
   }
   function baseFromLive() {
     if (liveActive().some((a) => a.sev === "high")) return "worried";
@@ -686,7 +700,7 @@
     const act = liveActive();
     if (act.length) {
       h += `<div class="bp-live"><h4><i></i>تنبيهات هلأ <small style="color:var(--muted);font-weight:600">(${act.length})</small></h4>${act.slice(0, 5).map((a) =>
-        rowHtml({ label: a.title + ": " + a.label, sub: a.sub, amount: a.amount, fix: a.fix }) + `<button type="button" class="bp-dis" data-ldis="${esc(a.key)}">تمام، شفته</button>`).join("")}</div>`;
+        rowHtml({ label: a.title + ": " + a.label, sub: a.sub, amount: a.amount, fix: a.fix }) + `<div class="bp-ign"><button type="button" data-ldis="${esc(a.key)}">تمام، شفته</button>${a.sev === "high" ? "" : `<button type="button" data-lright="${esc(a.key)}" data-t="right">أنا صح، مش غلط</button>`}</div>`).join("")}</div>`;
     }
     return h + tasksHtml();
   }
@@ -972,6 +986,7 @@
       <small style="margin-top:-8px">بالدينار. لما نوصل الهدف بيحتفل، وبتشوف وين وصلنا كل ما تفتحه. فاضي = بدون هدف.</small>
       <div><span class="l" style="display:block;font-weight:700;font-size:13.5px;margin-bottom:6px;">مظهر المناسبات</span>${seg("season", [["auto", "تلقائي"], ["ramadan", "رمضان"], ["eid", "العيد"], ["winter", "الشتا"], ["summer", "الصيف"], ["off", "بدون"]])}<small>«تلقائي» بيلبس حسب التاريخ: فانوس برمضان، طاقية العيد، طاقية صوف بالشتا، ونظارة بالصيف.</small></div>
       ${mutedHtml()}
+      ${ignoredHtml()}
       <div><label class="l" for="bp-debt">نبّهني إذا دين مورّد عدّى</label><input type="number" id="bp-debt" min="10" step="10" inputmode="numeric" value="${esc(p.debtLimit)}"><small>بالدينار. التنبيه بيرجع كل ما زاد الدين 100 كمان.</small></div>
       <button type="button" class="btn gold" data-done>خلص</button>`;
     set.querySelector("#bp-nm").addEventListener("input", (e) => savePrefs({ name: e.target.value.slice(0, 20) }));
@@ -983,6 +998,8 @@
       const sb = e.target.closest(".bp-seg button");
       const um = e.target.closest("[data-unmute]");
       if (um) { writeJ(LEARN_KEY, learnLog().filter((x) => x.type !== um.dataset.unmute)); um.remove(); feel("happy", 900); return; }
+      const ug = e.target.closest("[data-unign]");
+      if (ug) { markIgnore(ug, null, ug.dataset.unign); return; }
       if (sb) { const k = sb.parentElement.dataset.k; savePrefs({ [k]: sb.dataset.v }); sb.parentElement.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === sb))); feel("happy", 900); if (k === "voiceName") speakAloud("أهلين، هيك صار صوتي.", true); return; }
       if (e.target.closest("[data-try]")) { speakAloud(`أهلين، أنا ${botName()}. هيك صوتي، شو رأيك؟ إذا بدك صوت تاني اختار من فوق.`, true); feel("happy", 1500); return; }
       if (e.target.closest("[data-done]")) toggleSettings();
@@ -1017,7 +1034,7 @@
       slow ? olvBrainLoadPrices(db, d.today).catch(() => brain.prices) : brain.prices,
       slow ? olvBrainLoadStock(db).catch(() => brain.stock) : brain.stock,
     ]);
-    if (slow) brain.at = Date.now();
+    if (slow) { brain.at = Date.now(); await olvAuditLoadIgnores(db).catch(() => null); } // «مش غلط» من أجهزة تانية
     Object.assign(brain, { days, prices, stock });
     const out = [];
     if (days) out.push(...olvBrainCashier({ todaySales: d.todaySales, days, today: d.today, names: d.names }));
@@ -1099,6 +1116,37 @@
     if (!was && mutedTypes().has(type) && panel && panel.classList.contains("on")) {
       bubble("ai", `لاحظت إنك بتتجاهل «${(a && a.title) || "هالنوع"}»، فرح أبطّل أحكيه بصوت (بيضل هون بالقائمة). بترجّعه من الإعدادات.`);
     }
+  }
+
+  // ---- «أنا صح، مش غلط» / «تجاهلها»: محفوظة بالسيرفر (app_settings: audit_ignores) لكل الأجهزة ----
+  // حالة الفحص بتختفي وبتنحسب الدرجة من جديد؛ 3 مرات «مش غلط» لنفس النوع بتنزّل أهميته (audit-checks.js).
+  // التنبيه الحي «مش غلط» بيختفي للأبد وبيعلّم الرفيق يخفّف من هالنوع (حساسية أقل + بيسكت عنه أسرع).
+  const ignList = () => readJ("olv_audit_ign_v1", []);
+  async function markIgnore(btn, entry, remove, liveKey) {
+    btn.disabled = true;
+    try {
+      await ensureAudit();
+      const next = await olvAuditSaveIgnore(window.supabaseClient, entry, remove);
+      if (liveKey) { learnDismiss(liveKey); learnDismiss(liveKey); dismissLive(liveKey); }
+      if (result && result.audit) {
+        result.audit = olvAuditApplyIgnores(result.audit, next);
+        try { sessionStorage.setItem(CACHE, JSON.stringify(result)); } catch (_) { /* */ }
+      }
+      if (remove) { result = null; try { sessionStorage.removeItem(CACHE); } catch (_) { /* */ } }
+      if (panel && panel.classList.contains("on") && result) render();
+      if (remove) { const row = btn.closest("div"); if (row) row.remove(); }
+      feel("happy", 1100); pulse("nod", 600);
+      bubble("ai", remove ? "رجّعتها، بتطلع بالفحص الجاي." : entry.t === "right" ? "تمام، تعلّمت إنها مش غلط وما رح أطلّعها." : "تمام، ما رح أطلّعها.");
+      showBadge();
+    } catch (err) {
+      btn.disabled = false;
+      bubble("ai", "ما انحفظ: " + ((err && err.message) || err));
+    }
+  }
+  function ignoredHtml() {
+    const list = ignList();
+    if (!list.length || !canFix) return "";
+    return `<div><span class="l" style="display:block;font-weight:700;font-size:13.5px;margin-bottom:6px;">علّمتني أتجاهلهم (${list.length})</span><div class="bp-ignl">${list.slice().reverse().map((x) => `<div><span>${esc(x.label || x.k)}</span><button type="button" data-unign="${esc(x.k)}">رجّعها</button></div>`).join("")}</div></div>`;
   }
 
   // ---- الأهداف ----

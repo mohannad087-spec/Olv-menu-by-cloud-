@@ -63,7 +63,11 @@ test("audit.html (المدقق الذكي) + audit-load.js (مشترك مع رو
   // تاريخ فاتورة المشتريات بيتصلّح بدالة السيرفر بس (مش جدول جدول من الصفحة)
   assert.match(s, /rpc\("fix_purchase_invoice_date"/);
   assert.doesNotMatch(s, /from\("purchase_invoices"\)\.update|from\("purchases"\)\.update|from\("supplier_transactions"\)\.update/);
-  assert.doesNotMatch(s, /\.insert\(|\.upsert\(/);
+  assert.doesNotMatch(s, /\.insert\(/);
+  // الكتابة الوحيدة غير التصليح: قائمة «أنا صح، مش غلط/تجاهل» (إعداد بـ app_settings، مش أرقام مصاري)
+  assert.equal((s.match(/\.upsert\(/g) || []).length, 1);
+  assert.match(s, /from\("app_settings"\)\.upsert\(\{ key: OLV_AUDIT_IGN_KEY/);
+  assert.match(s, /olvAuditApplyIgnores\(olvRunAudit\(data\), ignores\)/);
 });
 
 test("روبوت المدقق: بكل الصفحات من layout.js، للمالك والمدير، مش على البيع السريع والمطبخ، والتصليح من نفس الدالة المختبرة", () => {

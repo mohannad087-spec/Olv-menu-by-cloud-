@@ -20,6 +20,7 @@ async function olvAuditLoad(db, from, to) {
   const shift = olvAShift;
 
   const today = olvToday();
+  const ignoresP = olvAuditLoadIgnores(db);
   const SALE = "id, entry_date, created_at, created_by, settled_at, status, tab_open, cash_amount, card_amount, delivery_amount, discount_amount, order_no, order_type, table_number, notes";
   const EXP = "id, expense_date, created_at, amount, category_id, description, payroll_payment_id, recurring_id, payment_type, settled_at, from_drawer";
   const INV = "id, supplier_id, invoice_no, invoice_date, created_at, total_amount, paid_amount, payment_type, status, tax_amount, expense_id";
@@ -61,7 +62,8 @@ async function olvAuditLoad(db, from, to) {
     today, sales: [...sales, ...oldTabs], items: [...items.filter((i) => saleIds.has(i.sale_id)), ...tabItems], closings, payments, balances, suppliers,
     invoices, lines, expenses, linkedExpenses: [...expenses, ...linkedMissing], categories, ingredients, recipeLinks,
   };
-  const audit = olvRunAudit(data);
+  const ignores = await ignoresP;
+  const audit = olvAuditApplyIgnores(olvRunAudit(data), ignores);
   const sum = olvSummarizeSales(sales);
   const prev = olvSummarizeSales(prevSales);
   const facts = olvAuditFacts({ from, to, sum, expenses: paid.data, items: periodItems, closings, balances, prev: { total: prev.total, count: prev.count }, audit });
@@ -71,7 +73,32 @@ async function olvAuditLoad(db, from, to) {
     audit.findings.forEach((f) => { if (f.sev !== "low") byArea[f.area] = (byArea[f.area] || 0) + 1; });
     localStorage.setItem("olv_audit_badge_v1", JSON.stringify({ at: Date.now(), from, to, byArea, score: audit.score }));
   } catch (_) { /* الشارة مش أساسية */ }
-  return { from, to, audit, facts, expenses, categories, invoices };
+  return { from, to, audit, facts, expenses, categories, invoices, ignores };
+}
+
+// ---------- «تجاهل هالحالة» / «أنا صح، مش غلط» (محفوظة بالسيرفر لكل الأجهزة) ----------
+const OLV_AUDIT_IGN_KEY = "audit_ignores";
+async function olvAuditLoadIgnores(db) {
+  try {
+    const { data, error } = await db.from("app_settings").select("value").eq("key", OLV_AUDIT_IGN_KEY).maybeSingle();
+    if (error) throw error;
+    const v = data && data.value;
+    const list = Array.isArray(v) ? v : (typeof v === "string" ? JSON.parse(v || "[]") : []);
+    try { localStorage.setItem("olv_audit_ign_v1", JSON.stringify(list)); } catch (_) { /* */ }
+    return list;
+  } catch (_) {
+    try { return JSON.parse(localStorage.getItem("olv_audit_ign_v1") || "[]"); } catch (__) { return []; }
+  }
+}
+// entry = { k, t, label } لإضافة، أو remove = k لشيل
+async function olvAuditSaveIgnore(db, entry, remove) {
+  const list = (await olvAuditLoadIgnores(db)).filter((x) => x && x.k !== (entry ? entry.k : remove));
+  if (entry) list.push({ k: String(entry.k).slice(0, 300), t: entry.t === "right" ? "right" : "ignore", label: String(entry.label || "").slice(0, 160), at: new Date().toISOString() });
+  const next = list.slice(-500);
+  const { error } = await db.from("app_settings").upsert({ key: OLV_AUDIT_IGN_KEY, value: JSON.stringify(next) }, { onConflict: "key" });
+  if (error) throw error;
+  try { localStorage.setItem("olv_audit_ign_v1", JSON.stringify(next)); sessionStorage.removeItem("olv_audit_bot_cache_v1"); } catch (_) { /* */ }
+  return next;
 }
 
 // ---------- التصليح بضغطة ----------

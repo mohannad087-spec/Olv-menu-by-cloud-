@@ -278,3 +278,37 @@ test("كل حالة بتطلع معها التصحيح، والأزرار بتح
   // والمساعد الذكي بيشوف التصحيح كمان
   assert.match(JSON.stringify(plain(A.olvAuditBrief(A.olvRunAudit({ ...base, payments: [{ id: "a", supplier_id: "s", amount: 5, transaction_date: "2026-11-01" }, { id: "b", supplier_id: "s", amount: 5, transaction_date: "2026-11-01" }] }).findings))), /التصحيح: /);
 });
+
+test("تجاهل هالحالة: الحالة بتختفي، والعدد والمبلغ والدرجة بينحسبوا من جديد", () => {
+  const audit = {
+    findings: [
+      { id: "dup_expenses", area: "expenses", sev: "mid", title: "مصروف مكرر", count: 2, amount: 15, rows: [
+        { label: "ثلج", amount: 5, dupIds: ["e2"] }, { label: "غاز", amount: 10, dupIds: ["e9", "e8"] }] },
+      { id: "open_tabs", area: "sales", sev: "high", title: "طاولات مفتوحة", count: 1, amount: 7, rows: [{ label: "طاولة 3", amount: 7, ref: "s1" }] },
+    ],
+  };
+  const before = A.olvAuditScore(audit.findings).score;
+  const out = plain(A.olvAuditApplyIgnores(audit, [{ k: "dup_expenses:e8,e9", t: "ignore" }, { k: "open_tabs:s1", t: "right" }]));
+  assert.equal(out.hidden, 2);
+  assert.equal(out.findings.length, 1);
+  assert.equal(out.findings[0].count, 1);
+  assert.equal(out.findings[0].amount, 5);
+  assert.equal(out.findings[0].rows[0].key, "dup_expenses:e2");
+  assert.ok(out.score > before);
+});
+
+test("أنا صح، مش غلط: 3 مرات لنفس الفحص = أهميته بتنزل درجة", () => {
+  const f = { id: "drawer_diffs", area: "cash", sev: "high", title: "عجز", count: 1, amount: 4, rows: [{ label: "عجز يوم 2026-12-05", amount: 4, date: "2026-12-05" }] };
+  const right = ["01", "02", "03"].map((d) => ({ k: `drawer_diffs:2026-11-${d}|x|1.00`, t: "right" }));
+  assert.equal(plain(A.olvAuditApplyIgnores({ findings: [f] }, right.slice(0, 2))).findings[0].sev, "high");
+  const out = plain(A.olvAuditApplyIgnores({ findings: [f] }, right));
+  assert.equal(out.findings[0].sev, "mid");
+  assert.equal(out.findings[0].learned, 3);
+});
+
+test("مفتاح الحالة: بدون سجل بيعتمد على المبلغ، فإذا تغيّر المبلغ بترجع تطلع", () => {
+  const k1 = A.olvAuditRowKey("negative_balances", { supplierId: "sp1", label: "نستليه", amount: 316.55 });
+  const k2 = A.olvAuditRowKey("negative_balances", { supplierId: "sp1", label: "نستليه", amount: 400 });
+  assert.notEqual(k1, k2);
+  assert.equal(A.olvAuditRowKey("underpaid", { ref: "s9", amount: 3 }), "underpaid:s9");
+});
