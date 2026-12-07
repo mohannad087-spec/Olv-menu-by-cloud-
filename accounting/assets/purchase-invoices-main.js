@@ -409,6 +409,22 @@
 
     // مجموع الكميات المكتوبة بالسطور (بوحدة الفاتورة، من غير البونص) — نفس اللي بيطلع عادةً أسفل الفاتورة الورقية
     const qtyOfLines = () => Math.round(lines.reduce((sum, l) => sum + (Number(l.qty) || 0), 0) * 1000) / 1000;
+    // شريط حالة فوق جدول الأصناف: مطابقة مجموع الورقة + عدد السطور اللي بدها انتباه (سعر تغيّر / ربط بالتخمين)
+    function updateStatusBar(paper, total, mismatch) {
+      const bar = document.getElementById("pi-status");
+      const rowsEl = document.getElementById("pi-lines");
+      const has = lines.some((l) => itemOf(l) || lineTotal(l) > 0);
+      bar.hidden = !has;
+      const chip = document.getElementById("pi-match-chip");
+      if (paper === "") { chip.className = "pi-chip"; chip.textContent = "اكتب إجمالي الورقة لتطابقه"; }
+      else if (mismatch) { chip.className = "pi-chip bad"; chip.textContent = `فرق ${money(Math.abs(Number(paper) - total))} عن الورقة`; }
+      else { chip.className = "pi-chip ok"; chip.textContent = "✓ مطابق للورقة"; }
+      const flagged = rowsEl ? [...rowsEl.querySelectorAll("tr")].filter((tr) => tr.querySelector(".pi-warn")) : [];
+      const a = document.getElementById("pi-attn-chip");
+      a.hidden = !flagged.length;
+      a.textContent = `يحتاج انتباه ${flagged.length}`;
+      a.onclick = () => flagged[0] && flagged[0].scrollIntoView({ behavior: "smooth", block: "center" });
+    }
     function updateTotals() {
       if (typeof renderAudit === "function") renderAudit();
       const T = computeTotals();
@@ -458,6 +474,7 @@
         warn.hidden = false; warn.className = "pi-warn"; warn.textContent = "✓ مجموع الكميات مطابق للفاتورة الورقية";
       }
       const moneyDiff = paper !== "" && Math.abs(Number(paper) - total) > ROUND_TOL;
+      updateStatusBar(paper, total, moneyDiff || qtyDiff);
       const dBtn = document.getElementById("pi-diff-btn");
       dBtn.hidden = !((moneyDiff || qtyDiff) && pages.length);
       if (!moneyDiff && !qtyDiff) { const d = document.getElementById("pi-diff"); d.hidden = true; }
