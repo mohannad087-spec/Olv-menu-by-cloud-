@@ -90,6 +90,11 @@
         </div>
       </div>
 
+      <div class="field pi-paper-field">
+        <label for="pi-paper-total">إجمالي الورقة (اختياري، النظام بيطابقه مع السطور)</label>
+        <input type="number" id="pi-paper-total" min="0" step="0.01" dir="ltr" inputmode="decimal" placeholder="اكتب الرقم اللي آخر الفاتورة الورقية">
+      </div>
+
       <div class="pi-step-label"><span>٢</span> الأصناف</div>
       <div class="pi-snaps pi-snaps-compact" role="group" aria-label="طرق إدخال الأصناف">
         <label class="pi-snap" for="pi-file" title="بيقرأ الفاتورة ويعبّي الأصناف والأسعار. الفاتورة طويلة؟ زيد صورة ثانية وثالثة">
@@ -110,6 +115,10 @@
 
 
       <div id="pi-bulk"></div>
+      <div class="pi-status" id="pi-status" aria-live="polite" hidden>
+        <span id="pi-match-chip" class="pi-chip"></span>
+        <button type="button" class="pi-chip warn" id="pi-attn-chip" hidden></button>
+      </div>
       <div class="table-wrap">
         <table class="pi-lines">
           <thead><tr><th style="width:34%">الصنف</th><th style="width:15%">الوحدة</th><th style="width:12%">الكمية</th><th style="width:14%">السعر للوحدة</th><th style="width:13%">الإجمالي</th><th></th></tr></thead>
@@ -157,10 +166,6 @@
             <div class="field">
               <label for="pi-no">رقم الفاتورة (بيمنع التكرار)</label>
               <input type="text" id="pi-no" placeholder="مثال: 1045" maxlength="60">
-            </div>
-            <div class="field">
-              <label for="pi-paper-total">إجمالي الفاتورة الورقية (للمطابقة)</label>
-              <input type="number" id="pi-paper-total" min="0" step="0.01" dir="ltr">
             </div>
           </div>
           <div class="row2">

@@ -279,3 +279,10 @@
 .pi-draft-bar .hint.bad{color:var(--danger-hi);}
 .pi-draft-bar .btn{min-height:44px;}
 .pi-drafts[hidden]{display:none;}
+
+  .pi-status{position:sticky; top:0; z-index:5; display:flex; gap:8px; flex-wrap:wrap; padding:8px 0; background:var(--ink,#fff);}
+  .pi-chip{border:1px solid var(--hair); border-radius:999px; padding:6px 14px; font:inherit; font-size:13px; font-weight:700; background:var(--ink-2); color:var(--paper);}
+  .pi-chip.ok{background:#dff3e4; color:#1f6b34; border-color:#b8e0c4;}
+  .pi-chip.bad{background:#ffe3d6; color:#a2420f; border-color:#f3c3ab;}
+  .pi-chip.warn{background:#fff0c2; color:#8a6200; border-color:#ecd78a; cursor:pointer;}
+  .pi-paper-field{margin-top:10px;}
