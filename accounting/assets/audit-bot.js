@@ -69,6 +69,11 @@
   @keyframes nbTalk{from{transform:scaleY(.4);}to{transform:scaleY(1.2);}}
   #olv-bot-panel .bp-mic{width:44px;min-height:44px;flex:none;border-radius:12px;border:1px solid var(--hair);background:var(--ink-3);color:var(--paper);display:grid;place-items:center;cursor:pointer;}
   #olv-bot-panel .bp-mic svg{width:20px;height:20px;}
+  #olv-bot-panel .bp-try{display:inline-flex;align-items:center;gap:6px;min-height:40px;margin-top:8px;padding:0 14px;border-radius:12px;border:1px solid var(--hair);background:var(--ink-3);color:var(--paper);font:700 13px Tajawal,sans-serif;cursor:pointer;}
+  #olv-bot-panel .bp-try svg{width:18px;height:18px;color:var(--gold);}
+  #olv-bot.thinking-voice .nb-mouth{opacity:1;animation:nbVoiceWait 1s ease-in-out infinite;}
+  @keyframes nbVoiceWait{50%{opacity:.35;}}
+  @media (prefers-reduced-motion:reduce){#olv-bot.thinking-voice .nb-mouth{animation:none;}}
   #olv-bot-panel .bp-mic.on{background:var(--danger);color:#fff;border-color:var(--danger);animation:nbLive 1.2s infinite;box-shadow:0 0 0 0 var(--danger);}
   #olv-bot-panel .bp-h .bp-x + .bp-x{margin-inline-start:-4px;}
   #olv-bot-panel .bp-set[hidden],#olv-bot-panel .bp-b[hidden]{display:none!important;}
@@ -428,6 +433,7 @@
     if (r.left + r.width / 2 > innerWidth / 2) { say.style.right = Math.max(8, innerWidth - r.right) + "px"; say.style.left = "auto"; }
     else { say.style.left = Math.max(8, r.left) + "px"; say.style.right = "auto"; }
     say.classList.add("on");
+    if (prefs().voice === "always" && kind) speakAloud(text);
     clearTimeout(say._t);
     say._t = setTimeout(() => say.classList.remove("on"), ms);
   }
@@ -662,7 +668,7 @@
   const liveCache = {};
   const readJ = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || "null") || d; } catch (_) { return d; } };
   const writeJ = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) { /* */ } };
-  function prefs() { return Object.assign({ debtLimit: 300, talk: "normal" }, readJ("olv_bot_prefs_v1", {})); }
+  function prefs() { return Object.assign({ debtLimit: 300, talk: "normal", voice: "always", voiceName: "Achird" }, readJ("olv_bot_prefs_v1", {})); }
   function quiet() { return prefs().talk === "quiet"; }
   function liveActive() {
     const dis = readJ(DIS_KEY, {});
@@ -788,7 +794,7 @@
       bubble("me", q);
       const m = `تمام، عم وديك على ${nav.name}`;
       bubble("ai", m);
-      if (opts.voice) speakAloud(m);
+      if (opts.voice || prefs().voice === "always") speakAloud(m);
       feel("happy", 1000); pulse("hop", 600);
       setTimeout(() => { location.href = nav.href; }, 800);
       return true;
@@ -801,7 +807,7 @@
     const here = page === "expenses.html";
     const m = `فهمت: مصروف ${money(cmd.amount)}${cmd.description ? " «" + cmd.description + "»" : ""}${cmd.categoryName ? " على " + cmd.categoryName : ""}، ${PAY_LABEL[cmd.pay]}، ${cmd.date === today() ? "اليوم" : cmd.date}. ${here ? "عبّيتلك الخانات، راجعها واكبس «حفظ المصروف»." : "عم وديك على المصروفات وبعبّيلك ياه، وإنت بتحفظ."}${cmd.categoryName ? "" : " اختار التصنيف إنت."}`;
     bubble("ai", m);
-    if (opts.voice) speakAloud(m);
+    if (opts.voice || prefs().voice === "always") speakAloud(m);
     feel("happy", 1400); pulse("nod", 700);
     if (here) { await wait(900); closePanel(); await fillExpense(cmd); }
     else {
@@ -867,22 +873,74 @@
     };
     try { rec.start(); } catch (_) { rec = null; btn.classList.remove("on"); }
   }
-  let warnedVoice = false;
-  function speakAloud(text) {
-    if (prefs().voice === "never" || !("speechSynthesis" in window)) return;
-    const clean = String(text || "").replace(/^[-•]\s*/gm, "").replace(/[*_#«»]/g, "").slice(0, 600);
-    if (!clean) return;
+  // ---- الصوت: صوت بشري طبيعي (Gemini عن طريق دالة bot-voice)، وإذا ما في نت بيرجع لصوت الجهاز ----
+  const SPEAKER_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>`;
+  const VOICES = [["Achird", "شب ودود"], ["Sadachbia", "شب حيوي"], ["Sulafat", "صبية دافية"], ["Despina", "صبية هادية"], ["device", "صوت الجهاز"]];
+  const voiceCache = new Map(); // النص ← رابط الصوت (لحد 40 جملة، ما بنطلب نفس الجملة مرتين)
+  let warnedVoice = false, playing = null, speakSeq = 0;
+  const cleanSpeech = (t) => String(t || "").replace(/^[-•]\s*/gm, "").replace(/[*_#«»()]/g, "").replace(/https?:\S+/g, "").replace(/\s+/g, " ").trim().slice(0, 500);
+  function stopVoice() {
+    speakSeq++;
+    if (playing) { try { playing.pause(); } catch (_) { /* */ } playing = null; }
+    if ("speechSynthesis" in window) speechSynthesis.cancel();
+    if (bot) bot.classList.remove("talking");
+  }
+  async function humanVoice(text, voice) {
+    const key = voice + "|" + text;
+    if (voiceCache.has(key)) return voiceCache.get(key);
+    const db = window.supabaseClient, cfg = window.OLV_ACCOUNTING_CONFIG || {};
+    const { data: { session } } = await db.auth.getSession();
+    const res = await fetch(cfg.SUPABASE_URL.replace(/\/$/, "") + "/functions/v1/bot-voice", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer " + (session && session.access_token), apikey: cfg.SUPABASE_ANON_KEY },
+      body: JSON.stringify({ text, voice }),
+    });
+    const r = await res.json().catch(() => ({}));
+    if (!res.ok || !r.ok || !r.audio) throw new Error(r.error || "الصوت ما زبط (" + res.status + ")");
+    const bin = atob(r.audio), bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const url = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
+    if (voiceCache.size > 40) { voiceCache.forEach((u) => URL.revokeObjectURL(u)); voiceCache.clear(); }
+    voiceCache.set(key, url);
+    return url;
+  }
+  function deviceVoice(text) {
+    if (!("speechSynthesis" in window)) return false;
     const go = () => {
       const v = speechSynthesis.getVoices().find((x) => /^ar/i.test(x.lang));
-      if (!v) { if (!warnedVoice && panel) { warnedVoice = true; bubble("ai", "(جهازك ما فيه صوت عربي، فبكتبلك الجواب بس. بتقدر تنزّل صوت عربي من إعدادات الجهاز ← اللغة والكلام)"); } return; }
+      if (!v) { if (!warnedVoice && panel) { warnedVoice = true; bubble("ai", "(ما قدرت أجيب الصوت البشري هلأ، وجهازك ما فيه صوت عربي، فبكتبلك بس)"); } return; }
       speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(clean);
+      const u = new SpeechSynthesisUtterance(text);
       u.voice = v; u.lang = v.lang; u.rate = 1;
       u.onstart = () => bot && bot.classList.add("talking");
       u.onend = u.onerror = () => bot && bot.classList.remove("talking");
       speechSynthesis.speak(u);
     };
     if (speechSynthesis.getVoices().length) go(); else speechSynthesis.addEventListener("voiceschanged", go, { once: true });
+    return true;
+  }
+  async function speakAloud(text, force) {
+    const p = prefs();
+    if (!force && p.voice === "never") return;
+    const clean = cleanSpeech(text);
+    if (!clean) return;
+    stopVoice();
+    const seq = speakSeq;
+    const voice = p.voiceName || "Achird";
+    if (voice === "device" || !navigator.onLine) { deviceVoice(clean); return; }
+    if (bot) bot.classList.add("thinking-voice");
+    try {
+      const url = await humanVoice(clean, voice);
+      if (seq !== speakSeq) return; // انحكى إشي أجدد بالنص
+      const a = new Audio(url);
+      playing = a;
+      a.onplay = () => bot && bot.classList.add("talking");
+      a.onended = a.onpause = a.onerror = () => { if (bot) bot.classList.remove("talking"); if (playing === a) playing = null; };
+      await a.play();
+    } catch (e) {
+      console.warn("[olv-bot] الصوت:", e && e.message);
+      if (seq === speakSeq && !(e && e.name === "NotAllowedError")) deviceVoice(clean); // المتصفح بيمنع الصوت قبل أول كبسة: بنسكت
+    } finally { if (bot) bot.classList.remove("thinking-voice"); }
   }
   // الشخصية: الاسم واللون وكثرة الحكي والصوت وحد دين المورّد (محفوظة على هالجهاز)
   const COLORS = [["var(--gold)", "نيلي"], ["var(--olive)", "بنفسجي"], ["#ec4899", "وردي"], ["#f97316", "برتقالي"], ["#06b6d4", "سماوي"]];
@@ -908,7 +966,8 @@
       <div><label class="l" for="bp-nm">اسمه</label><input type="text" id="bp-nm" maxlength="20" placeholder="المدقق الذكي" value="${esc(p.name || "")}"></div>
       <div><span class="l" style="display:block;font-weight:700;font-size:13.5px;margin-bottom:6px;">لونه</span><div class="bp-sw">${COLORS.map(([c, l]) => `<button type="button" style="--c:${c}" data-c="${c}" aria-label="${l}" title="${l}" aria-pressed="${(p.color || COLORS[0][0]) === c}"></button>`).join("")}</div></div>
       <div><span class="l" style="display:block;font-weight:700;font-size:13.5px;margin-bottom:6px;">كثرة الحكي</span>${seg("talk", [["normal", "عادي"], ["chatty", "حكواتي"], ["quiet", "قليل الحكي"]])}<small>«قليل الحكي» بيحكي التنبيهات المهمة والتذكيرات بس.</small></div>
-      <div><span class="l" style="display:block;font-weight:700;font-size:13.5px;margin-bottom:6px;">يرد بصوت</span>${seg("voice", [["mic", "لما أحكي بالمايك"], ["always", "دايماً"], ["never", "أبداً"]])}</div>
+      <div><span class="l" style="display:block;font-weight:700;font-size:13.5px;margin-bottom:6px;">يرد بصوت</span>${seg("voice", [["always", "دايماً"], ["mic", "لما أحكي بالمايك"], ["never", "أبداً"]])}<small>«دايماً» بيحكي كمان التنبيهات والتذكيرات المهمة بصوت.</small></div>
+      <div><span class="l" style="display:block;font-weight:700;font-size:13.5px;margin-bottom:6px;">صوته</span>${seg("voiceName", VOICES)}<button type="button" class="bp-try" data-try>${SPEAKER_SVG}<span>اسمع صوته</span></button><small>صوت بشري طبيعي بلهجتنا (بدو نت). «صوت الجهاز» بيشتغل بدون نت بس بيطلع آلي.</small></div>
       <div class="bp-row2"><div><label class="l" for="bp-gd">هدف مبيعات اليوم</label><input type="number" id="bp-gd" min="0" step="10" inputmode="numeric" value="${esc(p.goalDay || "")}" placeholder="مثلاً 400"></div><div><label class="l" for="bp-gm">هدف الشهر</label><input type="number" id="bp-gm" min="0" step="100" inputmode="numeric" value="${esc(p.goalMonth || "")}" placeholder="مثلاً 12000"></div></div>
       <small style="margin-top:-8px">بالدينار. لما نوصل الهدف بيحتفل، وبتشوف وين وصلنا كل ما تفتحه. فاضي = بدون هدف.</small>
       <div><span class="l" style="display:block;font-weight:700;font-size:13.5px;margin-bottom:6px;">مظهر المناسبات</span>${seg("season", [["auto", "تلقائي"], ["ramadan", "رمضان"], ["eid", "العيد"], ["winter", "الشتا"], ["summer", "الصيف"], ["off", "بدون"]])}<small>«تلقائي» بيلبس حسب التاريخ: فانوس برمضان، طاقية العيد، طاقية صوف بالشتا، ونظارة بالصيف.</small></div>
@@ -924,7 +983,8 @@
       const sb = e.target.closest(".bp-seg button");
       const um = e.target.closest("[data-unmute]");
       if (um) { writeJ(LEARN_KEY, learnLog().filter((x) => x.type !== um.dataset.unmute)); um.remove(); feel("happy", 900); return; }
-      if (sb) { const k = sb.parentElement.dataset.k; savePrefs({ [k]: sb.dataset.v }); sb.parentElement.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === sb))); feel("happy", 900); return; }
+      if (sb) { const k = sb.parentElement.dataset.k; savePrefs({ [k]: sb.dataset.v }); sb.parentElement.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === sb))); feel("happy", 900); if (k === "voiceName") speakAloud("أهلين، هيك صار صوتي.", true); return; }
+      if (e.target.closest("[data-try]")) { speakAloud(`أهلين، أنا ${botName()}. هيك صوتي، شو رأيك؟ إذا بدك صوت تاني اختار من فوق.`, true); feel("happy", 1500); return; }
       if (e.target.closest("[data-done]")) toggleSettings();
     };
   }
@@ -1177,7 +1237,7 @@
   // ---- أوامر وأجوبة سريعة (بدون ذكاء اصطناعي) ----
   const METHOD_LABEL = { cash: "كاش", bank: "بنك", click: "كليك" };
   async function brainCommand(q, opts) {
-    const reply = (m) => { bubble("ai", m); if (opts.voice) speakAloud(m); };
+    const reply = (m) => { bubble("ai", m); if (opts.voice || prefs().voice === "always") speakAloud(m); };
     if (/(شو|ايش|إيش) (تعلمت|تعلّمت)|شو بتعرف عن(ا|نا)/.test(q)) {
       if (!lastD) { try { await watch(true); } catch (_) { /* */ } }
       const lines = insightLines();
@@ -1186,7 +1246,7 @@
       feel("happy", 1400); pulse("nod", 600);
       return true;
     }
-    if (/تقرير (ال)?(اسبوع|أسبوع)/.test(q)) { const w = await showWeekly(q); if (w && opts.voice) speakAloud(w.lines.join(". ") + ". " + w.tip); return true; }
+    if (/تقرير (ال)?(اسبوع|أسبوع)/.test(q)) { const w = await showWeekly(q); if (w && (opts.voice || prefs().voice === "always")) speakAloud(w.lines.join(". ") + ". " + w.tip); return true; }
     const tm = q.match(/^\s*(ضيف|أضف|اضف|حط|سجّل|سجل|ذكرني|ذكّرني)\s*(لي|لل)?\s*(مهمة|مهمه|ب|إني|اني)\s*:?\s*(.{2,})$/);
     if (tm && /مهم|ذك/.test(tm[0])) {
       bubble("me", q);
