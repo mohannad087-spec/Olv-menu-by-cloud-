@@ -1835,6 +1835,13 @@
     let invFrom = "";
     let invTo = "";
     let invShown = 40;
+    // طريقة عرض السجل: day | sup | table | debt | week (بتنحفظ بالجهاز)
+    const VIEWS = [["day", "حسب اليوم"], ["sup", "حسب المورّد"], ["table", "جدول"], ["debt", "الديون أولاً"], ["week", "أسبوعي"]];
+    let invView = "day";
+    try { const v = localStorage.getItem("olv_pi_view"); if (VIEWS.some((x) => x[0] === v)) invView = v; } catch (e) { /* عادي */ }
+    let tblSort = "date", tblDir = -1;
+    let weekOff = 0, weekDay = "";
+    const openSup = new Set();
     const openInv = new Set();
     const MONTHS = ["كانون الثاني", "شباط", "آذار", "نيسان", "أيار", "حزيران", "تموز", "آب", "أيلول", "تشرين الأول", "تشرين الثاني", "كانون الأول"];
     const DAY_NAMES = ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
@@ -1891,6 +1898,61 @@
       }).sort((a, b) => String(b.invoice_date).localeCompare(String(a.invoice_date)) || String(b.created_at).localeCompare(String(a.created_at)));
     }
 
+    const sumAmt = (rows) => rows.filter((i) => !i.voided).reduce((s, i) => s + Number(i.total_amount), 0);
+    const dStr = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const dayHead = (d, rows) => `<div class="pv-month"><b>${dayName(d)} ${shortDay(d)}</b><small>${rows.length} فاتورة · ${money(sumAmt(rows))}</small></div>`;
+
+    // يرسم السجل حسب الطريقة المختارة. بيرجّع عدد الفواتير المخفية (لزر «عرض كمان»)
+    function renderView(box, list) {
+      document.getElementById("pv-views").innerHTML = VIEWS.map(([id, l]) => `<button class="pv-chip" type="button" data-view="${id}" aria-pressed="${invView === id}">${l}</button>`).join("");
+      document.getElementById("pv-views").querySelectorAll("[data-view]").forEach((b) => b.addEventListener("click", () => { invView = b.dataset.view; try { localStorage.setItem("olv_pi_view", invView); } catch (e) { /* عادي */ } invShown = 40; renderHistory(); }));
+      const page = () => list.slice(0, invShown);
+      if (invView === "sup") {
+        const g = new Map();
+        list.forEach((i) => { const k = i.supplier_id || "__none__"; if (!g.has(k)) g.set(k, { name: i.suppliers ? i.suppliers.name : "كاش من السوق", rows: [] }); g.get(k).rows.push(i); });
+        const arr = [...g.entries()].map(([k, v]) => ({ k, ...v, debt: v.rows.filter((i) => i.owing).reduce((s, i) => s + i.remaining, 0) })).sort((a, b) => b.debt - a.debt || sumAmt(b.rows) - sumAmt(a.rows));
+        box.innerHTML = arr.map((v) => `<details class="pv-sup" data-sup="${olvEsc(v.k)}"${openSup.has(v.k) ? " open" : ""}><summary><span><b>${olvEsc(v.name)}</b><small>${v.rows.length} فاتورة · مجموع ${money(sumAmt(v.rows))}</small></span><span class="${v.debt > 0.004 ? "pv-debt" : "pv-ok"}">${v.debt > 0.004 ? "باقي " + money(v.debt) : "مسدّد"}</span></summary><ul class="pv-list">${v.rows.map(invHtml).join("")}</ul></details>`).join("");
+        box.querySelectorAll("details[data-sup]").forEach((d) => d.addEventListener("toggle", () => { if (d.open) openSup.add(d.dataset.sup); else openSup.delete(d.dataset.sup); }));
+        return 0;
+      }
+      if (invView === "table") {
+        const cmp = { date: (a, b) => String(a.invoice_date).localeCompare(String(b.invoice_date)), sup: (a, b) => String((a.suppliers && a.suppliers.name) || "").localeCompare(String((b.suppliers && b.suppliers.name) || ""), "ar"), amt: (a, b) => Number(a.total_amount) - Number(b.total_amount), rem: (a, b) => a.remaining - b.remaining }[tblSort];
+        const rows = list.slice().sort((a, b) => tblDir * cmp(a, b));
+        const th = ([id, l]) => `<button type="button" class="pv-th" data-sort="${id}" aria-pressed="${tblSort === id}">${l}${tblSort === id ? (tblDir > 0 ? " ▲" : " ▼") : ""}</button>`;
+        box.innerHTML = `<div class="pv-ths"><span>رتّب حسب:</span>${[["date", "التاريخ"], ["sup", "المورّد"], ["amt", "المبلغ"], ["rem", "الباقي"]].map(th).join("")}</div><ul class="pv-list pv-compact">${rows.slice(0, invShown).map(invHtml).join("")}</ul>`;
+        box.querySelectorAll("[data-sort]").forEach((b) => b.addEventListener("click", () => { const k = b.dataset.sort; if (tblSort === k) tblDir = -tblDir; else { tblSort = k; tblDir = k === "sup" ? 1 : -1; } renderHistory(); }));
+        return Math.max(0, rows.length - invShown);
+      }
+      if (invView === "debt") {
+        const owing = list.filter((i) => i.owing).sort((a, b) => String(a.invoice_date).localeCompare(String(b.invoice_date)));
+        const rest = list.filter((i) => !i.owing);
+        const total = owing.reduce((s, i) => s + i.remaining, 0);
+        const sups = new Set(owing.map((i) => i.supplier_id)).size;
+        const head = owing.length ? `<div class="pv-debtbox"><div class="pv-bigdebt">${money(total)}</div><small>باقي على ${sups} مورّد، الأقدم أول شي</small></div><ul class="pv-list">${owing.map(invHtml).join("")}</ul>` : `<div class="pv-empty">ما في ديون معلّقة 👌</div>`;
+        const shownRest = rest.slice(0, invShown);
+        box.innerHTML = head + `<div class="pv-month"><b>باقي الفواتير</b><small>${rest.length} فاتورة</small></div><ul class="pv-list">${shownRest.map(invHtml).join("")}</ul>`;
+        return Math.max(0, rest.length - invShown);
+      }
+      if (invView === "week") {
+        const today = new Date(); today.setHours(12, 0, 0, 0);
+        const start = new Date(today); start.setDate(start.getDate() - ((start.getDay() + 1) % 7) + weekOff * 7); // الأسبوع بيبدأ السبت
+        const days = Array.from({ length: 7 }, (_, n) => { const d = new Date(start); d.setDate(d.getDate() + n); return dStr(d); });
+        if (!days.includes(weekDay)) weekDay = days.includes(dStr(today)) ? dStr(today) : days[0];
+        const by = (d) => list.filter((i) => String(i.invoice_date).slice(0, 10) === d);
+        const tiles = days.map((d) => `<button type="button" class="pv-day" data-day="${d}" aria-pressed="${weekDay === d}"><small>${dayName(d)}</small><b>${Math.round(sumAmt(by(d)))}</b><small>${by(d).length} ف</small></button>`).join("");
+        const sel = by(weekDay);
+        box.innerHTML = `<div class="pv-weeknav"><button type="button" class="btn small" data-wk="-1">الأسبوع اللي قبل</button><b>${shortDay(days[0])} – ${shortDay(days[6])}</b><button type="button" class="btn small" data-wk="1"${weekOff >= 0 ? " disabled" : ""}>الأسبوع اللي بعد</button></div><div class="pv-week">${tiles}</div>${dayHead(weekDay, sel)}${sel.length ? `<ul class="pv-list">${sel.map(invHtml).join("")}</ul>` : `<div class="pv-empty">ما في فواتير بهاليوم.</div>`}`;
+        box.querySelectorAll("[data-day]").forEach((b) => b.addEventListener("click", () => { weekDay = b.dataset.day; renderHistory(); }));
+        box.querySelectorAll("[data-wk]").forEach((b) => b.addEventListener("click", () => { weekOff += Number(b.dataset.wk); weekDay = ""; renderHistory(); }));
+        return 0;
+      }
+      // حسب اليوم (الافتراضي): عنوان لكل يوم بمجموعه
+      const days = [], idx = new Map();
+      page().forEach((i) => { const k = String(i.invoice_date).slice(0, 10); if (!idx.has(k)) { idx.set(k, days.length); days.push({ k, rows: [] }); } days[idx.get(k)].rows.push(i); });
+      box.innerHTML = days.map(({ k, rows }) => `${dayHead(k, rows)}<ul class="pv-list">${rows.map(invHtml).join("")}</ul>`).join("");
+      return Math.max(0, list.length - invShown);
+    }
+
     function renderHistory() {
       const box = document.getElementById("pi-history");
       const active = invRows.filter((i) => !i.voided);
@@ -1920,19 +1982,9 @@
         document.getElementById("pv-more").hidden = true;
         return;
       }
-      const shown = list.slice(0, invShown);
-      const months = [];
-      const idx = new Map();
-      shown.forEach((i) => {
-        const k = String(i.invoice_date).slice(0, 7);
-        if (!idx.has(k)) { idx.set(k, months.length); months.push({ k, rows: [] }); }
-        months[idx.get(k)].rows.push(i);
-      });
-      box.innerHTML = months.map(({ k, rows }) => `
-        <div class="pv-month"><b>${MONTHS[Number(k.slice(5, 7)) - 1]} ${k.slice(0, 4)}</b><small>${rows.length} فاتورة · ${money(rows.filter((i) => !i.voided).reduce((s, i) => s + Number(i.total_amount), 0))}</small></div>
-        <ul class="pv-list">${rows.map(invHtml).join("")}</ul>`).join("");
-      document.getElementById("pv-more").hidden = list.length <= invShown;
-      if (list.length > invShown) document.getElementById("pv-more-btn").textContent = `عرض كمان (${list.length - invShown})`;
+      const more = renderView(box, list);
+      document.getElementById("pv-more").hidden = !(more > 0);
+      if (more > 0) document.getElementById("pv-more-btn").textContent = `عرض كمان (${more})`;
       box.querySelectorAll("[data-toggle-inv]").forEach((b) => b.addEventListener("click", () => {
         const id = b.dataset.toggleInv;
         const li = b.closest(".pv-inv");

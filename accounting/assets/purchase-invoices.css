@@ -185,6 +185,23 @@
   .pv-more[hidden]{display:none;}
   .pv-more .btn{min-height:44px;}
   @media (max-width:640px){ .pv-detail{padding-inline-start:12px;} .pv-row{grid-template-columns:46px minmax(0,1fr) auto; gap:10px;} }
+  .pv-views .pv-chip[aria-pressed="false"]{background:transparent;}
+  .pv-sup{border:1px solid var(--hair); border-radius:14px; margin:8px 0; background:var(--ink-2);}
+  .pv-sup>summary{display:flex; justify-content:space-between; align-items:center; gap:10px; padding:12px 14px; cursor:pointer; list-style:none;}
+  .pv-sup>summary::-webkit-details-marker{display:none;}
+  .pv-sup>summary small{display:block; color:var(--muted); font-size:12.5px; font-weight:400;}
+  .pv-sup>.pv-list{padding:0 8px 8px;}
+  .pv-debt{color:var(--danger,#b4421a); font-weight:700;} .pv-ok{color:var(--muted);}
+  .pv-debtbox{padding:12px 14px; border-radius:14px; background:var(--ink-2); border:1px solid var(--hair); margin-bottom:8px;}
+  .pv-bigdebt{font-size:26px; font-weight:800; color:var(--danger,#b4421a); font-variant-numeric:tabular-nums;}
+  .pv-ths{display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-bottom:6px; font-size:13px; color:var(--muted);}
+  .pv-th{min-height:36px; padding:0 12px; border-radius:999px; border:1px solid var(--hair); background:transparent; color:var(--paper); font:inherit; font-size:13px; cursor:pointer;}
+  .pv-th[aria-pressed="true"]{background:var(--gold); color:var(--on-gold); border-color:var(--gold); font-weight:700;}
+  .pv-weeknav{display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;}
+  .pv-week{display:grid; grid-template-columns:repeat(7,1fr); gap:4px;}
+  .pv-day{display:flex; flex-direction:column; align-items:center; gap:2px; padding:8px 2px; min-height:64px; border-radius:12px; border:1px solid var(--hair); background:var(--ink-2); color:var(--paper); font:inherit; cursor:pointer;}
+  .pv-day b{font-size:15px; font-variant-numeric:tabular-nums;} .pv-day small{font-size:11px; color:var(--muted);}
+  .pv-day[aria-pressed="true"]{background:var(--gold); border-color:var(--gold); color:var(--on-gold);} .pv-day[aria-pressed="true"] small{color:inherit;}
   @media (prefers-reduced-motion: reduce){ .pv-chip{transition:none;} .pv-chip:active{transform:none;} .pv-detail:not([hidden]){animation:none;} }
 
   /* ===== طباعة الفاتورة (A4): الشاشة العادية ما بتشوفها ===== */
