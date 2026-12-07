@@ -23,6 +23,7 @@ const OlvCart = (function () {
       productId: product.id,
       name: product.name,
       noKitchen: !!product.no_kitchen_print, // ما بينطبع بأي طابعة قسم (بس بالفاتورة)
+      noTakeaway: !!product.no_print_takeaway, // ما بينطبع على طابعة القسم بالسفري بس (نسكافيه/كابتشينو)
       category: product.category || null, // لشاشة المطبخ المحلية وقت انقطاع النت (أي محطة بتحضّره)
       unitBase: Number(product.price),
       hallPrice: Number(product.hall_price) > 0 ? Number(product.hall_price) : null,
@@ -152,7 +153,7 @@ const OlvCart = (function () {
               addons_summary: item.addons.length ? item.addons.map((a) => a.name).join("، ") : null,
               note: item.note || null,
               category: item.category || (window.olvCategoryOf ? window.olvCategoryOf(item.productId) : null),
-              no_kitchen: !!item.noKitchen,
+              no_kitchen: !!item.noKitchen || (!!item.noTakeaway && orderType === "سفري"),
             })),
           },
           items: sentItems.map((item) => ({

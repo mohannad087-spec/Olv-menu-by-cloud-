@@ -34,7 +34,7 @@ ${ind}          addons_total: item.addons.reduce((s, a) => s + a.price, 0),
 ${ind}          addons_summary: item.addons.length ? item.addons.map((a) => a.name).join("، ") : null,
 ${ind}          note: item.note || null,
 ${ind}          category: item.category || (window.olvCategoryOf ? window.olvCategoryOf(item.productId) : null),
-${ind}          no_kitchen: !!item.noKitchen,
+${ind}          no_kitchen: !!item.noKitchen || (!!item.noTakeaway && orderType === "سفري"),
 ${ind}        })),
 ${ind}      },
 ${ind}      items: sentItems.map((item) => ({
