@@ -55,6 +55,7 @@
     if (typeof olvComputeShifts !== "function") await need("shift-utils.js");
     if (typeof olvLiveLoad !== "function") await need("live-watch.js");
     if (typeof olvBrainCashier !== "function") await need("bot-brain.js");
+    if (typeof olvPredPace !== "function") await need("bot-predict.js");
   }
 
 
@@ -169,6 +170,13 @@
   #olv-bot-panel .bp-tadd button{width:38px;min-height:38px;border-radius:10px;border:0;background:var(--ink-3);color:var(--paper);font:800 18px Tajawal,sans-serif;cursor:pointer;}
   #olv-bot-panel .bp-week{border:1px solid color-mix(in srgb,var(--gold) 35%,var(--hair));background:color-mix(in srgb,var(--gold) 6%,var(--ink-2));border-radius:16px;padding:10px 12px;margin:6px 0;font-size:13px;line-height:1.6;}
   #olv-bot-panel .bp-week ul{margin:0;padding-inline-start:18px;}
+  #olv-bot-panel .bp-learn{border:1px solid var(--hair);background:var(--ink-3);border-radius:14px;padding:8px 12px;margin:0 0 10px;font-size:12.5px;line-height:1.6;}
+  #olv-bot-panel .bp-learn summary{display:flex;align-items:center;gap:6px;cursor:pointer;font-weight:700;font-size:13px;min-height:28px;list-style:none;}
+  #olv-bot-panel .bp-learn summary::-webkit-details-marker{display:none;}
+  #olv-bot-panel .bp-learn summary::after{content:"‹";margin-inline-start:auto;color:var(--muted);transition:transform .2s;}
+  #olv-bot-panel .bp-learn[open] summary::after{transform:rotate(-90deg);}
+  #olv-bot-panel .bp-learn .icon{width:16px;height:16px;flex:none;color:var(--gold);}
+  #olv-bot-panel .bp-learn ul{margin:6px 0 0;padding-inline-start:18px;color:var(--muted);}
   #olv-bot-panel .bp-week p{margin:6px 0 0;}
   #olv-bot-panel .bp-muted{display:flex;flex-wrap:wrap;gap:6px;}
   #olv-bot-panel .bp-muted button{min-height:32px;padding:0 10px;border-radius:999px;border:1px solid var(--hair);background:var(--ink-3);color:var(--paper);font:600 12px Tajawal,sans-serif;cursor:pointer;}
@@ -526,7 +534,7 @@
       if (mine.length > 6) html += `<a class="bp-more" href="audit.html">+${mine.length - 6} ملاحظات كمان</a>`;
       if (others) html += `<small style="display:block;color:var(--muted);font-size:12.5px;margin:2px 0 8px;">وفي ${others} ملاحظات بأقسام ثانية، بتلاقيهم بالمدقق الكامل.</small>`;
     }
-    html += `<div class="bp-sugg"><button type="button">تقرير الأسبوع</button><button type="button">قديش بعنا اليوم؟</button><button type="button">شو أهم شي لازم أصلّحه هون؟</button><button type="button">اشرحلي أرقام ${area ? esc(AREA_LABEL[area]) : "المحل"} ببساطة</button></div><div class="bp-chat"></div>`;
+    html += `<div class="bp-sugg"><button type="button">تقرير الأسبوع</button><button type="button">شو تعلّمت عنا؟</button><button type="button">قديش بعنا اليوم؟</button><button type="button">شو أهم شي لازم أصلّحه هون؟</button><button type="button">اشرحلي أرقام ${area ? esc(AREA_LABEL[area]) : "المحل"} ببساطة</button></div><div class="bp-chat"></div>`;
     body.innerHTML = html;
     requestAnimationFrame(() => { const i = body.querySelector(".bp-score i"); if (i) i.style.width = score + "%"; });
     panel.querySelector(".bp-h small").textContent = "فحصت " + pageName() + (area ? " (" + AREA_LABEL[area] + ")" : "") + " · آخر 30 يوم";
@@ -668,7 +676,7 @@
   function liveHtml() {
     let h = "";
     if (dayMood && dayMood.text) h += `<div class="bp-day">${icon("sparkle")}<span>${esc(dayMood.text)}</span></div>`;
-    h += goalsHtml() + forecastHtml();
+    h += goalsHtml() + forecastHtml() + learnedHtml();
     const act = liveActive();
     if (act.length) {
       h += `<div class="bp-live"><h4><i></i>تنبيهات هلأ <small style="color:var(--muted);font-weight:600">(${act.length})</small></h4>${act.slice(0, 5).map((a) =>
@@ -941,7 +949,7 @@
   const PENDING = ["olv_bot_cmd", PAY_KEY, INV_KEY];
   const CAM_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/></svg>`;
   let lastD = null;
-  const brain = { days: null, prices: null, stock: null, low: null, at: 0 };
+  const brain = { days: null, prices: null, stock: null, low: null, at: 0, buys: null, habits: null, rhythm: null, drawer: null };
   async function brainAlerts(db, d) {
     const slow = !brain.at || Date.now() - brain.at > 30 * 60e3; // الأسعار والمخزون كل نص ساعة بيكفي
     const [days, prices, stock] = await Promise.all([
@@ -956,7 +964,58 @@
     if (prices) out.push(...olvBrainPriceJumps({ ...prices, supplierNames: d.supplierNames }));
     brain.low = stock ? olvBrainLowStock({ items: stock, today: d.today }) : null;
     if (brain.low) out.push(brain.low);
+    try { out.push(...await predictAlerts(db, d, days, slow)); } catch (e) { console.warn("[olv-bot] التوقّع:", e); }
     return out;
+  }
+
+  // ---- بيتعلّم لحاله وبيتوقّع (bot-predict.js) ----
+  // بيتعلّم الطبيعي من أرقامكم، بينبّه قبل المشكلة، بيقارن توقّعاته بالحقيقة وبيصحّح حاله، وبيقلّل الحساسية للي بتتجاهله
+  const MODEL_KEY = "olv_bot_model_v1";
+  const model = () => readJ(MODEL_KEY, null) || { preds: {}, bias: 1, acc: null, n: 0 };
+  const sens = (type) => olvPredSens(learnLog(), type);
+  async function predictAlerts(db, d, days, slow) {
+    const [buys, habits] = await Promise.all([
+      slow || !brain.buys ? olvPredLoadBuys(db, d.today).catch(() => brain.buys) : brain.buys,
+      slow || !brain.habits ? olvPredLoadHabits(db, d.today).catch(() => brain.habits) : brain.habits,
+    ]);
+    Object.assign(brain, { buys, habits });
+    const out = [];
+    const nowMin = Math.round((Date.now() - Date.parse(d.today + "T00:00:00Z")) / 60000);
+    const sold = (d.todaySales || []).filter((x) => x.status !== "voided");
+    const soFar = saleSum(sold);
+    let m = days ? olvPredLearn(model(), { days, today: d.today }) : model();
+    if (days) {
+      const pace = olvPredPace({ days, today: d.today, nowMin, soFar, sens: sens("pace"), bias: m.bias });
+      if (pace) { m = olvPredRecord(m, d.today, "pace", pace.expected); if (pace.alert) out.push(pace.alert); }
+      const last = sold.reduce((t, x) => Math.max(t, Date.parse(x.created_at) || 0), 0);
+      const lastSaleMin = last ? Math.round((last - Date.parse(d.today + "T00:00:00Z")) / 60000) : null;
+      const q = olvPredQuiet({ days, today: d.today, nowMin, lastSaleMin, soldToday: sold.length, sens: sens("quiet") });
+      if (q) out.push(q);
+      const f = olvBrainForecast({ days, today: d.today });
+      if (f) m = olvPredRecord(m, f.day, "fc", f.raw);
+    }
+    writeJ(MODEL_KEY, m);
+    if (buys) {
+      const r = olvPredRestock({ buys, today: d.today, sens: sens("restock") });
+      brain.rhythm = r.rhythm;
+      if (r.alert) out.push(r.alert);
+    }
+    if (habits) {
+      const dr = olvPredDrawer({ closings: [...habits.closings, ...(d.closings || [])], today: d.today, nowMin, sens: sens("drawer") });
+      brain.drawer = dr;
+      if (dr && dr.alert) out.push(dr.alert);
+      out.push(...olvPredExpense({ hist: habits.expenses, todayExp: d.expenses, today: d.today, catNames: d.categoryNames, sens: sens("exp_spike") }));
+    }
+    return out;
+  }
+  function insightLines() {
+    if (!lastD || !brain.days || typeof olvPredInsights !== "function") return [];
+    return olvPredInsights({ days: brain.days, today: lastD.today, rhythm: brain.rhythm, drawer: brain.drawer, model: model() });
+  }
+  function learnedHtml() {
+    const lines = insightLines();
+    if (!lines.length) return "";
+    return `<details class="bp-learn"><summary>${icon("sparkle")}<span>شو تعلّمت عنكم لحالي</span></summary><ul>${lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul></details>`;
   }
   const saleSum = (list) => (list || []).filter((s) => s.status !== "voided").reduce((t, s) => t + (Number(s.cash_amount) || 0) + (Number(s.card_amount) || 0) + (Number(s.delivery_amount) || 0), 0);
 
@@ -1009,14 +1068,14 @@
   // ---- توقّع بكرا (بالمسا) ----
   function forecastHtml() {
     if (!lastD || !brain.days) return "";
-    const f = olvBrainForecast({ days: brain.days, today: lastD.today });
+    const f = olvBrainForecast({ days: brain.days, today: lastD.today, bias: model().bias });
     return f ? `<div class="bp-fc">${icon("calendar")}<span>${esc(f.text)}</span></div>` : "";
   }
   function forecastNudge(d, h) {
     if (!(h >= 20 || h < 2) || !brain.days) return false;
     const k = "olv_fc_" + d.today;
     if (localStorage.getItem(k)) return false;
-    const f = olvBrainForecast({ days: brain.days, today: d.today });
+    const f = olvBrainForecast({ days: brain.days, today: d.today, bias: model().bias });
     if (!f || Math.abs(f.pct) < 10) return false;
     localStorage.setItem(k, "1");
     feel("curious", 1600); pulse("nod", 700);
@@ -1119,6 +1178,14 @@
   const METHOD_LABEL = { cash: "كاش", bank: "بنك", click: "كليك" };
   async function brainCommand(q, opts) {
     const reply = (m) => { bubble("ai", m); if (opts.voice) speakAloud(m); };
+    if (/(شو|ايش|إيش) (تعلمت|تعلّمت)|شو بتعرف عن(ا|نا)/.test(q)) {
+      if (!lastD) { try { await watch(true); } catch (_) { /* */ } }
+      const lines = insightLines();
+      bubble("me", q);
+      reply(lines.length ? "هاد اللي تعلّمته عنكم لحالي من أرقامكم:\n• " + lines.join("\n• ") : "لسا عم بجمع أرقام، ارجعلي بعد كم يوم.");
+      feel("happy", 1400); pulse("nod", 600);
+      return true;
+    }
     if (/تقرير (ال)?(اسبوع|أسبوع)/.test(q)) { const w = await showWeekly(q); if (w && opts.voice) speakAloud(w.lines.join(". ") + ". " + w.tip); return true; }
     const tm = q.match(/^\s*(ضيف|أضف|اضف|حط|سجّل|سجل|ذكرني|ذكّرني)\s*(لي|لل)?\s*(مهمة|مهمه|ب|إني|اني)\s*:?\s*(.{2,})$/);
     if (tm && /مهم|ذك/.test(tm[0])) {

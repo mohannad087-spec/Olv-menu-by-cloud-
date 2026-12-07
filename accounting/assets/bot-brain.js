@@ -23,6 +23,12 @@ function olvBrainDayStats(sales) {
     if (s.status === "voided") { e.voids++; e.voidAmt = olvB2(e.voidAmt + olvBTotal(s)); return; }
     e.total = olvB2(e.total + olvBTotal(s)); e.n++;
     e.disc = olvB2(e.disc + (Number(s.discount_amount) || 0));
+    // نمط الساعات (للتوقّع): ساعة اليوم التجاري = ساعة UTC (اليوم بيبلّش 3 الفجر بعمّان = 00:00 UTC)
+    if (s.created_at) {
+      const hr = new Date(s.created_at).getUTCHours();
+      if (!e.h) { e.h = Array(24).fill(0); e.c = Array(24).fill(0); }
+      e.h[hr] = olvB2(e.h[hr] + olvBTotal(s)); e.c[hr]++;
+    }
   });
   return out;
 }
@@ -158,19 +164,20 @@ function olvBrainWeekly({ days, today, topItems, expenseByCat }) {
 // ---------------------------------------------------------------
 // 8) توقّع بكرا: معدل نفس يوم الأسبوع بآخر 4 أسابيع، مقارنة بمعدل كل الأيام
 // ---------------------------------------------------------------
-function olvBrainForecast({ days, today }) {
+function olvBrainForecast({ days, today, bias = 1 }) {
   const tom = olvBShift(today, 1);
   const same = [7, 14, 21, 28].map((n) => days[olvBShift(tom, -n)]).filter((x) => x && x.n > 0).map((x) => x.total);
   if (same.length < 2) return null;
   const all = [...Array(28)].map((_, i) => days[olvBShift(today, -(i + 1))]).filter((x) => x && x.n > 0).map((x) => x.total);
-  const avg = olvB2(same.reduce((a, b) => a + b, 0) / same.length);
-  const base = all.length ? all.reduce((a, b) => a + b, 0) / all.length : avg;
-  const pct = base > 0 ? Math.round((avg / base - 1) * 100) : 0;
+  const raw = same.reduce((a, b) => a + b, 0) / same.length;
+  const avg = olvB2(raw * bias); // bias: تصحيح بيتعلّمه الرفيق من غلطه بالتوقّعات الماضية (bot-predict.js)
+  const base = all.length ? all.reduce((a, b) => a + b, 0) / all.length : raw;
+  const pct = base > 0 ? Math.round((raw / base - 1) * 100) : 0;
   const name = olvBDayName(tom);
   const text = pct >= 10 ? `بكرا ${name}، عادةً أعلى من باقي الأيام بـ ${pct}% (حوالي ${olvBMoney(avg)}). جهّز بضاعة وموظفين أكتر.`
     : pct <= -10 ? `بكرا ${name}، عادةً أهدى بـ ${-pct}% (حوالي ${olvBMoney(avg)}). خفّف التحضير.`
     : `بكرا ${name}، يوم عادي (حوالي ${olvBMoney(avg)}).`;
-  return { day: tom, name, avg, pct, text };
+  return { day: tom, name, avg, raw: olvB2(raw), pct, text };
 }
 
 // ---------------------------------------------------------------
@@ -265,10 +272,10 @@ function olvBrainQuickAnswer(text, d) {
 // ---------------------------------------------------------------
 // أرقام آخر 35 يوم مجمّعة، محفوظة لليوم كله (الأيام الماضية ما بتتغيّر كتير)
 async function olvBrainLoadDays(db, today) {
-  const KEY = "olv_brain_days_v1";
+  const KEY = "olv_brain_days_v2";
   try { const c = JSON.parse(localStorage.getItem(KEY) || "null"); if (c && c.today === today) return c.days; } catch (_) { /* */ }
   const from = olvBShift(today, -35);
-  const r = await olvFetchAll(() => db.from("sales_entries").select("id, entry_date, status, cash_amount, card_amount, delivery_amount, discount_amount").gte("entry_date", from).lt("entry_date", today).order("id"));
+  const r = await olvFetchAll(() => db.from("sales_entries").select("id, entry_date, created_at, status, cash_amount, card_amount, delivery_amount, discount_amount").gte("entry_date", from).lt("entry_date", today).order("id"));
   if (r.error) throw r.error;
   const days = olvBrainDayStats(r.data || []);
   try { localStorage.setItem(KEY, JSON.stringify({ today, days })); } catch (_) { /* */ }
