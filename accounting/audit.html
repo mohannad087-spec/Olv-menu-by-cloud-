@@ -101,6 +101,15 @@
   .au-fix .t b{color:var(--gold);}
   .au-fix .btn{flex:0 0 auto;}
   .au-fix a.btn{text-decoration:none;}
+  .au-ign{grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;}
+  .au-ign button{min-height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--hair);background:transparent;color:var(--muted);font:600 12.5px Tajawal,sans-serif;cursor:pointer;}
+  .au-ign button:hover{color:var(--paper);border-color:var(--gold);}
+  .au-ign button[data-t=right]{color:var(--gold);}
+  .au-learned{font-size:12.5px;color:var(--muted);margin:4px 0 0;}
+  .au-ignl{display:flex;flex-direction:column;gap:6px;}
+  .au-ignl div{display:flex;align-items:center;gap:8px;font-size:13.5px;padding:6px 0;border-bottom:1px solid var(--hair);}
+  .au-ignl div span{flex:1;}
+  .au-ignl div small{color:var(--muted);}
   .au-facts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;}
   .au-facts a.btn{text-decoration:none;}
   .au-ok{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;}
@@ -220,6 +229,11 @@
       <p class="au-why" style="margin-top:0;">الذكاء بيقرا وصف كل مصروف بالفترة وبيطلّع اللي تصنيفه يمكن غلط (مثلاً «توصيل» تحت «إيجار»)، حتى تقرير «وين راحت المصاري» يطلع صح. ما بيتغيّر شي إلا بضغطة منك.</p>
       <div class="au-facts" id="cats-bar"><button class="btn small gold" type="button" data-cats>افحص التصنيفات</button></div>
     </section>
+    <section class="group" id="ign-box" hidden>
+      <h2><span id="ign-ic"></span> علّمت المدقق يتجاهلهم <small id="ign-n" style="color:var(--muted);font-weight:600"></small></h2>
+      <p class="au-why" style="margin-top:0;">حالات قلتله عنها «أنا صح، مش غلط» أو «تجاهل». ما بتطلع بالفحص ولا بتنقّص الدرجة. إذا غيّرت رأيك اكبس «رجّعها».</p>
+      <div class="au-ignl" id="ign-list"></div>
+    </section>
     <section class="group" id="ok-box" hidden>
       <h2><span id="ok-ic"></span> فحوصات سليمة</h2>
       <div class="au-ok" id="ok"></div>
@@ -252,6 +266,7 @@
     ["ai-ic", "ai-tag-ic", "ask-tag-ic"].forEach((id) => { $(id).innerHTML = olvIcon("sparkle"); });
     $("ask-ic").innerHTML = olvIcon("message");
     $("ok-ic").innerHTML = olvIcon("checkCircle");
+    $("ign-ic").innerHTML = olvIcon("undo");
     $("cats-ic").innerHTML = olvIcon("tag");
     $("cats-tag-ic").innerHTML = olvIcon("sparkle");
 
@@ -323,7 +338,8 @@
         } else if (fx.href) btn = `<a class="btn small" href="${esc(fx.href)}">افتح</a>`;
         fixHtml = `<div class="au-fix"><span class="t"><b>التصحيح:</b> ${esc(fx.text)}</span>${btn}</div>`;
       }
-      return `<div class="au-row"><span class="l">${esc(r.label)}</span><span class="v" dir="ltr">${r.amount ? money(r.amount) : ""}</span>${r.sub ? `<small>${esc(r.sub)}</small>` : ""}${fixHtml}</div>`;
+      const ign = canFix && r.key ? `<div class="au-ign"><button type="button" data-ign="${esc(r.key)}" data-t="right">أنا صح، مش غلط</button><button type="button" data-ign="${esc(r.key)}" data-t="ignore">تجاهل هالحالة</button></div>` : "";
+      return `<div class="au-row" data-label="${esc(r.label)}"><span class="l">${esc(r.label)}</span><span class="v" dir="ltr">${r.amount ? money(r.amount) : ""}</span>${r.sub ? `<small>${esc(r.sub)}</small>` : ""}${fixHtml}${ign}</div>`;
     }
     function renderFindings(a) {
       const shown = 5;
@@ -335,7 +351,7 @@
         return `<section class="group au-f ${f.sev}" data-id="${esc(f.id)}">
           <div class="au-fh"><h3>${esc(f.title)}</h3><span class="au-sev">${olvIcon(sevIcon)}${sevLabel}</span></div>
           <div class="au-fn">${esc(OLV_AUDIT_AREAS[f.area])} · <b>${f.count}</b> ${f.count === 1 ? "حالة" : "حالات"}${f.amount > 0 ? ` · <b dir="ltr">${money(f.amount)}</b>` : ""}</div>
-          <p class="au-why">${esc(f.why)}</p>
+          <p class="au-why">${esc(f.why)}</p>${f.learned ? `<p class="au-learned">قلتلي ${f.learned} مرات إنه هالنوع مش غلط، فنزّلت أهميته.</p>` : ""}
           <div class="au-cause-slot"></div>
           <div class="au-rows">${f.rows.slice(0, shown).map(rowHtml).join("")}<div class="au-more" hidden>${f.rows.slice(shown, 200).map(rowHtml).join("")}</div></div>
           <div class="au-facts">
@@ -349,10 +365,40 @@
       const ok = Object.entries(CHECKS).filter(([id]) => !ids.has(id));
       $("ok-box").hidden = !ok.length;
       $("ok").innerHTML = ok.map(([, t]) => `<div>${olvIcon("checkCircle")}<span>${esc(t)}</span></div>`).join("");
+      renderIgnored();
     }
+    // ---------- «أنا صح، مش غلط» / «تجاهل هالحالة» ----------
+    function renderIgnored() {
+      const list = (current && current.ignores) || [];
+      $("ign-box").hidden = !list.length || !canFix;
+      $("ign-n").textContent = list.length ? `(${list.length})` : "";
+      $("ign-list").innerHTML = list.slice().reverse().map((x) => `<div><span>${esc(x.label || x.k)}</span><small>${x.t === "right" ? "مش غلط" : "متجاهلة"}</small><button class="btn small" type="button" data-unign="${esc(x.k)}">رجّعها</button></div>`).join("");
+    }
+    async function setIgnore(btn, entry, remove) {
+      btn.disabled = true;
+      try {
+        const next = await olvAuditSaveIgnore(db, entry, remove);
+        current.ignores = next;
+        current.audit = olvAuditApplyIgnores(current.audit, next);
+        if (remove) { olvToast("رجعت ✓ بتطلع بالفحص الجاي", { type: "ok" }); run(); return; }
+        olvToast(entry.t === "right" ? "تمام، تعلّمت إنها مش غلط ✓" : "تمام، ما رح أطلّعها ✓", { type: "ok" });
+        renderScore(current.audit);
+        renderFindings(current.audit);
+      } catch (err) {
+        btn.disabled = false;
+        olvToast("ما انحفظ: " + ((err && err.message) || err), { type: "danger", icon: "warning", ms: 5000 });
+      }
+    }
+    $("ign-list").addEventListener("click", (e) => { const b = e.target.closest("[data-unign]"); if (b) setIgnore(b, null, b.dataset.unign); });
     $("list").addEventListener("click", (e) => {
       const fb = e.target.closest("[data-fix]");
       if (fb) { applyFix(fb, fixActs.get(fb.dataset.fix)); return; }
+      const ib = e.target.closest("[data-ign]");
+      if (ib) {
+        const f = current && current.audit.findings.find((x) => x.id === ib.closest(".au-f").dataset.id);
+        setIgnore(ib, { k: ib.dataset.ign, t: ib.dataset.t, label: (f ? f.title + ": " : "") + (ib.closest(".au-row").dataset.label || "") });
+        return;
+      }
       const ab = e.target.closest("[data-askfix]");
       if (ab) {
         const f = current && current.audit.findings.find((x) => x.id === ab.closest(".au-f").dataset.id);
