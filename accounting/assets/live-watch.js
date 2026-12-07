@@ -152,7 +152,7 @@ function olvLiveAmmanHour(now = Date.now()) {
 // ---------------------------------------------------------------
 // الجلب (قراءة بس، كمية صغيرة: آخر 3 أيام)
 // ---------------------------------------------------------------
-const OLV_LIVE_SALE = "id, entry_date, created_at, settled_at, status, tab_open, cash_amount, card_amount, delivery_amount, order_no, table_number";
+const OLV_LIVE_SALE = "id, entry_date, created_at, settled_at, status, tab_open, cash_amount, card_amount, delivery_amount, order_no, table_number, discount_amount, created_by, voided_by";
 
 async function olvLiveLoad(db, opts = {}) {
   const today = olvToday();
@@ -187,7 +187,7 @@ async function olvLiveLoad(db, opts = {}) {
   // ورديات مفتوحة (بصمة دخول بدون خروج) من آخر 40 ساعة
   const openShifts = (typeof olvComputeShifts === "function" ? olvComputeShifts(punches) : [])
     .filter((s) => !s.clockOut).map((s) => ({ id: s.clockIn.id, name: names.get(s.profile_id) || "موظف", since: s.clockIn.punched_at }));
-  return { today, todaySales, salesYesterday, closings, payments, invoices, expenses, balances, openTabs, openShifts, supplierNames, categoryNames, salaryCategoryIds, linkedExpenseIds, cache };
+  return { today, todaySales, salesYesterday, closings, payments, invoices, expenses, balances, openTabs, openShifts, supplierNames, categoryNames, salaryCategoryIds, linkedExpenseIds, names, suppliers: cache.suppliers || [], cache };
 }
 
 // مبيعات نفس يوم الأسبوع بآخر 4 أسابيع (للمزاج)، مختصرة ومحفوظة لليوم كله
@@ -269,6 +269,8 @@ async function olvGuardLoadInvoices(db, supplierId, date) {
 // بيفهم الأمر محلياً (بدون ذكاء اصطناعي ولا نت) وبيرجّع شو لازم ينعبّى. الرفيق بيعبّي الخانات بس، والحفظ بإيد المالك.
 const olvLDigits = (s) => String(s || "").replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/[۰-۹]/g, (d) => "۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/٫/g, ".");
 const OLV_LIVE_PAGES = [
+  [/طلبيه|طلبيات/, "purchase-orders.html", "تجهيز طلبية"],
+  [/سعر|اسعار/, "price-history.html", "تاريخ الأسعار"],
   [/رواتب|راتب|معاشات/, "payroll.html", "الرواتب"],
   [/ذمم|ذمه|ديون/, "dhamam.html", "الذمم"],
   [/فواتير المشتريات|فاتوره مشتريات|فواتير الشراء|مشتريات/, "purchase-invoices.html", "فواتير المشتريات"],
@@ -285,6 +287,8 @@ const OLV_LIVE_PAGES = [
 ];
 function olvParseNavCommand(text) {
   const t = olvANorm(text);
+  if (/^(قفل|قفلي|قفللي|سكر|سكرلي|سكري)( |$)/.test(t) && /درج|خزنه|خزينه|الصندوق|كاش/.test(t)) return { href: "cash-register.html", name: "تقفيل الخزينة" };
+  if (/^(جهز|جهزلي|حضر|حضرلي|اعمل|اعملي)( |$)/.test(t) && /طلبيه|طلبيات/.test(t)) return { href: "purchase-orders.html", name: "تجهيز طلبية" };
   if (!/^(افتح|افتحلي|وديني|روح|روحلي|خذني|خدني|فرجيني|ورجيني|اعرض)( |$)/.test(t)) return null;
   const hit = OLV_LIVE_PAGES.find(([re]) => re.test(t));
   return hit ? { href: hit[1], name: hit[2] } : null;

@@ -54,6 +54,7 @@
     await ensureAudit();
     if (typeof olvComputeShifts !== "function") await need("shift-utils.js");
     if (typeof olvLiveLoad !== "function") await need("live-watch.js");
+    if (typeof olvBrainCashier !== "function") await need("bot-brain.js");
   }
 
 
@@ -140,6 +141,38 @@
   @media (max-width:640px){
     #olv-bot-panel{left:8px!important;right:8px!important;width:auto;bottom:calc(8px + var(--bnav-h,0px) + env(safe-area-inset-bottom))!important;top:auto!important;max-height:min(78vh,640px);border-radius:22px;transform-origin:bottom center;}
   }
+
+  #olv-bot-panel .bp-goals{display:flex;gap:10px;margin-bottom:10px;background:var(--ink-3);border-radius:12px;padding:8px 10px;}
+  #olv-bot-panel .bp-goal{flex:1;min-width:0;}
+  #olv-bot-panel .bp-goal .t{display:flex;justify-content:space-between;gap:8px;font-size:12.5px;font-weight:700;}
+  #olv-bot-panel .bp-goal .t b{font-variant-numeric:tabular-nums;direction:ltr;}
+  #olv-bot-panel .bp-goal .bar{display:block;height:8px;border-radius:99px;background:color-mix(in srgb,var(--paper) 10%,transparent);margin:6px 0 2px;overflow:hidden;}
+  #olv-bot-panel .bp-goal .bar i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--olive),var(--gold));transition:width .8s cubic-bezier(.22,1,.36,1);}
+  #olv-bot-panel .bp-goal.hit .bar i{background:linear-gradient(90deg,#ec4899,#f97316);}
+  #olv-bot-panel .bp-goal small{color:var(--muted);font-size:11.5px;}
+  #olv-bot-panel .bp-fc{display:flex;align-items:flex-start;gap:8px;font-size:12.5px;color:var(--muted);margin:-2px 2px 10px;line-height:1.55;}
+  #olv-bot-panel .bp-fc .icon,#olv-bot-panel .bp-tasks h4 .icon,#olv-bot-panel .bp-week h4 .icon{width:16px;height:16px;flex:none;}
+  #olv-bot-panel .bp-tasks{border:1px solid var(--hair);border-radius:16px;padding:10px 12px;margin-bottom:10px;background:var(--ink-2);}
+  #olv-bot-panel .bp-tasks h4,#olv-bot-panel .bp-week h4{margin:0 0 6px;font-size:14px;display:flex;align-items:center;gap:6px;}
+  #olv-bot-panel .bp-tasks h4 small,#olv-bot-panel .bp-week h4 small{margin-inline-start:auto;color:var(--muted);font-weight:600;font-size:12px;}
+  #olv-bot-panel .bp-tasks ul{list-style:none;margin:0 0 6px;padding:0;display:flex;flex-direction:column;gap:2px;}
+  #olv-bot-panel .bp-tasks li{display:flex;align-items:center;gap:8px;min-height:36px;font-size:13px;}
+  #olv-bot-panel .bp-tasks li .tx{flex:1;line-height:1.45;}
+  #olv-bot-panel .bp-tasks li.done .tx{text-decoration:line-through;color:var(--muted);}
+  #olv-bot-panel .bp-tasks .ck{width:24px;height:24px;flex:none;border-radius:8px;border:2px solid var(--hair);background:var(--ink-3);color:#fff;font:800 13px/20px Tajawal,sans-serif;text-align:center;padding:0;display:grid;place-items:center;}
+  #olv-bot-panel .bp-tasks button.ck{cursor:pointer;}
+  #olv-bot-panel .bp-tasks li.done .ck{background:var(--gold);border-color:var(--gold);color:var(--on-gold,#fff);}
+  #olv-bot-panel .bp-tasks li a{font-size:12px;font-weight:700;color:var(--gold);}
+  #olv-bot-panel .bp-tasks .del{border:0;background:none;color:var(--muted);font-size:18px;cursor:pointer;width:28px;height:28px;}
+  #olv-bot-panel .bp-tadd{display:flex;gap:6px;}
+  #olv-bot-panel .bp-tadd input{flex:1;min-height:38px;font-size:16px;border-radius:10px;border:1px dashed var(--hair);background:transparent;color:var(--paper);padding:0 10px;font-family:inherit;min-width:0;}
+  #olv-bot-panel .bp-tadd button{width:38px;min-height:38px;border-radius:10px;border:0;background:var(--ink-3);color:var(--paper);font:800 18px Tajawal,sans-serif;cursor:pointer;}
+  #olv-bot-panel .bp-week{border:1px solid color-mix(in srgb,var(--gold) 35%,var(--hair));background:color-mix(in srgb,var(--gold) 6%,var(--ink-2));border-radius:16px;padding:10px 12px;margin:6px 0;font-size:13px;line-height:1.6;}
+  #olv-bot-panel .bp-week ul{margin:0;padding-inline-start:18px;}
+  #olv-bot-panel .bp-week p{margin:6px 0 0;}
+  #olv-bot-panel .bp-muted{display:flex;flex-wrap:wrap;gap:6px;}
+  #olv-bot-panel .bp-muted button{min-height:32px;padding:0 10px;border-radius:999px;border:1px solid var(--hair);background:var(--ink-3);color:var(--paper);font:600 12px Tajawal,sans-serif;cursor:pointer;}
+  #olv-bot-panel .bp-row2{display:flex;gap:8px;} #olv-bot-panel .bp-row2>div{flex:1;min-width:0;}
 `;
 
   // ---------------- الشكل: رفيق كروي بشاشة وعيون ----------------
@@ -223,7 +256,19 @@
     #olv-bot .nb-bob,#olv-bot .nb-dots b,#olv-bot .nb-eye{animation:none!important;}
     #olv-bot .nb-head,#olv-bot .nb-face,#olv-bot .nb-eye,#olv-bot-panel,#olv-bot-say{transition:none!important;}
     #olv-bot.hop .nb-bob,#olv-bot.wiggle .nb-head,#olv-bot.nod .nb-head{animation:none!important;}
-  }`;
+  }
+  #olv-bot .nb-acc{position:absolute;inset:0;pointer-events:none;}
+  #olv-bot .nb-acc svg{position:absolute;overflow:visible;filter:drop-shadow(0 2px 2px rgba(20,20,60,.25));}
+  #olv-bot .acc-beanie{left:7px;top:-10px;width:54px;}
+  #olv-bot .acc-hat{left:36px;top:-27px;width:27px;transform:rotate(16deg);transform-origin:bottom center;}
+  #olv-bot .acc-shades{left:12px;top:-2px;width:44px;transform:rotate(-4deg);}
+  #olv-bot .acc-lantern{right:-13px;top:32px;width:16px;transform-origin:top center;animation:nbSwing 3s ease-in-out infinite;}
+  #olv-bot .acc-moon{left:10px;top:-9px;width:15px;transform:rotate(-20deg);}
+  @keyframes nbSwing{0%,100%{transform:rotate(7deg)}50%{transform:rotate(-7deg)}}
+  #olv-bot.drop .nb-base{box-shadow:0 0 0 3px var(--gold),0 0 26px var(--gold);}
+  #olv-bot.drop::after{content:"فلّت الفاتورة";position:absolute;bottom:100%;left:50%;transform:translateX(-50%);white-space:nowrap;background:var(--ink-2);color:var(--paper);border:1px solid var(--hair);border-radius:10px;padding:4px 8px;font:700 12px Tajawal,sans-serif;direction:rtl;}
+  @media (prefers-reduced-motion:reduce){#olv-bot .acc-lantern{animation:none;}}
+`;
 
   const HEART = `<svg viewBox="0 0 24 24" width="100%" height="100%"><path fill="#ff6fa8" d="M12 21s-7.5-4.6-9.6-9.2C.8 8.2 3 4.5 6.6 4.5c2.1 0 3.6 1.2 5.4 3.2 1.8-2 3.3-3.2 5.4-3.2 3.6 0 5.8 3.7 4.2 7.3C19.5 16.4 12 21 12 21z"/></svg>`;
   const BODY = `<span class="nb-stage"><span class="nb-bob"><span class="nb-head">
@@ -234,7 +279,7 @@
         <span class="nb-blush l"></span><span class="nb-blush r"></span>
         <span class="nb-mouth"></span><span class="nb-dots"><b></b><b></b><b></b></span>
       </span></span>
-      <span class="nb-gloss"></span>
+      <span class="nb-gloss"></span><span class="nb-acc" aria-hidden="true"></span>
     </span></span><span class="nb-base"></span></span>
     <span class="nb-zzz">z z</span><span class="nb-hearts"></span><span class="bdg"></span>`;
 
@@ -481,7 +526,7 @@
       if (mine.length > 6) html += `<a class="bp-more" href="audit.html">+${mine.length - 6} ملاحظات كمان</a>`;
       if (others) html += `<small style="display:block;color:var(--muted);font-size:12.5px;margin:2px 0 8px;">وفي ${others} ملاحظات بأقسام ثانية، بتلاقيهم بالمدقق الكامل.</small>`;
     }
-    html += `<div class="bp-sugg"><button type="button">شو أهم شي لازم أصلّحه هون؟</button><button type="button">اشرحلي أرقام ${area ? esc(AREA_LABEL[area]) : "المحل"} ببساطة</button></div><div class="bp-chat"></div>`;
+    html += `<div class="bp-sugg"><button type="button">تقرير الأسبوع</button><button type="button">قديش بعنا اليوم؟</button><button type="button">شو أهم شي لازم أصلّحه هون؟</button><button type="button">اشرحلي أرقام ${area ? esc(AREA_LABEL[area]) : "المحل"} ببساطة</button></div><div class="bp-chat"></div>`;
     body.innerHTML = html;
     requestAnimationFrame(() => { const i = body.querySelector(".bp-score i"); if (i) i.style.width = score + "%"; });
     panel.querySelector(".bp-h small").textContent = "فحصت " + pageName() + (area ? " (" + AREA_LABEL[area] + ")" : "") + " · آخر 30 يوم";
@@ -530,7 +575,7 @@
   async function ask(q, opts = {}) {
     q = String(q || "").trim();
     if (!q) return;
-    const input = panel.querySelector(".bp-ask input");
+    const input = panel.querySelector(".bp-ask input[type=text]");
     input.value = "";
     if (await runCommand(q, opts)) return;
     if (!result) { try { await check(false); render(); } catch (e) { return; } }
@@ -561,20 +606,34 @@
       <div class="bp-h"><div class="t"><b class="bp-name"></b><small></small></div><button type="button" class="bp-x bp-gear" aria-label="إعدادات الرفيق" title="اسمه ولونه وكثرة حكيه">${icon("gear")}</button><button type="button" class="bp-x" aria-label="سكّر">${icon("x")}</button></div>
       <div class="bp-b"></div>
       <div class="bp-set" hidden></div>
-      <form class="bp-ask">${MIC_OK ? `<button type="button" class="bp-mic" aria-label="احكي بصوتك" title="احكي بصوتك">${MIC_SVG}</button>` : ""}<input type="text" placeholder="اسألني، أو قلّي «سجّل مصروف غاز 12»…" aria-label="سؤالك أو أمرك للمدقق" maxlength="300"><button class="btn gold" type="submit">اسأل</button></form>
+      <form class="bp-ask"><button type="button" class="bp-mic bp-cam" aria-label="صوّر فاتورة مورّد" title="صوّر فاتورة مورّد وأنا بعبّيها">${CAM_SVG}</button><input type="file" class="bp-file" accept="image/*,application/pdf" multiple hidden>${MIC_OK ? `<button type="button" class="bp-mic" aria-label="احكي بصوتك" title="احكي بصوتك">${MIC_SVG}</button>` : ""}<input type="text" placeholder="اسألني، أو قلّي «سجّل مصروف غاز 12»…" aria-label="سؤالك أو أمرك للمدقق" maxlength="300"><button class="btn gold" type="submit">اسأل</button></form>
       <div class="bp-foot"><a href="audit.html">${icon("sparkle")}<span>الفحص الكامل لكل البرنامج</span></a></div>`;
     document.body.appendChild(panel);
     panel.querySelector(".bp-x:not(.bp-gear)").addEventListener("click", closePanel);
     panel.querySelector(".bp-gear").addEventListener("click", toggleSettings);
-    const mic = panel.querySelector(".bp-mic");
+    const mic = panel.querySelector(".bp-mic:not(.bp-cam)");
     if (mic) mic.addEventListener("click", () => listen(mic));
+    const file = panel.querySelector(".bp-file");
+    panel.querySelector(".bp-cam").addEventListener("click", () => file.click());
+    file.addEventListener("change", () => { const f = [...file.files]; file.value = ""; if (f.length) takeInvoice(f); });
+    panel.addEventListener("submit", (e) => {
+      const f = e.target.closest(".bp-tadd");
+      if (!f) return;
+      e.preventDefault();
+      const inp = f.querySelector("input");
+      if (addTask(inp.value)) { inp.value = ""; refreshTasks(); }
+    });
     applyPrefs();
-    panel.querySelector(".bp-ask").addEventListener("submit", (e) => { e.preventDefault(); ask(panel.querySelector(".bp-ask input").value); });
+    panel.querySelector(".bp-ask").addEventListener("submit", (e) => { e.preventDefault(); ask(panel.querySelector(".bp-ask input[type=text]").value); });
     panel.addEventListener("click", (e) => {
       const s = e.target.closest(".bp-sugg button");
       if (s) { ask(s.textContent); return; }
       const dis = e.target.closest("[data-ldis]");
       if (dis) { dismissLive(dis.dataset.ldis); return; }
+      const tk = e.target.closest("[data-task]");
+      if (tk) { toggleTask(tk.dataset.task); return; }
+      const td = e.target.closest("[data-tdel]");
+      if (td) { delTask(td.dataset.tdel); return; }
       const fb = e.target.closest("[data-bfix]");
       if (fb) {
         ensureAudit().then(() => olvAuditApplyFix(window.supabaseClient, fixActs.get(fb.dataset.bfix), fb, async () => {
@@ -609,12 +668,13 @@
   function liveHtml() {
     let h = "";
     if (dayMood && dayMood.text) h += `<div class="bp-day">${icon("sparkle")}<span>${esc(dayMood.text)}</span></div>`;
+    h += goalsHtml() + forecastHtml();
     const act = liveActive();
     if (act.length) {
       h += `<div class="bp-live"><h4><i></i>تنبيهات هلأ <small style="color:var(--muted);font-weight:600">(${act.length})</small></h4>${act.slice(0, 5).map((a) =>
         rowHtml({ label: a.title + ": " + a.label, sub: a.sub, amount: a.amount, fix: a.fix }) + `<button type="button" class="bp-dis" data-ldis="${esc(a.key)}">تمام، شفته</button>`).join("")}</div>`;
     }
-    return h;
+    return h + tasksHtml();
   }
   function dismissLive(key) {
     const dis = readJ(DIS_KEY, {});
@@ -622,6 +682,7 @@
     Object.keys(dis).forEach((k) => { if (now - dis[k] > 7 * 864e5) delete dis[k]; });
     dis[key] = now;
     writeJ(DIS_KEY, dis);
+    learnDismiss(key);
     setMood(baseFromLive() || "idle");
     if (result && panel && panel.classList.contains("on")) render();
     showBadge();
@@ -637,7 +698,12 @@
         await ensureLive();
         const db = window.supabaseClient;
         const d = await olvLiveLoad(db, { cache: liveCache });
-        liveAlerts = olvLiveAlerts({ ...d, now: Date.now(), debtLimit: prefs().debtLimit });
+        lastD = d;
+        let extra = [];
+        try { extra = await brainAlerts(db, d); } catch (e) { console.warn("[olv-bot] عقل الرفيق:", e); }
+        const RANK = { high: 0, mid: 1, low: 2 };
+        liveAlerts = [...olvLiveAlerts({ ...d, now: Date.now(), debtLimit: prefs().debtLimit }), ...extra]
+          .map((x, i) => [x, i]).sort((a, b) => (RANK[a[0].sev] ?? 1) - (RANK[b[0].sev] ?? 1) || a[1] - b[1]).map(([x]) => x);
         let bl = null;
         try { bl = await olvLiveBaseline(db, d.today); } catch (_) { /* المزاج مش أساسي */ }
         const nowMin = Math.round((Date.now() - Date.parse(d.today + "T00:00:00Z")) / 60000);
@@ -650,7 +716,7 @@
   // بيتصرّف حسب النتيجة: حكي واحد بالمرة، الأهم أول (تنبيه جديد > تذكير الدرج > ملخص الصبح > مزاج اليوم)
   function react(d, bl) {
     const active = liveActive();
-    const { fresh, seen } = olvLiveFresh(active, readJ(SEEN_KEY, {}));
+    let { fresh, seen } = olvLiveFresh(active, readJ(SEEN_KEY, {}));
     fresh.forEach((a) => { seen[a.key] = Date.now(); });
     writeJ(SEEN_KEY, seen);
     const nb = baseFromLive();
@@ -658,8 +724,11 @@
     if (!BUSY.includes(mood) && !transientT) setMood(nb || (badge ? "worried" : "idle")); else base = nb || base;
     const open = panel && panel.classList.contains("on");
     if (open) { if (result) render(); return; }
-    if (fresh.length) {
-      const top = fresh[0];
+    const muted = mutedTypes();
+    const loud = fresh.filter((a) => a.sev === "high" || !muted.has(olvBrainType(a.key)));
+    if (loud.length) {
+      const top = loud[0];
+      fresh = loud;
       feel("surprised", 600);
       setTimeout(() => { pulse("wiggle", 700); speak(top.text + (fresh.length > 1 ? ` (و${fresh.length - 1} كمان)` : ""), 9000, "alert"); }, 600);
       return;
@@ -672,6 +741,7 @@
       speak(rem.text, 8000, "must");
       return;
     }
+    if (goalCheer(d)) return;
     const bk = "olv_live_brief_" + d.today;
     if (h >= 6 && h < 15 && bl && !localStorage.getItem(bk)) {
       localStorage.setItem(bk, "1");
@@ -682,6 +752,8 @@
       speak("ملخص مبارح: " + olvLiveBrief({ yesterdayTotal: y, lastWeekTotal: bl.yesterdayLastWeekTotal, alerts: active, dayName }), 11000, "must");
       return;
     }
+    if (weeklyNudge(d, h)) return;
+    if (forecastNudge(d, h)) return;
     if (dayMood && ["record", "great", "slow"].includes(dayMood.state)) {
       const mk = "olv_live_mood_" + d.today + "_" + dayMood.state;
       if (!localStorage.getItem(mk)) {
@@ -702,6 +774,7 @@
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   async function runCommand(q, opts) {
     try { await ensureLive(); } catch (_) { return false; }
+    if (await brainCommand(q, opts)) return true;
     const nav = olvParseNavCommand(q);
     if (nav) {
       bubble("me", q);
@@ -763,7 +836,7 @@
   let rec = null;
   function listen(btn) {
     if (rec) { rec.stop(); return; }
-    const input = panel.querySelector(".bp-ask input");
+    const input = panel.querySelector(".bp-ask input[type=text]");
     rec = new SR();
     rec.lang = "ar-JO"; rec.interimResults = true; rec.maxAlternatives = 1;
     let finalText = "";
@@ -814,6 +887,7 @@
       bot.title = botName() + ": اكبس وبفحصلك هالصفحة";
     }
     if (panel) { panel.querySelector(".bp-name").textContent = botName(); panel.setAttribute("aria-label", botName()); }
+    applySeason();
   }
   function toggleSettings() {
     const set = panel.querySelector(".bp-set"), body = panel.querySelector(".bp-b");
@@ -827,14 +901,21 @@
       <div><span class="l" style="display:block;font-weight:700;font-size:13.5px;margin-bottom:6px;">لونه</span><div class="bp-sw">${COLORS.map(([c, l]) => `<button type="button" style="--c:${c}" data-c="${c}" aria-label="${l}" title="${l}" aria-pressed="${(p.color || COLORS[0][0]) === c}"></button>`).join("")}</div></div>
       <div><span class="l" style="display:block;font-weight:700;font-size:13.5px;margin-bottom:6px;">كثرة الحكي</span>${seg("talk", [["normal", "عادي"], ["chatty", "حكواتي"], ["quiet", "قليل الحكي"]])}<small>«قليل الحكي» بيحكي التنبيهات المهمة والتذكيرات بس.</small></div>
       <div><span class="l" style="display:block;font-weight:700;font-size:13.5px;margin-bottom:6px;">يرد بصوت</span>${seg("voice", [["mic", "لما أحكي بالمايك"], ["always", "دايماً"], ["never", "أبداً"]])}</div>
+      <div class="bp-row2"><div><label class="l" for="bp-gd">هدف مبيعات اليوم</label><input type="number" id="bp-gd" min="0" step="10" inputmode="numeric" value="${esc(p.goalDay || "")}" placeholder="مثلاً 400"></div><div><label class="l" for="bp-gm">هدف الشهر</label><input type="number" id="bp-gm" min="0" step="100" inputmode="numeric" value="${esc(p.goalMonth || "")}" placeholder="مثلاً 12000"></div></div>
+      <small style="margin-top:-8px">بالدينار. لما نوصل الهدف بيحتفل، وبتشوف وين وصلنا كل ما تفتحه. فاضي = بدون هدف.</small>
+      <div><span class="l" style="display:block;font-weight:700;font-size:13.5px;margin-bottom:6px;">مظهر المناسبات</span>${seg("season", [["auto", "تلقائي"], ["ramadan", "رمضان"], ["eid", "العيد"], ["winter", "الشتا"], ["summer", "الصيف"], ["off", "بدون"]])}<small>«تلقائي» بيلبس حسب التاريخ: فانوس برمضان، طاقية العيد، طاقية صوف بالشتا، ونظارة بالصيف.</small></div>
+      ${mutedHtml()}
       <div><label class="l" for="bp-debt">نبّهني إذا دين مورّد عدّى</label><input type="number" id="bp-debt" min="10" step="10" inputmode="numeric" value="${esc(p.debtLimit)}"><small>بالدينار. التنبيه بيرجع كل ما زاد الدين 100 كمان.</small></div>
       <button type="button" class="btn gold" data-done>خلص</button>`;
     set.querySelector("#bp-nm").addEventListener("input", (e) => savePrefs({ name: e.target.value.slice(0, 20) }));
     set.querySelector("#bp-debt").addEventListener("change", (e) => { const v = Number(e.target.value); if (v >= 10) savePrefs({ debtLimit: v }); });
+    [["#bp-gd", "goalDay"], ["#bp-gm", "goalMonth"]].forEach(([id, k]) => set.querySelector(id).addEventListener("change", (e) => { const v = Number(e.target.value); savePrefs({ [k]: v > 0 ? v : 0 }); }));
     set.onclick = (e) => {
       const sw = e.target.closest("[data-c]");
       if (sw) { savePrefs({ color: sw.dataset.c }); set.querySelectorAll("[data-c]").forEach((b) => b.setAttribute("aria-pressed", String(b === sw))); feel("love", 1200); hearts(3); return; }
       const sb = e.target.closest(".bp-seg button");
+      const um = e.target.closest("[data-unmute]");
+      if (um) { writeJ(LEARN_KEY, learnLog().filter((x) => x.type !== um.dataset.unmute)); um.remove(); feel("happy", 900); return; }
       if (sb) { const k = sb.parentElement.dataset.k; savePrefs({ [k]: sb.dataset.v }); sb.parentElement.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === sb))); feel("happy", 900); return; }
       if (e.target.closest("[data-done]")) toggleSettings();
     };
@@ -851,6 +932,348 @@
     if (prefs().talk !== "chatty" || !bot || document.hidden || transientT || BUSY.includes(mood) || (panel && panel.classList.contains("on"))) return;
     const t = Math.random() < .5 && dayMood && dayMood.text ? dayMood.text : TIPS[Math.floor(Math.random() * TIPS.length)];
     feel("curious", 1200); speak(t, 6500);
+  }
+
+  // ---------------- عقل الرفيق (الدفعة الثانية) ----------------
+  // عين الكاشير، غلاء سعر مورّد، مواد قربت تخلص، مهام اليوم، تقرير الأسبوع، توقّع بكرا، الأهداف، أوامر وأجوبة سريعة،
+  // صورة فاتورة على الرفيق، بيتعلّم من «تمام، شفته»، ومظهر المناسبات. كله قراءة بس: الحفظ دايماً بإيد المالك.
+  const LEARN_KEY = "olv_bot_learn_v1", TASK_KEY = "olv_bot_tasks_v1", PAY_KEY = "olv_bot_pay", INV_KEY = "olv_bot_inv";
+  const PENDING = ["olv_bot_cmd", PAY_KEY, INV_KEY];
+  const CAM_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/></svg>`;
+  let lastD = null;
+  const brain = { days: null, prices: null, stock: null, low: null, at: 0 };
+  async function brainAlerts(db, d) {
+    const slow = !brain.at || Date.now() - brain.at > 30 * 60e3; // الأسعار والمخزون كل نص ساعة بيكفي
+    const [days, prices, stock] = await Promise.all([
+      olvBrainLoadDays(db, d.today).catch(() => brain.days),
+      slow ? olvBrainLoadPrices(db, d.today).catch(() => brain.prices) : brain.prices,
+      slow ? olvBrainLoadStock(db).catch(() => brain.stock) : brain.stock,
+    ]);
+    if (slow) brain.at = Date.now();
+    Object.assign(brain, { days, prices, stock });
+    const out = [];
+    if (days) out.push(...olvBrainCashier({ todaySales: d.todaySales, days, today: d.today, names: d.names }));
+    if (prices) out.push(...olvBrainPriceJumps({ ...prices, supplierNames: d.supplierNames }));
+    brain.low = stock ? olvBrainLowStock({ items: stock, today: d.today }) : null;
+    if (brain.low) out.push(brain.low);
+    return out;
+  }
+  const saleSum = (list) => (list || []).filter((s) => s.status !== "voided").reduce((t, s) => t + (Number(s.cash_amount) || 0) + (Number(s.card_amount) || 0) + (Number(s.delivery_amount) || 0), 0);
+
+  // ---- بيتعلّم: تنبيه بتتجاهله 3 مرات بأسبوعين ما بيحكيه بصوت (بيضل بالقائمة، والمهم دايماً بينحكى) ----
+  function learnLog() { return readJ(LEARN_KEY, []).filter((x) => Date.now() - x.at < 30 * 864e5); }
+  function mutedTypes() { return typeof olvBrainMuted === "function" ? olvBrainMuted(learnLog()) : new Set(); }
+  function mutedHtml() {
+    const m = [...mutedTypes()];
+    if (!m.length) return "";
+    const log = learnLog(), title = (t) => (log.filter((x) => x.type === t).pop() || {}).title || t;
+    return `<div><span class="l" style="display:block;font-weight:700;font-size:13.5px;margin-bottom:6px;">بطّلت أحكي عنهم بصوت (تعلّمت منك)</span><div class="bp-muted">${m.map((t) => `<button type="button" data-unmute="${esc(t)}">${esc(title(t))} ×</button>`).join("")}</div><small>اكبس على وحدة لأرجع أحكيها.</small></div>`;
+  }
+  function learnDismiss(key) {
+    if (typeof olvBrainType !== "function") return;
+    const a = liveAlerts.find((x) => x.key === key);
+    if (a && a.sev === "high") return;
+    const type = olvBrainType(key), was = mutedTypes().has(type);
+    const log = learnLog();
+    log.push({ type, at: Date.now(), title: (a && a.title) || type });
+    writeJ(LEARN_KEY, log.slice(-200));
+    if (!was && mutedTypes().has(type) && panel && panel.classList.contains("on")) {
+      bubble("ai", `لاحظت إنك بتتجاهل «${(a && a.title) || "هالنوع"}»، فرح أبطّل أحكيه بصوت (بيضل هون بالقائمة). بترجّعه من الإعدادات.`);
+    }
+  }
+
+  // ---- الأهداف ----
+  function goalState() {
+    const p = prefs();
+    if (!lastD || !brain.days || !(Number(p.goalDay) > 0 || Number(p.goalMonth) > 0)) return null;
+    return olvBrainGoals({ days: brain.days, today: lastD.today, todayTotal: saleSum(lastD.todaySales), goals: { day: p.goalDay, month: p.goalMonth } });
+  }
+  function goalsHtml() {
+    const g = goalState();
+    if (!g) return "";
+    const bar = (lbl, x) => x ? `<div class="bp-goal${x.pct >= 100 ? " hit" : ""}"><div class="t"><span>${lbl}</span><b>${money(x.total)} / ${money(x.target)}</b></div><span class="bar"><i style="width:${Math.min(100, x.pct)}%"></i></span><small>${x.pct >= 100 ? "وصلنا الهدف!" : x.pct + "%"}</small></div>` : "";
+    return `<div class="bp-goals">${bar("هدف اليوم", g.day)}${bar("هدف الشهر", g.month)}</div>`;
+  }
+  function goalCheer(d) {
+    const g = goalState();
+    if (!g) return false;
+    const hit = [["day", "olv_goal_hit_" + d.today, "وصلنا هدف اليوم! " + (g.day && money(g.day.total))], ["month", "olv_goal_hit_" + d.today.slice(0, 7), "وصلنا هدف الشهر! " + (g.month && money(g.month.total))]]
+      .find(([k, key]) => g[k] && g[k].pct >= 100 && !localStorage.getItem(key));
+    if (!hit) return false;
+    localStorage.setItem(hit[1], "1");
+    feel("love", 3200); hearts(10); pulse("hop", 600); setTimeout(() => { hearts(8); pulse("hop", 600); }, 900);
+    speak(hit[2] + " تسلم إيدين الكل", 8000, "must");
+    return true;
+  }
+
+  // ---- توقّع بكرا (بالمسا) ----
+  function forecastHtml() {
+    if (!lastD || !brain.days) return "";
+    const f = olvBrainForecast({ days: brain.days, today: lastD.today });
+    return f ? `<div class="bp-fc">${icon("calendar")}<span>${esc(f.text)}</span></div>` : "";
+  }
+  function forecastNudge(d, h) {
+    if (!(h >= 20 || h < 2) || !brain.days) return false;
+    const k = "olv_fc_" + d.today;
+    if (localStorage.getItem(k)) return false;
+    const f = olvBrainForecast({ days: brain.days, today: d.today });
+    if (!f || Math.abs(f.pct) < 10) return false;
+    localStorage.setItem(k, "1");
+    feel("curious", 1600); pulse("nod", 700);
+    speak(f.text, 8000);
+    return true;
+  }
+
+  // ---- تقرير الأسبوع (الجمعة والسبت بيطلع لحاله مرة، ودايماً من زر «تقرير الأسبوع») ----
+  async function weekData() {
+    const td = today(), KEY = "olv_brain_week_v1";
+    const c = readJ(KEY, null);
+    if (c && c.today === td) return c.w;
+    await ensureLive();
+    const db = window.supabaseClient;
+    const [days, extra] = await Promise.all([brain.days || olvBrainLoadDays(db, td), olvBrainLoadWeek(db, td)]);
+    brain.days = days;
+    const w = olvBrainWeekly({ days, today: td, ...extra });
+    writeJ(KEY, { today: td, w });
+    return w;
+  }
+  function weekHtml(w) {
+    if (!w) return `<div class="bp-msg ai">ما في مبيعات بآخر أسبوع لأعمل تقرير.</div>`;
+    return `<div class="bp-week"><h4>${icon("barChart")}<span>تقرير الأسبوع</span><small>${esc(w.from)} ← ${esc(w.to)}</small></h4><ul>${w.lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul><p><b>نصيحتي:</b> ${esc(w.tip)}</p></div>`;
+  }
+  async function showWeekly(q) {
+    bubble("me", q || "تقرير الأسبوع");
+    const wait = bubble("ai", "عم جهّز تقرير الأسبوع…");
+    busy("think");
+    try {
+      const w = await weekData();
+      const box = document.createElement("div");
+      box.innerHTML = weekHtml(w);
+      wait.replaceWith(box.firstElementChild);
+      show(base); feel(w && w.pct != null && w.pct < 0 ? "curious" : "happy", 1600); pulse("nod", 700);
+      return w;
+    } catch (e) { wait.classList.add("err"); wait.textContent = "ما قدرت أجهّز التقرير: " + ((e && e.message) || e); show(base); feel("sad", 1400); }
+  }
+  function weeklyNudge(d, h) {
+    const wd = new Date(d.today + "T12:00:00Z").getUTCDay();
+    if (!(wd === 5 || wd === 6) || h < 9 || h > 23) return false;
+    const k = "olv_week_said_" + (wd === 5 ? d.today : new Date(Date.parse(d.today + "T12:00:00Z") - 864e5).toISOString().slice(0, 10));
+    if (localStorage.getItem(k)) return false;
+    localStorage.setItem(k, "1");
+    feel("happy", 1600); pulse("hop", 600);
+    say._fixLabel = "شوف التقرير";
+    speak("تقرير الأسبوع جاهز: مين أحسن يوم، شو أكتر صنف بيّع، ووين راحت المصاري.", 10000, "fix");
+    say._fix = async () => { await openPanel(); showWeekly(); };
+    return true;
+  }
+
+  // ---- مهام اليوم ----
+  function manualTasks() {
+    const td = today(), t = readJ(TASK_KEY, null);
+    if (!t) return [];
+    if (t.date !== td) { const carry = (t.items || []).filter((x) => !x.done); writeJ(TASK_KEY, { date: td, items: carry }); return carry; }
+    return t.items || [];
+  }
+  function saveTasks(items) { writeJ(TASK_KEY, { date: today(), items }); }
+  function addTask(text) {
+    text = String(text || "").trim().slice(0, 120);
+    if (!text) return false;
+    saveTasks([...manualTasks(), { id: "m" + Date.now().toString(36), text, done: false }]);
+    return true;
+  }
+  function toggleTask(id) {
+    const items = manualTasks();
+    const t = items.find((x) => x.id === id);
+    if (!t) return;
+    t.done = !t.done; saveTasks(items);
+    refreshTasks();
+    if (t.done) { feel("happy", 1000); pulse("nod", 600); }
+    const all = currentTasks();
+    if (t.done && all.length > 1 && all.every((x) => x.done)) { feel("love", 2200); hearts(8); }
+  }
+  function delTask(id) { saveTasks(manualTasks().filter((x) => x.id !== id)); refreshTasks(); }
+  function currentTasks() {
+    const d = lastD || { today: today(), todaySales: [], closings: [] };
+    const dis = readJ(DIS_KEY, {});
+    return olvBrainTasks({ today: d.today, ammanHour: olvLiveAmmanHour(), todaySales: d.todaySales, closings: d.closings, alerts: liveActive(), lowStock: brain.low && !dis[brain.low.key] ? brain.low : null, manual: manualTasks() });
+  }
+  function tasksHtml() {
+    if (typeof olvBrainTasks !== "function") return "";
+    const tasks = currentTasks();
+    const done = tasks.filter((t) => t.done).length;
+    return `<div class="bp-tasks"><h4>${icon("clipboard")}<span>مهام اليوم</span>${tasks.length ? `<small>${done}/${tasks.length}</small>` : ""}</h4>
+      ${tasks.length ? `<ul>${tasks.map((t) => `<li class="${t.done ? "done" : ""}">${t.auto
+        ? `<span class="ck" title="بتنشطب لحالها">${t.done ? "✓" : ""}</span>`
+        : `<button type="button" class="ck" data-task="${esc(t.id)}" aria-pressed="${t.done}" aria-label="${t.done ? "رجّعها" : "خلصت"}">${t.done ? "✓" : ""}</button>`}<span class="tx">${esc(t.text)}</span>${t.auto && t.href && !t.done ? `<a href="${esc(t.href)}">افتح</a>` : ""}${t.auto ? "" : `<button type="button" class="del" data-tdel="${esc(t.id)}" aria-label="احذف المهمة">×</button>`}</li>`).join("")}</ul>` : ""}
+      <form class="bp-tadd"><input type="text" maxlength="120" placeholder="ضيف مهمة لليوم…" aria-label="مهمة جديدة"><button type="submit" aria-label="ضيف">+</button></form></div>`;
+  }
+  function refreshTasks() {
+    const el = panel && panel.querySelector(".bp-tasks");
+    if (!el) return;
+    const box = document.createElement("div");
+    box.innerHTML = tasksHtml();
+    el.replaceWith(box.firstElementChild);
+  }
+
+  // ---- أوامر وأجوبة سريعة (بدون ذكاء اصطناعي) ----
+  const METHOD_LABEL = { cash: "كاش", bank: "بنك", click: "كليك" };
+  async function brainCommand(q, opts) {
+    const reply = (m) => { bubble("ai", m); if (opts.voice) speakAloud(m); };
+    if (/تقرير (ال)?(اسبوع|أسبوع)/.test(q)) { const w = await showWeekly(q); if (w && opts.voice) speakAloud(w.lines.join(". ") + ". " + w.tip); return true; }
+    const tm = q.match(/^\s*(ضيف|أضف|اضف|حط|سجّل|سجل|ذكرني|ذكّرني)\s*(لي|لل)?\s*(مهمة|مهمه|ب|إني|اني)\s*:?\s*(.{2,})$/);
+    if (tm && /مهم|ذك/.test(tm[0])) {
+      bubble("me", q);
+      addTask(tm[4]); refreshTasks();
+      reply(`ضفتها لمهام اليوم: «${tm[4].trim()}»`);
+      feel("happy", 1000); pulse("nod", 600);
+      return true;
+    }
+    const payWords = /دفعة|دفعه|سدّد|سدد|ادفع|إدفع/.test(q);
+    if (!lastD && (payWords || /قديش|كم|مين|شو/.test(q))) { try { await watch(true); } catch (_) { /* */ } }
+    if (lastD) {
+      const a = olvBrainQuickAnswer(q, { ...lastD, dayMood });
+      if (a) { bubble("me", q); reply(a); feel("happy", 1200); pulse("nod", 600); return true; }
+    }
+    const pay = olvBrainParsePayment(q, (lastD && lastD.suppliers) || (liveCache.suppliers || []));
+    if (pay) {
+      bubble("me", q);
+      const here = page === "suppliers.html";
+      reply(`فهمت: دفعة ${money(pay.amount)} لـ ${pay.supplierName} (${METHOD_LABEL[pay.method]})، اليوم. ${here ? "عبّيتلك الخانات، راجعها واكبس «تسجيل دفعة»." : "عم وديك على الموردين وبعبّيها، وإنت بتكبس «تسجيل دفعة»."}`);
+      feel("happy", 1400); pulse("nod", 700);
+      if (here) { await wait(900); closePanel(); await fillPayment(pay); }
+      else { try { sessionStorage.setItem(PAY_KEY, JSON.stringify({ at: Date.now(), pay })); } catch (_) { /* */ } setTimeout(() => { location.href = "suppliers.html"; }, 1200); }
+      return true;
+    }
+    if (payWords && /\d|[٠-٩]/.test(q) && !/مصروف|مصاريف/.test(q)) {
+      bubble("me", q);
+      reply("فهمت إنها دفعة لمورّد، بس ما عرفت مين المورّد. اكتب اسمه متل ما هو بقائمة الموردين، مثلاً «سجّل دفعة 50 لنستليه».");
+      feel("curious", 1400);
+      return true;
+    }
+    return false;
+  }
+  // بيعبّي نموذج «تسجيل دفعة» للمورّد بس، ما بيحفظ
+  async function fillPayment(pay) {
+    for (let i = 0; i < 30 && !document.querySelector("[data-select]"); i++) await wait(200);
+    const card = document.querySelector(`[data-select="${window.CSS.escape(pay.supplierId)}"]`);
+    if (!card) { speak(`ما لقيت ${pay.supplierName} بقائمة الموردين. دوّر عليه وسجّل الدفعة إنت`, 7000, "must"); return; }
+    card.click();
+    const $id = (id) => document.getElementById(id);
+    for (let i = 0; i < 30 && ($id("detail-group") || {}).hidden !== false; i++) await wait(150);
+    await wait(600);
+    if ($id("pay-amount")) setValue($id("pay-amount"), String(pay.amount));
+    if ($id("pay-date")) setValue($id("pay-date"), today());
+    const r = document.querySelector(`#pay-method input[value="${pay.method}"]`);
+    if (r) { r.checked = true; r.dispatchEvent(new Event("change", { bubbles: true })); }
+    if ($id("pay-desc") && !$id("pay-desc").value) setValue($id("pay-desc"), "دفعة " + METHOD_LABEL[pay.method]);
+    const btn = document.querySelector("#payment-form button[type=submit]");
+    if (btn) { btn.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" }); flag(btn, true); setTimeout(() => flag(btn, false), 7000); }
+    feel("happy", 1600); pulse("hop", 600);
+    speak(`عبّيتلك دفعة ${money(pay.amount)} لـ ${pay.supplierName}. راجعها واكبس «تسجيل دفعة»`, 7000, "must");
+  }
+  async function pendingPayment() {
+    let c = null;
+    try { c = JSON.parse(sessionStorage.getItem(PAY_KEY) || "null"); sessionStorage.removeItem(PAY_KEY); } catch (_) { return; }
+    if (!c || Date.now() - c.at > 2 * 60e3) return;
+    await wait(800);
+    await fillPayment(c.pay);
+  }
+
+  // ---- صورة فاتورة على الرفيق ← فاتورة مشتريات جديدة، وبيكبس «اقرأ الفاتورة» (المالك بيراجع وبيحفظ) ----
+  async function shrink(f) {
+    if (!f.type.startsWith("image/") || f.type === "image/gif") return f;
+    try {
+      const bmp = await createImageBitmap(f);
+      const k = Math.min(1, 1800 / Math.max(bmp.width, bmp.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+      c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+      const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.82));
+      return blob ? new File([blob], (f.name || "invoice").replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" }) : f;
+    } catch (_) { return f; } // HEIC وغيره: بنبعته زي ما هو
+  }
+  const toData = (f) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
+  async function takeInvoice(list) {
+    const files = [...list].filter((f) => f.type.startsWith("image/") || f.type === "application/pdf").slice(0, 6);
+    if (!files.length) { feel("sad", 1200); speak("هاد مش صورة فاتورة. ابعتلي صورة أو PDF", 5000, "must"); return; }
+    busy("think");
+    const small = await Promise.all(files.map(shrink));
+    if (page === "purchase-invoices.html") { if (panel) closePanel(); show(base); await fillInvoice(small); return; }
+    try {
+      const data = await Promise.all(small.map(async (f) => ({ name: f.name, type: f.type, data: await toData(f) })));
+      sessionStorage.setItem(INV_KEY, JSON.stringify({ at: Date.now(), files: data }));
+    } catch (_) { show(base); feel("sad", 1400); speak("الصورة كبيرة كتير. افتح فواتير المشتريات وحطها هناك", 7000, "must"); return; }
+    show(base); feel("happy", 1200); pulse("hop", 600);
+    if (panel && panel.classList.contains("on")) bubble("ai", `استلمت ${files.length > 1 ? files.length + " صور" : "الفاتورة"}. عم وديك على فاتورة مشتريات جديدة وبقرأها عنك…`);
+    else speak("استلمت الفاتورة، عم وديك على فواتير المشتريات وبقرأها…", 4000, "must");
+    setTimeout(() => { location.href = "purchase-invoices.html"; }, 1100);
+  }
+  async function fillInvoice(files) {
+    const $id = (id) => document.getElementById(id);
+    for (let i = 0; i < 40 && !$id("pi-file"); i++) await wait(200);
+    const grp = $id("pi-form-group"), input = $id("pi-file");
+    if (!input) return;
+    if (grp && grp.hidden && $id("pv-new")) { $id("pv-new").click(); await wait(500); }
+    const dt = new DataTransfer();
+    files.forEach((f) => dt.items.add(f));
+    input.files = dt.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    const ai = $id("pi-ai-btn");
+    for (let i = 0; i < 20 && ai && (ai.hidden || ai.disabled); i++) await wait(150);
+    if (ai && !ai.hidden && !ai.disabled) {
+      ai.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
+      ai.click();
+      busy("think");
+      speak("عم إقرأ الفاتورة وعبّي الأصناف والأسعار…", 60000, "must");
+      await wait(400);
+      for (let i = 0; i < 300 && ai.disabled; i++) await wait(500); // الصفحة بترجّع الزر لما تخلص القراءة
+      holdSay = 0; show(base);
+      const err = document.getElementById("err");
+      if (err && err.style.display !== "none" && err.textContent.trim()) { feel("sad", 1600); speak("ما زبطت القراءة، شوف الرسالة فوق وجرّب كمان مرة", 7000, "must"); }
+      else { feel("happy", 1600); pulse("hop", 600); speak("خلصت! عبّيت الأصناف والأسعار. راجع كل سطر (الأحمر مش موجود بالمخزون) وبعدين احفظ", 9000, "must"); }
+    } else speak("حطيتلك الصورة بالفاتورة. اكبس «اقرأ الفاتورة»", 7000, "must");
+  }
+  async function pendingInvoice() {
+    let c = null;
+    try { c = JSON.parse(sessionStorage.getItem(INV_KEY) || "null"); sessionStorage.removeItem(INV_KEY); } catch (_) { return; }
+    if (!c || Date.now() - c.at > 3 * 60e3 || !c.files || !c.files.length) return;
+    const files = await Promise.all(c.files.map(async (x) => new File([await (await fetch(x.data)).blob()], x.name, { type: x.type })));
+    await wait(1000);
+    await fillInvoice(files);
+  }
+  function setupDrop() {
+    const has = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+    bot.addEventListener("dragenter", (e) => { if (has(e)) { e.preventDefault(); bot.classList.add("drop"); busy("surprised"); } });
+    bot.addEventListener("dragover", (e) => { if (has(e)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } });
+    bot.addEventListener("dragleave", () => { bot.classList.remove("drop"); show(base); });
+    bot.addEventListener("drop", (e) => {
+      bot.classList.remove("drop");
+      if (!has(e)) return;
+      e.preventDefault(); e.stopPropagation();
+      feel("love", 1200); hearts(3);
+      takeInvoice(e.dataTransfer.files);
+    });
+  }
+
+  // ---- مظهر المناسبات ----
+  const SEASONS = {
+    ramadan: { label: "رمضان", svg: `<svg class="acc-lantern" viewBox="0 0 24 40"><path d="M12 0v6" stroke="#c9a227" stroke-width="1.5"/><path d="M7 8h10l-1.5-2h-7z" fill="#c9a227"/><path d="M6.5 9h11l1.5 6v12l-2 4H7l-2-4V15z" fill="#7c3aed" stroke="#c9a227" stroke-width="1.2"/><path d="M8.5 13h7l1 3v9l-1 3h-7l-1-3v-9z" fill="#ffd36e"/><path d="M12 15c-1.6 2-1.6 5 0 9 1.6-4 1.6-7 0-9z" fill="#ff9d3b"/><path d="M8 31h8l-1 2H9z" fill="#c9a227"/></svg><svg class="acc-moon" viewBox="0 0 20 20"><path d="M13 2a8 8 0 1 0 5 13A7 7 0 0 1 13 2z" fill="#ffd36e"/></svg>` },
+    eid: { label: "العيد", svg: `<svg class="acc-hat" viewBox="0 0 30 34"><path d="M15 2 3 30h24z" fill="#ec4899"/><path d="M15 2 9 16l6 1 3-9z" fill="#f9a8d4"/><path d="M6.5 22 23.5 24M10 14l10 2" stroke="#ffd36e" stroke-width="2.4" stroke-linecap="round"/><ellipse cx="15" cy="30" rx="13" ry="3.2" fill="#7c3aed"/><circle cx="15" cy="3" r="3.2" fill="#ffd36e"/></svg>` },
+    winter: { label: "الشتا", svg: `<svg class="acc-beanie" viewBox="0 0 60 30"><circle cx="30" cy="5" r="5" fill="#f8fafc"/><path d="M8 26C8 12 18 7 30 7s22 5 22 19z" fill="#6366f1"/><path d="M14 13l6 13M24 9l3 17M36 9l-3 17M46 13l-6 13" stroke="#818cf8" stroke-width="2"/><rect x="5" y="22" width="50" height="8" rx="4" fill="#4338ca"/></svg>` },
+    summer: { label: "الصيف", svg: `<svg class="acc-shades" viewBox="0 0 56 18"><path d="M3 4h20l-2 9a4 4 0 0 1-4 3h-8a4 4 0 0 1-4-3zM33 4h20l-2 9a4 4 0 0 1-4 3h-8a4 4 0 0 1-4-3z" fill="#1e1b4b" stroke="#f97316" stroke-width="1.6"/><path d="M23 6c2-1.5 8-1.5 10 0" stroke="#f97316" stroke-width="2" fill="none"/><path d="M7 7l5 0M37 7l5 0" stroke="#a5b4fc" stroke-width="1.6" stroke-linecap="round"/></svg>` },
+  };
+  function seasonNow() {
+    const p = prefs().season || "auto";
+    if (p === "off") return null;
+    if (SEASONS[p]) return p;
+    return typeof olvBrainSeason === "function" ? olvBrainSeason(today()) : null;
+  }
+  function applySeason() {
+    if (!bot) return;
+    const s = seasonNow();
+    bot.dataset.season = s || "";
+    const acc = bot.querySelector(".nb-acc");
+    if (acc) acc.innerHTML = s ? SEASONS[s].svg : "";
   }
 
   // ---------------- الفحص وإنت بتكتب ----------------
@@ -1030,6 +1453,10 @@
     applyPrefs();
     setInterval(chattyTick, 6 * 60e3);
     if (page === "expenses.html") setTimeout(() => ensureLive().then(pendingCommand).catch(() => {}), 600);
+    if (page === "suppliers.html") setTimeout(() => ensureLive().then(pendingPayment).catch(() => {}), 600);
+    if (page === "purchase-invoices.html") setTimeout(() => pendingInvoice().catch((e) => console.warn("[olv-bot] الفاتورة:", e)), 600);
+    setupDrop();
+    ensureLive().then(applySeason).catch(() => {});
     setTimeout(() => watch(false), 6000);
     setInterval(() => { if (!document.hidden) watch(false); }, WATCH_MS);
     document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - lastWatch > WATCH_MS) watch(false); });
@@ -1046,7 +1473,7 @@
     const greeted = greet();
     if (n) {
       const k = "olv_bot_said_" + page;
-      if (!greeted && !sessionStorage.getItem(k) && !sessionStorage.getItem("olv_bot_cmd")) { sessionStorage.setItem(k, "1"); setTimeout(() => { pulse("wiggle", 700); speak(`لقيت ${n} ${n === 1 ? "ملاحظة" : "ملاحظات"} ${area ? "بـ" + AREA_LABEL[area] : ""}. اكبس عليّ`); }, 1600); }
+      if (!greeted && !sessionStorage.getItem(k) && !PENDING.some((k) => sessionStorage.getItem(k))) { sessionStorage.setItem(k, "1"); setTimeout(() => { pulse("wiggle", 700); speak(`لقيت ${n} ${n === 1 ? "ملاحظة" : "ملاحظات"} ${area ? "بـ" + AREA_LABEL[area] : ""}. اكبس عليّ`); }, 1600); }
       setInterval(() => { if (base === "worried" && mood === "worried" && !document.hidden && !(panel && panel.classList.contains("on"))) pulse("wiggle", 700); }, 24000);
     }
   }
