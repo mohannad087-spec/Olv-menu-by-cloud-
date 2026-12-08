@@ -250,7 +250,7 @@
         <div class="value" id="r-expenses">—</div>
       </div>
       <div class="stat">
-        <div class="label">صافي نقدي (مبيعات − مصروفات مدفوعة)</div>
+        <div class="label">صافي (مبيعات − مصاريف الدرج)</div>
         <div class="value" id="r-net">—</div>
       </div>
       <div class="stat">
@@ -691,11 +691,11 @@
         const [{ data: priorSales, error: e1 }, { data: priorExpenses, error: e2 }] = await Promise.all([
           olvFetchAll(() => window.supabaseClient.from("sales_entries").select("cash_amount, card_amount, delivery_amount")
             .eq("status", "completed").gte("entry_date", priorFrom).lte("entry_date", priorTo).order("id")),
-          olvExpensesPaid(window.supabaseClient, "amount", priorFrom, priorTo),
+          olvExpensesPaid(window.supabaseClient, "amount, from_drawer", priorFrom, priorTo),
         ]);
         if (!e1 && !e2 && ((priorSales || []).length || (priorExpenses || []).length)) {
           const priorTotalSales = (priorSales || []).reduce((s, r) => s + Number(r.cash_amount) + Number(r.card_amount) + Number(r.delivery_amount), 0);
-          const priorTotalExpenses = (priorExpenses || []).reduce((s, r) => s + Number(r.amount), 0);
+          const priorTotalExpenses = olvDrawerTotal(priorExpenses);
           rows.push(trendRow("المبيعات", totalSales, priorTotalSales));
           rows.push(trendRow("صافي الربح", net, priorTotalSales - priorTotalExpenses));
         }
@@ -830,7 +830,7 @@
         ] = await Promise.all([
           olvFetchAll(() => window.supabaseClient
             .from("sales_entries").select("*, sale_items(product_id, product_name, qty, unit_price, addons_total, status)").eq("status", "completed").gte("entry_date", from).lte("entry_date", to).order("id")),
-          olvExpensesPaid(window.supabaseClient, "amount, expense_categories(name)", from, to),
+          olvExpensesPaid(window.supabaseClient, "amount, from_drawer, expense_categories(name)", from, to),
         ]);
         if (e1) throw e1;
         if (e2) throw e2;
@@ -840,7 +840,7 @@
         const delivery = (sales || []).reduce((s, r) => s + Number(r.delivery_amount), 0);
         const totalSales = cash + card + delivery;
         const totalExpenses = (expenses || []).reduce((s, r) => s + Number(r.amount), 0);
-        const net = totalSales - totalExpenses;
+        const net = olvDayNet(totalSales, olvDrawerTotal(expenses)); // مبيعات − مصاريف الدرج بس
 
         document.getElementById("r-sales").textContent = olvFormatMoney(totalSales);
         document.getElementById("r-expenses").textContent = olvFormatMoney(totalExpenses);
