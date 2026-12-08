@@ -312,3 +312,18 @@ test("مفتاح الحالة: بدون سجل بيعتمد على المبلغ�
   assert.notEqual(k1, k2);
   assert.equal(A.olvAuditRowKey("underpaid", { ref: "s9", amount: 3 }), "underpaid:s9");
 });
+
+test("مصروف رواتب بدون موظف بيطلع، والمربوط بسلفة أو دفعة ما بيطلع", () => {
+  const res = run({
+    categories: [{ id: "sal", name: "رواتب وأجور" }],
+    expenses: [
+      { id: "a", expense_date: "2026-12-05", amount: 5, category_id: "sal", description: "الشحلب" },
+      { id: "b", expense_date: "2026-12-05", amount: 10, category_id: "sal", description: "سلفة كردي" },
+      { id: "c", expense_date: "2026-12-05", amount: 70, category_id: "sal", description: "راتب", payroll_payment_id: "pp" },
+    ],
+    advanceExpenseIds: ["b"],
+  });
+  const f = find(res, "salary_unlinked");
+  assert.equal(f.count, 1);
+  assert.equal(f.amount, 5);
+});
