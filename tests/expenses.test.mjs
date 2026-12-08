@@ -82,6 +82,18 @@ test("سيناريو يوم كامل: كاش + فاتورة جزئية + ذمة 
   assert.equal(c.olvDayNet(500, sum(rows)), 340); // صافي اليوم = مبيعات − مصروفات منحسبة
 });
 
+test("صافي اليوم = المبيعات − مصاريف الدرج بس (قرار 2026-12-08)", () => {
+  const rows = [
+    { id: 1, amount: 20, from_drawer: true },
+    { id: 2, amount: 116, from_drawer: false },          // راتب من برا الدرج
+    { id: "sp-1", amount: 100 },                          // دفعة مورّد
+    { id: 3, amount: 5.5, from_drawer: true },
+  ];
+  assert.equal(c.olvDrawerTotal(rows), 25.5);
+  assert.equal(c.olvDayNet(500, c.olvDrawerTotal(rows)), 474.5);
+  assert.equal(c.olvDrawerTotal(null), 0);
+});
+
 test("صافي اليوم بيطلع سالب لو المصروفات أكبر", () => {
   assert.equal(c.olvDayNet(100, 130), -30);
 });

@@ -126,9 +126,15 @@ function olvDrawerSplit(rows, invIds) {
   return { exp, buy, invAll, total: exp + buy };
 }
 
-// «صافي اليوم» = المبيعات − المصروفات المنحسبة (الذمم بس لما تنسدّد، شوف olvCombineExpensesPaid)
-function olvDayNet(totalSales, totalExpenses) {
-  return totalSales - totalExpenses;
+// «صافي اليوم» = المبيعات − مصروفات الدرج بس (قرار المالك 2026-12-08).
+// اللي اندفع من خارج الدرج (رواتب، موردين، فواتير) مصروف عادي بتاريخه وما بينزل من صافي اليوم.
+function olvDayNet(totalSales, drawerExpenses) {
+  return totalSales - drawerExpenses;
+}
+
+// مجموع الصفوف اللي طلعت من الدرج (from_drawer) من المصروفات المنحسبة
+function olvDrawerTotal(rows) {
+  return (rows || []).reduce((s, r) => s + (r.from_drawer ? Number(r.amount) || 0 : 0), 0);
 }
 
 // ---------------------------------------------------------------
@@ -236,7 +242,7 @@ function olvPayrollCarry(p) {
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
-    olvSaleTotal, olvStaffAcct, olvIsMeal, olvSummarizeSales, olvDayNet, olvCombineExpensesPaid,
+    olvSaleTotal, olvStaffAcct, olvIsMeal, olvSummarizeSales, olvDayNet, olvDrawerTotal, olvCombineExpensesPaid,
     OLV_WEEKLY_BONUS, olvCountFridays, olvBonusWeeks, olvWeeklyBonus, olvCapCut, olvCappedHours, olvPayrollRow, olvPayrollCarry, olvRound2, olvReconcileHours, OLV_RECON_FROM,
   };
 }
