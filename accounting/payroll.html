@@ -568,6 +568,24 @@
       });
     }
 
+    // تحويل سلفة لدفعة راتب (schema-advance-to-payment.sql): نفس الرصيد على الموظف، بس بتظهر دفعة مش سلفة
+    document.addEventListener("click", async (e) => {
+      const b = e.target.closest("button[data-conv]");
+      if (!b) return;
+      if (!confirm(`تحويل هالسلفة (${olvFormatMoney(b.dataset.amt)}) لدفعة راتب؟\nرصيد الموظف ما بيتغيّر، بس بتظهر كدفعة راتب مش سلفة، وما بتنخصم مرة تانية.`)) return;
+      b.disabled = true;
+      try {
+        const { error } = await window.supabaseClient.rpc("convert_advance_to_payment", { p_advance: b.dataset.conv });
+        if (error) {
+          if (/convert_advance_to_payment/.test(error.message || "") && /function|schema cache/i.test(error.message || "")) throw new Error("ميزة تحويل السلفة لسا ما تفعّلت بقاعدة البيانات (schema-advance-to-payment.sql)");
+          throw error;
+        }
+        olvToast("تحوّلت السلفة لدفعة راتب", { type: "ok", icon: "check" });
+        await Promise.all([loadUnsettledAdvances(), loadHistory()]);
+        await runCompute();
+      } catch (err) { olvShowError(errBox, err); b.disabled = false; }
+    });
+
     function openAdv(open) {
       $("adv-form-wrap").hidden = !open;
       $("adv-toggle").setAttribute("aria-expanded", String(open));
@@ -842,7 +860,7 @@
     function advancesHtml(r) {
       const advs = unsettledAdvances.filter((a) => a.profile_id === r.profileId);
       if (!advs.length) return `<div class="pf-card pad"><div class="pf-empty">ما في سلف غير مخصومة على ${olvEsc(empName(r.profileId))}.</div></div>`;
-      return `<div class="pf-card"><ul class="pf-list">${advs.map((a) => `<li><span>${shortDate(fmtDate(a.advance_date))}<small>${olvEsc(a.note) || "سلفة"} · بتنخصم من الدفعة الجاية</small></span><b class="neg">− ${olvFormatMoney(a.amount)}</b></li>`).join("")}</ul></div>`;
+      return `<div class="pf-card"><ul class="pf-list">${advs.map((a) => `<li><span>${shortDate(fmtDate(a.advance_date))}<small>${olvEsc(a.note) || "سلفة"} · بتنخصم من الدفعة الجاية</small></span><b class="neg">− ${olvFormatMoney(a.amount)}</b>${a.kind === "advance" ? `<button type="button" class="btn small" data-conv="${a.id}" data-amt="${a.amount}">حوّلها لدفعة راتب</button>` : ""}</li>`).join("")}</ul></div>`;
     }
     function adjustHtml(r) {
       const list = adjFor(r.profileId);
