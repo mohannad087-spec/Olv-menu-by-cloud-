@@ -26,7 +26,7 @@ async function olvAuditLoad(db, from, to) {
   const INV = "id, supplier_id, invoice_no, invoice_date, created_at, total_amount, paid_amount, payment_type, status, tax_amount, expense_id";
   const len = Math.round((Date.parse(to) - Date.parse(from)) / 864e5) + 1;
   const pFrom = shift(from, -len), pTo = shift(from, -1);
-  const [sales, tabs, items, closings, payments, balances, suppliers, invA, invB, expA, expB, categories, ingredients, recipeLinks, prevSales, paid] = await Promise.all([
+  const [sales, tabs, items, closings, payments, balances, suppliers, invA, invB, expA, expB, categories, ingredients, recipeLinks, prevSales, paid, advExp] = await Promise.all([
     all(() => db.from("sales_entries").select(SALE).gte("entry_date", from).lte("entry_date", to).order("id")),
     all(() => db.from("sales_entries").select(SALE).eq("tab_open", true).neq("status", "voided").order("id")),
     all(() => db.from("sale_items").select("sale_id, product_id, product_name, qty, unit_price, addons_total, status").gte("created_at", shift(from, -1) + "T00:00:00Z").lt("created_at", shift(to, 2) + "T00:00:00Z").order("id")),
@@ -43,6 +43,7 @@ async function olvAuditLoad(db, from, to) {
     all(() => db.from("product_ingredients").select("ingredient_id").order("id")),
     all(() => db.from("sales_entries").select("status, cash_amount, card_amount, delivery_amount, notes, order_type").gte("entry_date", pFrom).lte("entry_date", pTo).order("id")),
     olvExpensesPaid(db, "amount, expense_categories(name)", from, to),
+    db.from("salary_advances").select("expense_id").not("expense_id", "is", null).limit(5000).then((r) => (r && r.data) || [], () => []),
   ]);
   if (paid.error) throw paid.error;
   const invoices = merge(invA, invB);
@@ -60,7 +61,7 @@ async function olvAuditLoad(db, from, to) {
   const periodItems = items.filter((i) => inRange.has(i.sale_id));
   const data = {
     today, sales: [...sales, ...oldTabs], items: [...items.filter((i) => saleIds.has(i.sale_id)), ...tabItems], closings, payments, balances, suppliers,
-    invoices, lines, expenses, linkedExpenses: [...expenses, ...linkedMissing], categories, ingredients, recipeLinks,
+    invoices, lines, expenses, linkedExpenses: [...expenses, ...linkedMissing], categories, ingredients, recipeLinks, advanceExpenseIds: advExp.map((a) => a.expense_id),
   };
   const ignores = await ignoresP;
   const audit = olvAuditApplyIgnores(olvRunAudit(data), ignores);

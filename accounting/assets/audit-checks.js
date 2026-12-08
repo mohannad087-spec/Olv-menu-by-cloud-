@@ -402,6 +402,20 @@ function olvAuditCostData({ ingredients, recipeLinks }) {
 // ---------------------------------------------------------------
 // التشغيل والدرجة
 // ---------------------------------------------------------------
+// مصروف رواتب مش مربوط بدفعة راتب ولا بسلفة موظف: ما بيظهر بحساب أي موظف وممكن ينخصم مرتين أو ما ينخصم أبداً
+function olvAuditSalaryUnlinked({ expenses, salaryCategoryIds, advanceExpenseIds }) {
+  const linked = advanceExpenseIds || new Set();
+  const rows = (expenses || []).filter((e) => salaryCategoryIds.has(e.category_id) && !e.payroll_payment_id && !e.recurring_id && !linked.has(e.id) && olvANum(e.amount) > 0)
+    .map((e) => ({ label: (e.description || "بدون وصف").slice(0, 50), sub: `مصروف رواتب بدون موظف ${olvADay(e.expense_date)}`, amount: olvA2(e.amount), date: olvADay(e.expense_date), ref: e.id }));
+  if (!rows.length) return null;
+  rows.sort(olvAByAmount);
+  return {
+    id: "salary_unlinked", area: "expenses", sev: "mid", title: "مصاريف رواتب مش مربوطة بموظف",
+    why: "المصروف تحت «رواتب وأجور» لازم يكون دفعة راتب أو سلفة على موظف، حتى ينخصم من حسابه. بدونها الموظف ما بيعرف إنه أخد، وممكن ينحسب مرتين.",
+    fix: { label: "الرواتب", href: "payroll.html" },
+    count: rows.length, amount: olvA2(rows.reduce((t, r) => t + r.amount, 0)), rows,
+  };
+}
 
 // d = كل البيانات اللي جابتها الصفحة. بيرجّع { findings (الأخطر أول), score, areas: {area: {score, n}} }
 function olvRunAudit(d) {
@@ -427,6 +441,7 @@ function olvRunAudit(d) {
     safe(olvAuditDupInvoices, { invoices: d.invoices, supplierNames }),
     safe(olvAuditDateTypos, { invoices: d.invoices, expenses: d.expenses, supplierNames }),
     safe(olvAuditSalaryDouble, { expenses: d.expenses, salaryCategoryIds }),
+    safe(olvAuditSalaryUnlinked, { expenses: d.expenses, salaryCategoryIds, advanceExpenseIds: new Set(d.advanceExpenseIds || []) }),
     safe(olvAuditDupExpenses, { expenses: d.expenses, linkedExpenseIds, categoryNames }),
     safe(olvAuditUncategorized, { expenses: d.expenses }),
     safe(olvAuditCostData, { ingredients: d.ingredients, recipeLinks: d.recipeLinks }),
@@ -481,6 +496,7 @@ function olvAuditAttachFixes(findings) {
       return { text: `غيّر التاريخ من ${r.date} لـ ${to}`, act: r.ref ? { kind: r.kind === "invoice" ? "invoice_date" : "expense_date", id: r.ref, to, label: "صحّح التاريخ لـ " + to } : null, href: r.kind === "invoice" ? "purchase-invoices.html" : "expenses.html" };
     },
     salary_double: (r) => ({ text: "الراتب منسجّل من صفحة الرواتب. احذف المصروف اليدوي حتى ما ينحسب مرتين", act: r.dupIds ? { kind: "del_expense", ids: r.dupIds, label: "احذف المصروف اليدوي" } : null, href: "expenses.html" }),
+    salary_unlinked: (r) => ({ text: "سجّله كسلفة على الموظف من صفحة الرواتب (سلفة جديدة)، أو كدفعة راتب. بعدها احذف المصروف اليدوي حتى ما ينعد مرتين", act: r.ref ? { kind: "del_expense", ids: [r.ref], label: "احذف المصروف (بعد ما تسجّله بالرواتب)" } : null, href: "payroll.html" }),
     dup_expenses: (r) => ({ text: "إذا انصرف مرة وحدة، احذف النسخة الزايدة", act: r.dupIds && r.dupIds.length ? { kind: "del_expense", ids: r.dupIds, label: r.dupIds.length > 1 ? `احذف ${r.dupIds.length} نسخ زايدة` : "احذف النسخة الزايدة" } : null, href: "expenses.html" }),
     uncategorized: (r) => ({ text: "حطله تصنيف من المصروفات، أو كبسة «اقترح تصنيفات» تحت", href: "expenses.html" }),
     cost_data: (r) => ({ text: /رصيدها/.test(r.sub || "") ? "اعمل جرد للمادة وصحّح رصيدها" : "حط سعر شراء للمادة حتى تنحسب تكلفة الأصناف", href: "inventory.html" }),

@@ -996,6 +996,7 @@
       if (r.carry < -0.005) w.push(`مدفوع له زيادة ${olvFormatMoney(-r.carry)} من دفعة سابقة (انخصم من هالدفعة).`);
       if (r.carry > 0.005) w.push(`باقي له ${olvFormatMoney(r.carry)} من دفعة سابقة (انضاف لهالدفعة).`);
       if (r.payAmount != null && Math.abs(r.payAmount - r.net) >= 0.005) w.push(`المبلغ اللي بدفعه ${olvFormatMoney(r.payAmount)} غير الصافي ${olvFormatMoney(r.net)}، والفرق بينتقل للدفعة الجاية.`);
+      if (r.payAmount != null && r.net >= 50 && r.payAmount < r.net * 0.25) w.push(`المبلغ اللي بدفعه ${olvFormatMoney(r.payAmount)} صغير جداً مقارنة بالصافي ${olvFormatMoney(r.net)}. تأكد إنه مش غلط.`);
       return w;
     }
     function fileHtml(r) {
