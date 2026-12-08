@@ -751,7 +751,8 @@
             const reconApplied = reconApply.has(profileId);
             const { bonus, reconAmt, earned, net } = olvPayrollRow({ hours: h.hours, hourlyWage, weeks, adjTotal, carry, advancesTotal, reconHours: reconApplied ? recon.hours : 0 });
             const advanceIds = unsettledAdvances.filter((a) => a.profile_id === profileId).map((a) => a.id);
-            return { profileId, from, weeks, cap, capCut, reconH: reconApplied ? recon.hours : 0, reconDet: recon.hours, reconDetAmt: olvRound2(recon.hours * (hourlyWage || 0)), reconAmt, reconFrom: recon.from, reconTo: recon.to, advanceIds, adjIds: adjFor(profileId).map((a) => a.id), adjTotal, hours: h.hours, openCount: h.openCount, hourlyWage, bonus, earned, carry, advancesTotal, net };
+            const shown = !ledger.has(profileId) && firstWork && firstWork > from ? firstWork : from; // تاريخ العرض: أول يوم دوام فعلي للموظف اللي ما إله دفعة (مش أول بصمة بالنظام كله)
+            return { profileId, from, shown, weeks, cap, capCut, reconH: reconApplied ? recon.hours : 0, reconDet: recon.hours, reconDetAmt: olvRound2(recon.hours * (hourlyWage || 0)), reconAmt, reconFrom: recon.from, reconTo: recon.to, advanceIds, adjIds: adjFor(profileId).map((a) => a.id), adjTotal, hours: h.hours, openCount: h.openCount, hourlyWage, bonus, earned, carry, advancesTotal, net };
           })
           .filter((r) => history.some((p) => p.profile_id === r.profileId) || r.hours > 0 || Math.abs(r.reconDet) >= 0.02 || r.advancesTotal > 0 || Math.abs(r.adjTotal) >= 0.005 || Math.abs(r.carry) >= 0.005)
           .sort((a, b) => empName(a.profileId).localeCompare(empName(b.profileId), "ar"));
@@ -1000,7 +1001,7 @@
     function fileHtml(r) {
       const noWage = r.hourlyWage == null;
       const prof = profilesById.get(r.profileId) || {};
-      const period = r.from > range.to ? "ما في أيام جديدة" : `${shortDate(r.from)} لـ ${shortDate(range.to)}`;
+      const period = r.from > range.to ? "ما في أيام جديدة" : `${shortDate(r.shown || r.from)} لـ ${shortDate(range.to)}`;
       const payVal = (r.payAmount != null ? r.payAmount : r.net).toFixed(2);
       const advCount = unsettledAdvances.filter((a) => a.profile_id === r.profileId).length;
       const payCount = history.filter((p) => p.profile_id === r.profileId).length;
@@ -1282,7 +1283,7 @@
     }
 
     async function statementData(r) {
-      const from = r.from > range.to ? range.to : r.from;
+      const from = r.from > range.to ? range.to : (r.shown || r.from);
       const b = olvWorkRangeBounds(from, range.to);
       const { data, error } = await window.supabaseClient
         .from("employee_punches").select("id, profile_id, punched_at").eq("profile_id", r.profileId).neq("source", "excluded").gte("punched_at", b.gte).lt("punched_at", b.lt).order("punched_at");
@@ -1494,7 +1495,7 @@ function onePdf(i){secs.forEach(function(s,j){s.classList.toggle("on",i===j)});d
         const paymentId = (crypto.randomUUID ? crypto.randomUUID() : "pay-" + Date.now() + "-" + Math.random().toString(36).slice(2));
         const lastEnd = ledger.has(profileId) ? ledger.get(profileId).lastEnd : null;
         const pEnd = row.from > range.to && lastEnd ? lastEnd : range.to;
-        const pStart = row.from > pEnd ? pEnd : row.from;
+        const pStart = row.from > pEnd ? pEnd : (row.shown || row.from);
         const payNote = [row.carry ? `مرحّل ${row.carry.toFixed(2)}` : "", row.bonus ? `مكافأة ${row.bonus.toFixed(2)}` : "", Math.abs(row.reconDet) >= 0.02 ? `${row.reconH ? "تصحيح" : "تجاهل تصحيح"} ساعات ${row.reconDet.toFixed(2)}` : "", Math.abs(row.adjTotal) >= 0.005 ? `إضافات ${row.adjTotal.toFixed(2)}` : "", Math.abs(diff) >= 0.005 ? `باقي ${diff.toFixed(2)}` : ""].filter(Boolean).join("، ") || null;
         // تسجيل الدفعة وتسكير الإضافات والسلف بعملية وحدة بالقاعدة (record_payroll_payment): إما كلها أو ولا شي، ومع فحص إنه ما انسجلت دفعة من جهاز ثاني
         const rpcArgs = {
