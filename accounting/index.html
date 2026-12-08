@@ -527,7 +527,7 @@
           <g id="net-bars"></g>
           <text class="ing-none" id="net-none" x="125" y="120" text-anchor="middle"></text>
         </svg>
-        <div class="gnote" id="net-note">المبيعات ناقص المصروفات</div>
+        <div class="gnote" id="net-note">المبيعات ناقص مصاريف الدرج</div>
         <span class="hsheen" aria-hidden="true"></span>
       </section>
       <section class="t expd" id="exp-tile">
@@ -915,7 +915,7 @@
           { data: recentExpenses, error: e4 },
         ] = await Promise.all([
           window.supabaseClient.from("sales_entries").select("id, cash_amount, card_amount, delivery_amount, created_at, order_no, table_number").eq("entry_date", today).eq("status", "completed"),
-          olvExpensesPaid(window.supabaseClient, "amount, expense_categories(name)", today, today),
+          olvExpensesPaid(window.supabaseClient, "amount, from_drawer, expense_categories(name)", today, today),
           window.supabaseClient.from("sales_entries").select("*").eq("status", "completed").order("entry_date", { ascending: false }).limit(8),
           window.supabaseClient.from("expenses").select("*, expense_categories(name)").order("expense_date", { ascending: false }).limit(8),
         ]);
@@ -927,8 +927,9 @@
         const sales = (todaySales || []).map((r) => ({ ...r, _total: Number(r.cash_amount) + Number(r.card_amount) + Number(r.delivery_amount) }));
         const totalSales = sales.reduce((s, r) => s + r._total, 0);
         const totalExpenses = (todayExpenses || []).reduce((s, r) => s + Number(r.amount), 0);
-        const net = olvDayNet(totalSales, totalExpenses);
-        window.__homeBack = Object.assign(window.__homeBack || {}, { sales, totalSales, totalExpenses, net });
+        const drawerExpenses = olvDrawerTotal(todayExpenses);
+        const net = olvDayNet(totalSales, drawerExpenses);
+        window.__homeBack = Object.assign(window.__homeBack || {}, { sales, totalSales, totalExpenses, drawerExpenses, net });
 
         countUp(document.getElementById("stat-sales"), totalSales, money);
         countUp(document.getElementById("stat-expenses"), totalExpenses, money);
@@ -942,7 +943,7 @@
           // سبائك بلاتين: عدد السبائك حسب الصافي من المبيعات (لحد 6)، وبالعجز ما في سبائك
           const nt = document.getElementById("net-tile"), left = totalSales > 0 ? Math.max(0, Math.round(net / totalSales * 100)) : 0;
           nt.classList.toggle("neg", net < 0);
-          document.getElementById("net-note").textContent = net < 0 ? "المصروفات أكبر من المبيعات" : totalSales > 0 ? left + "% من المبيعات بقي" : "المبيعات ناقص المصروفات";
+          document.getElementById("net-note").textContent = net < 0 ? "مصاريف الدرج أكبر من المبيعات" : totalSales > 0 ? left + "% من المبيعات بقي" : "المبيعات ناقص مصاريف الدرج";
           const nb = net > 0 && totalSales > 0 ? Math.max(1, Math.round(left / 100 * 6)) : 0, bg = document.getElementById("net-bars"), ingSvg = document.getElementById("net-ing");
           document.getElementById("net-none").textContent = net > 0 ? "" : net < 0 ? "ما في سبائك اليوم" : "";
           let bh = ""; for (let i = 0; i < nb; i++) { const row = Math.floor(i / 2), col = i % 2, w = 84, x = (col ? 128 : 34) + (row % 2 ? (col ? -10 : 10) : 0), y = 146 - row * 30;
