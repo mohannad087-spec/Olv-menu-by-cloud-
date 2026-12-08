@@ -370,6 +370,11 @@
             <input type="date" id="expense_date" required>
           </div>
         </div>
+        <div class="field" id="adv-wrap" hidden>
+          <label for="adv-emp">سلفة درج لمين؟</label>
+          <select id="adv-emp"><option value="">اختار الموظف…</option></select>
+          <p class="ex-locked" style="margin-top:6px">المبلغ بيطلع من الدرج وبينكتب سلفة على الموظف، وبينخصم من راتبه. ما بينحسب مرتين.</p>
+        </div>
         <span class="ex-label" id="pay-label">طريقة الدفع</span>
         <div class="ex-chips" id="pay-chips" role="radiogroup" aria-labelledby="pay-label">
           <button class="ex-chip" type="button" data-pay="drawer" aria-pressed="true">طلع من درج الكاش</button>
@@ -1179,8 +1184,23 @@ ${sec("ثانياً: طلع من برّا الدرج", B)}
     }
     $("cat-chips").addEventListener("click", (e) => {
       const b = e.target.closest(".ex-chip"); if (!b) return;
-      pickedCat = b.dataset.cat; renderCatChips();
+      pickedCat = b.dataset.cat; renderCatChips(); syncAdvance();
     });
+    // تصنيف «رواتب وأجور» بمصروف جديد = سلفة درج: لازم نختار الموظف وبتنربط بحسابه
+    const isSalaryCat = (id) => /رواتب|أجور|اجور/.test(catName(id) || "");
+    let advStaff = null;
+    async function loadAdvStaff() {
+      if (advStaff) return;
+      const { data } = await window.supabaseClient.rpc("staff_names");
+      advStaff = data || [];
+      $("adv-emp").innerHTML = '<option value="">اختار الموظف…</option>' + advStaff.map((u) => `<option value="${olvEsc(u.id)}">${olvEsc(u.full_name)}</option>`).join("");
+    }
+    function syncAdvance() {
+      const on = !editing && isSalaryCat(pickedCat);
+      $("adv-wrap").hidden = !on;
+      $("pay-label").hidden = on; $("pay-chips").hidden = on;
+      if (on) { setPay("drawer"); loadAdvStaff(); }
+    }
     function setDate(v) {
       $("expense_date").value = v;
       document.querySelectorAll(".ex-date-line .ex-chip").forEach((b) => b.setAttribute("aria-pressed", String(addDays(bizToday(), Number(b.dataset.day)) === v)));
@@ -1205,6 +1225,8 @@ ${sec("ثانياً: طلع من برّا الدرج", B)}
       renderCatChips();
       setDate(bizToday());
       setPay("drawer");
+      $("adv-emp").value = "";
+      syncAdvance();
       $("add-title").innerHTML = olvIcon("plus") + " مصروف جديد";
       $("save-btn").textContent = "حفظ المصروف";
       $("edit-note").hidden = true;
@@ -1215,7 +1237,7 @@ ${sec("ثانياً: طلع من برّا الدرج", B)}
       editing = x.id;
       $("amount").value = x.amount;
       $("description").value = x.description || "";
-      pickedCat = x.category_id; renderCatChips();
+      pickedCat = x.category_id; renderCatChips(); syncAdvance();
       setDate(x.expense_date);
       setPay(x.payment_type === "credit" ? "credit" : x.from_drawer ? "drawer" : "cash");
       $("add-title").innerHTML = olvIcon("note") + " تعديل مصروف";
@@ -1249,6 +1271,12 @@ ${sec("ثانياً: طلع من برّا الدرج", B)}
           if (error && /from_drawer/.test(error.message || "")) ({ error } = await db.from("expenses").update({ ...upd, from_drawer: undefined }).eq("id", editing));
           if (error) throw error;
           olvToast("تم تعديل المصروف");
+        } else if (isSalaryCat(pickedCat)) {
+          const emp = $("adv-emp").value;
+          if (!emp) { olvToast("اختار الموظف اللي أخد السلفة", { type: "danger", icon: "warning" }); $("adv-emp").focus(); btn.disabled = false; return; }
+          const { error } = await db.rpc("add_drawer_advance", { p_profile_id: emp, p_amount: amount, p_date: date, p_note: desc });
+          if (error) throw error;
+          olvToast("تم تسجيل سلفة الدرج على الموظف");
         } else if ($("repeat").checked && isAdmin()) {
           // ثابت: منعمل القالب وgenerate_recurring_expenses بتنزّل دفعة هالشهر (إذا تاريخها إجا)
           const { error } = await db.from("recurring_expenses").insert({
