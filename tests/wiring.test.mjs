@@ -104,3 +104,8 @@ test("عقل الرفيق (bot-brain.js) قراءة بس، والرفيق ما �
   // الأوامر بتعبّي النموذج بس: ما في كبس على زر الحفظ
   assert.ok(!/save-btn["']?\)?\.click\(|payment-form[^\n]*\.(submit|requestSubmit)\(/.test(bot));
 });
+
+test("تقرير اليوم والتقارير بيستعملوا مصاريف الدرج لصافي اليوم", () => {
+  assert.match(read("daily-report.html"), /olvDrawerTotal\(/);
+  assert.match(read("reports.html"), /olvDayNet\(totalSales, olvDrawerTotal\(/);
+});

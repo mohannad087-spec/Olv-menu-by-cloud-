@@ -113,7 +113,7 @@
       <div class="stats sum-grid" style="margin-bottom:14px;">
         <div class="stat"><div class="label">إجمالي المبيعات</div><div class="value" id="k-sales">—</div></div>
         <div class="stat"><div class="label">إجمالي المصروفات</div><div class="value" id="k-exp">—</div></div>
-        <div class="stat"><div class="label">صافي اليوم</div><div class="value" id="k-net">—</div></div>
+        <div class="stat"><div class="label">صافي اليوم (بعد مصاريف الدرج)</div><div class="value" id="k-net">—</div></div>
         <div class="stat"><div class="label">عدد الفواتير</div><div class="value" id="k-count">—</div></div>
       </div>
       <p class="trend-summary" id="k-note" style="margin-bottom:14px;"></p>
@@ -210,7 +210,7 @@
         const [salesR, expR, closeR, prodR] = await Promise.allSettled([
           db.from("sales_entries").select("id, order_type, cash_amount, card_amount, delivery_amount, sale_items(product_id, product_name, qty, unit_price, status)")
             .eq("entry_date", day).eq("status", "completed").limit(3000),
-          olvExpensesPaid(db, "amount, description, expense_categories(name)", day, day).then((r) => (r.data ? { ...r, data: r.data.sort((a, b) => Number(b.amount) - Number(a.amount)) } : r)),
+          olvExpensesPaid(db, "amount, description, from_drawer, expense_categories(name)", day, day).then((r) => (r.data ? { ...r, data: r.data.sort((a, b) => Number(b.amount) - Number(a.amount)) } : r)),
           db.from("cash_closings").select("expected_closing, actual_closing, difference").eq("closing_date", day).order("created_at", { ascending: false }).limit(1),
           db.from("products").select("id, category").limit(5000),
         ]);
@@ -242,7 +242,8 @@
         const total = cash + card + delivery;
         const paidN = sales.filter((s) => num(s.cash_amount) + num(s.card_amount) + num(s.delivery_amount) > 0).length;
         const totalExp = exps ? exps.reduce((s, r) => s + num(r.amount), 0) : null;
-        const net = totalExp == null ? null : total - totalExp;
+        const drawerExp = exps ? olvDrawerTotal(exps) : 0;
+        const net = totalExp == null ? null : olvDayNet(total, drawerExp); // صافي اليوم = المبيعات − مصاريف الدرج بس
 
         $("k-sales").textContent = money(total);
         $("k-count").textContent = paidN.toLocaleString("en");

@@ -41,7 +41,7 @@
     const [sR, eR, cR, lR, bR] = await Promise.allSettled([
       db.from("sales_entries").select("entry_date, status, discount_amount, cash_amount, card_amount, delivery_amount")
         .in("entry_date", [day, prev]).limit(5000),
-      olvExpensesPaid(db, "amount", day, day),
+      olvExpensesPaid(db, "amount, from_drawer", day, day),
       db.from("cash_closings").select("difference, created_at").eq("closing_date", day).order("created_at", { ascending: false }).limit(1),
       db.from("low_stock_items").select("name"),
       db.from("supplier_balances").select("balance"),
@@ -58,6 +58,7 @@
     });
     const exp = ok(eR);
     d.expenses = exp ? exp.reduce((s, r) => s + (Number(r.amount) || 0), 0) : null;
+    d.drawer = exp ? exp.reduce((s, r) => s + (r.from_drawer ? Number(r.amount) || 0 : 0), 0) : null;
     const cl = ok(cR);
     d.closing = cl && cl[0] ? cl[0] : cl ? false : null; // false = ما انقفلت، null = ما في صلاحية
     const low = ok(lR);
@@ -79,7 +80,7 @@
       const p = Math.round((d.sales - d.prevSales) / d.prevSales * 100);
       L.push(`مقارنة بنفس اليوم الأسبوع الماضي: ${p === 0 ? "نفسه" : (p > 0 ? "+" : "−") + Math.abs(p) + "%"}`);
     }
-    if (d.expenses != null) L.push(`المصروفات: ${money(d.expenses)}`, `الصافي: ${money(d.sales - d.expenses)}`);
+    if (d.expenses != null) L.push(`المصروفات: ${money(d.expenses)}`, `مصاريف الدرج: ${money(d.drawer)}`, `الصافي (بعد الدرج): ${money(d.sales - d.drawer)}`);
     if (d.voids || d.disc) L.push(`ملغاة: ${d.voids} (${money(d.voidVal)}) · خصومات: ${money(d.disc)}`);
     if (d.closing === false) L.push("الخزينة: ما انقفلت أمس ⚠️");
     else if (d.closing) {

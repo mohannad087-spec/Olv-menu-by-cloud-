@@ -30,8 +30,8 @@
         (big ? row("أكبر فاتورة", money(big)) : "") + hourBars(s) + link("sales.html", "كل المبيعات") + hint;
     },
     "net-tile": (d) => {
-      const ts = d.totalSales || 0, te = d.totalExpenses || 0, n = d.net || 0;
-      return "<h4>صافي اليوم</h4>" + row("المبيعات", money(ts)) + row("المصروفات المدفوعة", money(te)) + row("الصافي", money(n), n >= 0 ? "ok" : "bad") + row("نسبة المصروفات", ts > 0 ? Math.round((te / ts) * 100) + "%" : "—") + row("الباقي من المبيعات", ts > 0 ? Math.max(0, Math.round((n / ts) * 100)) + "%" : "—") + hint;
+      const ts = d.totalSales || 0, te = d.drawerExpenses || 0, n = d.net || 0;
+      return "<h4>صافي اليوم</h4>" + row("المبيعات", money(ts)) + row("مصاريف الدرج", money(te)) + row("الصافي", money(n), n >= 0 ? "ok" : "bad") + row("نسبة مصاريف الدرج", ts > 0 ? Math.round((te / ts) * 100) + "%" : "—") + row("الباقي من المبيعات", ts > 0 ? Math.max(0, Math.round((n / ts) * 100)) + "%" : "—") + hint;
     },
     "exp-tile": (d) => {
       const c = d.catsAll || [];
