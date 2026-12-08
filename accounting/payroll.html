@@ -1474,12 +1474,18 @@ function onePdf(i){secs.forEach(function(s,j){s.classList.toggle("on",i===j)});d
       const paySrc = paySrcById.get(profileId) || "";
       if (pay > 0 && !paySrc) { olvToast("اختار من وين بدفع الراتب (الدرج، نقد خارجي، أو بنك/كليك) قبل التأكيد", { type: "error" }); return; }
       const srcLabel = { drawer: "من الدرج", cash: "نقد من خارج الدرج", bank: "بنك / كليك" }[paySrc] || "";
-      const diff = Math.round((row.net - pay) * 100) / 100;
+      // السلف بتنخصم بقدر المدفوع: من الأقدم للأحدث وسلفة كاملة كاملة، والباقي منها بيضل سلفة مفتوحة للدفعة الجاية
+      const advSorted = unsettledAdvances.filter((a) => row.advanceIds.includes(a.id))
+        .sort((x, y) => (String(x.advance_date || "") + String(x.created_at || "")).localeCompare(String(y.advance_date || "") + String(y.created_at || "")));
+      let advSum = 0; const advPick = [];
+      for (const a of advSorted) { const amt = Number(a.amount) || 0; if (r2(advSum + amt) <= pay + 0.0049) { advSum = r2(advSum + amt); advPick.push(a.id); } }
+      const advLeft = r2(row.advancesTotal - advSum);
+      const diff = Math.round((row.net + advLeft - pay) * 100) / 100;
       // الإجمالي المسجّل = مستحق هالفترة + المرحّل، فالباقي بعد الدفع = الإجمالي − السلف − المدفوع بيترحّل للدفعة الجاية
       const totalOwed = row.earned + row.carry;
       const msg = `تأكيد دفع ${olvFormatMoney(pay)} لـ${empName(profileId)}${srcLabel ? ` (${srcLabel}، وبينسجل مصروف رواتب)` : ""}؟\n` +
         (() => { const sp = splitOf(row); return `(الساعات ${olvFormatMoney(sp.hTotal)} + المكافآت ${olvFormatMoney(sp.bTotal)}${sp.ded >= 0.005 ? ` − الخصومات ${olvFormatMoney(sp.ded)}` : ""} = الصافي ${olvFormatMoney(row.net)})\n`; })() +
-        `${diff > 0.005 ? `رح يضل باقي له ${olvFormatMoney(diff)} للدفعة الجاية (المدفوع بيسدد الساعات أول وبعدها المكافآت).` : diff < -0.005 ? `المدفوع أكتر من الصافي بـ${olvFormatMoney(-diff)}، رح ينخصم من دفعته الجاية.` : "تسوية كاملة."}`;
+        `${advLeft > 0.005 ? `(بيضل ${olvFormatMoney(advLeft)} من السلف مفتوحة، ما انخصمت لأنها أكتر من المدفوع)\n` : ""}${diff > 0.005 ? `رح يضل باقي له ${olvFormatMoney(diff)} للدفعة الجاية (المدفوع بيسدد الساعات أول وبعدها المكافآت).` : diff < -0.005 ? `المدفوع أكتر من الصافي بـ${olvFormatMoney(-diff)}، رح ينخصم من دفعته الجاية.` : "تسوية كاملة."}`;
       const pw = prepayWarnings(row);
       if (!confirm(msg + (pw.length ? "\n\nتنبيهات:\n" + pw.map((x) => "• " + x).join("\n") : ""))) return;
       if (btn) btn.disabled = true;
@@ -1493,8 +1499,8 @@ function onePdf(i){secs.forEach(function(s,j){s.classList.toggle("on",i===j)});d
         // تسجيل الدفعة وتسكير الإضافات والسلف بعملية وحدة بالقاعدة (record_payroll_payment): إما كلها أو ولا شي، ومع فحص إنه ما انسجلت دفعة من جهاز ثاني
         const rpcArgs = {
           p_id: paymentId, p_profile: profileId, p_start: pStart, p_end: pEnd, p_hours: r2(row.hours + row.reconDet), p_wage: row.hourlyWage || 0,
-          p_gross: totalOwed, p_advances: row.advancesTotal, p_net: pay, p_note: payNote,
-          p_adj_ids: row.adjIds, p_advance_ids: row.advanceIds, p_expected_last_end: lastEnd,
+          p_gross: totalOwed, p_advances: advSum, p_net: pay, p_note: payNote,
+          p_adj_ids: row.adjIds, p_advance_ids: advPick, p_expected_last_end: lastEnd,
         };
         const noFn = (e) => e && (e.code === "PGRST202" || /Could not find the function/i.test(e.message || ""));
         // الأحدث: بتسجل الدفعة + مصروف الرواتب (من الدرج/خارجي/بنك) بعملية وحدة
@@ -1515,7 +1521,7 @@ function onePdf(i){secs.forEach(function(s,j){s.classList.toggle("on",i===j)});d
           hours_worked: r2(row.hours + row.reconDet),
           hourly_wage: row.hourlyWage || 0,
           gross_amount: totalOwed,
-          advances_deducted: row.advancesTotal,
+          advances_deducted: advSum,
           net_amount: pay,
           note: payNote,
           paid_by: session ? session.user.id : null,
@@ -1526,9 +1532,9 @@ function onePdf(i){secs.forEach(function(s,j){s.classList.toggle("on",i===j)});d
             .update({ settled_payroll_id: paymentId }).in("id", row.adjIds).is("settled_payroll_id", null);
           if (adjErr) throw adjErr;
         }
-        if (row.advancesTotal > 0) {
+        if (advSum > 0) {
           const { error: settleErr } = await window.supabaseClient.from("salary_advances")
-            .update({ settled_payroll_id: paymentId }).in("id", row.advanceIds).is("settled_payroll_id", null);
+            .update({ settled_payroll_id: paymentId }).in("id", advPick).is("settled_payroll_id", null);
           if (settleErr) throw settleErr;
         }
         } else if (rpc.error) {
