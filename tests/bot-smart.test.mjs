@@ -173,3 +173,49 @@ test("المصاريف الشهرية الجاية خلال يومين (وآخر
   const r2 = plain(S.olvSmartDues([{ name: "إيجار", amount: 300, day_of_month: 10 }], "2026-12-09"));
   assert.deepEqual(r2, [{ name: "إيجار", amount: 300, days: 1 }]);
 });
+
+test("تقرير المخزون اليومي: الانصراف من الوصفات، المشتريات، السالب، آخر جرد، والتعلّم من الفروقات", () => {
+  const today = "2026-12-10";
+  const r = plain(S.olvSmartStockDaily({
+    today,
+    ingredients: [
+      { id: "milk", name: "حليب", unit: "لتر", unit_price: 0.85, current_stock: 20 },
+      { id: "nes", name: "نسكافيه", unit: "كغ", unit_price: 5, current_stock: -3 },
+      { id: "salt", name: "ملح", unit: "كغ", unit_price: 0.2, current_stock: 5 },
+    ],
+    recipes: [
+      { product_id: "latte", ingredient_id: "milk", quantity: 0.25 },
+      { product_id: "nesc", ingredient_id: "nes", quantity: 0.02 },
+    ],
+    sales7: [{ product_id: "latte", product_name: "لاتيه", qty: 280 }, { product_id: "nesc", product_name: "نسكافيه", qty: 350 }, { product_id: "toast", product_name: "توست", qty: 40 }],
+    salesY: [{ product_id: "latte", qty: 40 }, { product_id: "nesc", qty: 50 }],
+    buysY: [{ ingredient_id: "milk", quantity: 12 }],
+    counts: [
+      { item_id: "milk", delta: -1, created_at: "2026-11-26T20:00:00Z" },
+      { item_id: "milk", delta: -1.5, created_at: "2026-12-03T20:00:00Z" },  // 7 أيام × 10 لتر = 70، ناقص 1.5 (2%)
+      { item_id: "milk", delta: -20, created_at: "2026-12-10T08:00:00Z" },   // 6.5 يوم × 10 = 65، ناقص 20 (31%)
+    ],
+  }));
+  // حليب: 280 × 0.25 / 7 = 10 لتر باليوم، قيمته أعلى من النسكافيه
+  assert.deepEqual(r.items.map((x) => x.name), ["حليب", "نسكافيه"]); // الملح ما بينصرف
+  const m = r.items[0];
+  assert.equal(m.perDay, 10);
+  assert.equal(m.usedY, 10);
+  assert.equal(m.boughtY, 12);
+  assert.equal(m.daysLeft, 2);
+  assert.equal(m.countedToday, true);
+  assert.equal(m.drift, 11); // متوسط 1% و2% و31%
+  assert.equal(r.items[1].bad, true);
+  assert.deepEqual(r.due.map((x) => x.name), ["نسكافيه"]);
+  assert.deepEqual(r.noRecipe.map((x) => x.name), ["توست"]);
+  const t = S.olvSmartStockText(r);
+  assert.match(t, /حليب: انصرف مبارح 10 لتر، وانشرى 12\. باقي 20 لتر = 2 يوم\. انعدّ اليوم: ناقص 20/);
+  assert.match(t, /بالعادة بتنقص 11% أكتر من الوصفة/);
+  assert.match(t, /نسكافيه: .*سالب، يعني لازم ينعدّ/);
+  assert.match(t, /بدون وصفة.*توست \(40\)/);
+  assert.match(t, /عدّ هدول 1 اليوم/);
+  // خطة اليوم بتحط الجرد مع رابط للمواد بس
+  const plan = plain(S.olvSmartPlan({ stock: r }));
+  assert.equal(plan[0].t, "count");
+  assert.equal(plan[0].href, "stock-count.html?only=ingredient:nes");
+});

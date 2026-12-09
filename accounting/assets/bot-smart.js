@@ -4,6 +4,7 @@
 //    وأصناف ضعيفة (قليل الطلب + ربحه قليل). من التكلفة الحقيقية (الوصفة أو التكلفة اليدوية)
 // 5) خطة الصبح: أهم 3 أشياء اليوم من كل اللي بيعرفه
 // 6) متى بتخلص كل مادة: الرصيد الحالي ÷ الاستهلاك اليومي من الوصفات × البيع (آخر 14 يوم)
+//    + تقرير مخزون يومي لأهم المواد (انصرف/انشرى/باقي/آخر جرد) وجرد سريع، وبيتعلّم من فروقات الجرد
 // 9) كشف التلاعب: حسابات الكاشير مشتركة، فبيربط الإلغاءات وعجز الدرج والخصومات بمين كان بالدوام (البصمة)
 //    وبيقارن: لما فلان موجود، قديش بتصير أكتر من لما مش موجود. مش اتهام: إشارة بتستاهل نظرة.
 // الدوال النقية مختبرة بـ tests/bot-smart.test.mjs. الجلب عن طريق 3 دوال قراءة بالسيرفر (schema-bot-smart.sql).
@@ -159,6 +160,91 @@ function olvSmartRunoutText(r, max = 6) {
   return L.join("\n");
 }
 
+// ---------- 6ب) تقرير المخزون اليومي: أكتر المواد استهلاكاً، المبيع مقابل الموجود ----------
+// البيع بيخصم من المخزون لحاله (record_sale حسب الوصفة)، والمشتريات بتزيد. الرفيق بيقارن الاستهلاك بالموجود،
+// وبيطلب جرد سريع لأهم المواد كل يوم. من فروقات الجرد بيتعلّم: إذا المادة دايماً بتنقص أكتر من الوصفة (هدر أو وصفة ناقصة).
+// counts: حركات الجرد [{item_id, delta, stock_after, created_at}] (delta = المعدود − اللي بالنظام)
+function olvSmartStockDaily({ ingredients, recipes, sales7, salesY, buysY, counts, today, top = 12 }) {
+  const usage = (sales) => {
+    const sold = new Map(), out = new Map();
+    (sales || []).forEach((s) => sold.set(s.product_id, (sold.get(s.product_id) || 0) + (Number(s.qty) || 0)));
+    (recipes || []).forEach((r) => { const q = sold.get(r.product_id); if (q) out.set(r.ingredient_id, (out.get(r.ingredient_id) || 0) + q * (Number(r.quantity) || 0)); });
+    return out;
+  };
+  const u7 = usage(sales7), uY = usage(salesY);
+  const bought = new Map();
+  (buysY || []).forEach((b) => { if (b.ingredient_id) bought.set(b.ingredient_id, (bought.get(b.ingredient_id) || 0) + (Number(b.quantity) || 0)); });
+  const cBy = new Map();
+  (counts || []).forEach((c) => { if (!cBy.has(c.item_id)) cBy.set(c.item_id, []); cBy.get(c.item_id).push(c); });
+  cBy.forEach((l) => l.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))));
+  const dayOf = (t) => String(t).slice(0, 10);
+  const daysBetween = (a, b) => Math.max(0.5, (Date.parse(b) - Date.parse(a)) / 864e5);
+  const items = (ingredients || []).map((g) => {
+    const used7 = u7.get(g.id) || 0;
+    if (!(used7 > 0)) return null;
+    const perDay = used7 / 7, price = Number(g.unit_price) || 0, stock = Number(g.current_stock);
+    const list = cBy.get(g.id) || [];
+    // كل جرد: الناقص ÷ الاستهلاك المتوقع من الجرد اللي قبله (أو أسبوع إذا ما في قبله)
+    const checks = list.map((c, i) => {
+      const prev = list[i - 1];
+      const theo = perDay * (prev ? daysBetween(prev.created_at, c.created_at) : 7);
+      return { date: dayOf(c.created_at), delta: Number(c.delta) || 0, theo, pct: theo > 0 ? Math.round((-(Number(c.delta) || 0) / theo) * 100) : 0 };
+    });
+    const last = checks[checks.length - 1] || null;
+    const recent = checks.filter((c) => c.date >= olvSDay(today, -30) && c.theo > 0);
+    const drift = recent.length >= 2 ? Math.round(recent.reduce((t, c) => t + c.pct, 0) / recent.length) : null;
+    return {
+      id: g.id, name: g.name, unit: g.unit || "", perDay, usedY: uY.get(g.id) || 0, boughtY: bought.get(g.id) || 0,
+      stock: Number.isFinite(stock) ? stock : null, value7: used7 * (price || 0), price,
+      daysLeft: Number.isFinite(stock) && stock > 0 ? olvSR(stock / perDay, 1) : 0,
+      bad: !Number.isFinite(stock) || stock < 0, lastCount: last, countedToday: !!last && last.date === today, drift,
+    };
+  }).filter(Boolean);
+  items.sort((a, b) => (b.value7 - a.value7) || (b.perDay - a.perDay));
+  const pick = items.slice(0, top);
+  const due = pick.filter((x) => !x.countedToday);
+  // أصناف بتنباع بس ما إلها وصفة: ما بتنخصم من المخزون أبداً
+  const withRecipe = new Set((recipes || []).map((r) => r.product_id));
+  const noRecipe = (sales7 || []).filter((s) => s.product_id && !withRecipe.has(s.product_id) && Number(s.qty) > 0)
+    .sort((a, b) => Number(b.qty) - Number(a.qty)).map((s) => ({ name: s.product_name || "صنف", qty: Number(s.qty) }));
+  return { today, items: pick, due, noRecipe, countKeys: pick.map((x) => "ingredient:" + x.id) };
+}
+function olvSmartStockText(r) {
+  if (!r || !r.items.length) return "ما لقيت مواد إلها وصفات انباعت آخر أسبوع، فما بقدر أعمل تقرير مخزون. حطّ وصفات للأصناف من «بطاقة المادة».";
+  const q = (x) => olvSR(x, Math.abs(x) < 10 ? 2 : 0);
+  const L = [`تقرير المخزون (أهم ${r.items.length} مواد بتنصرف عنا):`];
+  r.items.forEach((x) => {
+    let t = `• ${x.name}: انصرف مبارح ${q(x.usedY)} ${x.unit}${x.boughtY ? `، وانشرى ${q(x.boughtY)}` : ""}. `;
+    if (x.bad) t += `بالنظام ${x.stock == null ? "؟" : q(x.stock)}: سالب، يعني لازم ينعدّ.`;
+    else t += `باقي ${q(x.stock)} ${x.unit} = ${x.daysLeft < 1 ? "أقل من يوم" : x.daysLeft + " يوم"}.`;
+    if (x.lastCount) {
+      const d = x.lastCount.delta;
+      t += x.countedToday ? ` انعدّ اليوم: ${Math.abs(d) < 1e-6 ? "مطابق" : (d < 0 ? "ناقص " : "زايد ") + q(Math.abs(d))}.`
+        : ` آخر جرد ${x.lastCount.date.slice(5).split("-").reverse().join("/")}${Math.abs(x.lastCount.pct) >= 5 ? ` (${x.lastCount.pct > 0 ? "ناقص" : "زايد"} ${Math.abs(x.lastCount.pct)}% من المبيع)` : " (مطابق تقريباً)"}.`;
+    }
+    if (x.drift != null && Math.abs(x.drift) >= 10) t += x.drift > 0 ? ` ⚠️ بالعادة بتنقص ${x.drift}% أكتر من الوصفة: يا في هدر، يا الوصفة أقل من الحقيقة.` : ` الوصفة غالباً أكبر من الحقيقة بـ ${-x.drift}%.`;
+    L.push(t);
+  });
+  if (r.noRecipe.length) L.push(`⚠️ في ${r.noRecipe.length} صنف انباع آخر أسبوع بدون وصفة، فما بينخصم من المخزون: ${r.noRecipe.slice(0, 4).map((x) => `${x.name} (${Math.round(x.qty)})`).join("، ")}${r.noRecipe.length > 4 ? "…" : ""}.`);
+  const bad = r.items.filter((x) => x.bad).length;
+  if (r.due.length) L.push(`عدّ هدول ${r.due.length} اليوم (5 دقايق) من «جرد هالمواد»${bad ? `، وأولهم السالبين (${bad})` : ""}. كل ما تعدّ أكتر بصير أدق بالحساب وبكشف الهدر لحالي.`);
+  else L.push("كلهم انعدّوا اليوم، يعطيك العافية.");
+  return L.join("\n");
+}
+async function olvSmartLoadStock(db, today) {
+  const ok = (r) => { if (r.error) throw r.error; return r.data || []; };
+  const yd = olvSDay(today, -1);
+  const [sales7, salesY, recipes, ingredients, buysY, counts] = await Promise.all([
+    db.rpc("bot_item_sales", { p_from: olvSDay(today, -7) + "T00:00:00Z", p_to: today + "T00:00:00Z" }).then(ok),
+    db.rpc("bot_item_sales", { p_from: yd + "T00:00:00Z", p_to: today + "T00:00:00Z" }).then(ok),
+    db.from("product_ingredients").select("product_id, ingredient_id, quantity").limit(5000).then(ok),
+    db.from("ingredients").select("id, name, unit, unit_price, current_stock").limit(3000).then(ok),
+    db.from("purchases").select("ingredient_id, quantity, created_at").gte("created_at", yd + "T00:00:00Z").lt("created_at", today + "T00:00:00Z").limit(2000).then(ok).catch(() => []),
+    db.from("stock_movements").select("item_id, delta, stock_after, created_at").eq("reason", "count").eq("item_kind", "ingredient").gte("created_at", olvSDay(today, -45) + "T00:00:00Z").limit(3000).then(ok).catch(() => []),
+  ]);
+  return olvSmartStockDaily({ ingredients, recipes, sales7, salesY, buysY, counts, today });
+}
+
 // ---------- 9) كشف التلاعب ----------
 // exposure: صفوف bot_staff_exposure (profile_id null = المجموع)، profiles: [{id, full_name, role}]
 const OLV_SMART_KIND = { short: "عجز الدرج", late_void: "إلغاء طلبات بعد ما اندفعت", item_void: "إلغاء أصناف من الطلبات", discount: "الخصومات" };
@@ -209,13 +295,14 @@ function olvSmartFraudText(f, max = 5) {
 
 // ---------- 5) خطة الصبح: أهم 3 ----------
 // كل مصدر بيعطي اقتراحات بعلامة أهمية، وبناخد أعلى 3 (واحد من كل نوع)
-function olvSmartPlan({ highAlerts = 0, runout, fraud, menu, drawerShortYesterday = 0, dues = [], forecast } = {}) {
+function olvSmartPlan({ highAlerts = 0, runout, fraud, menu, drawerShortYesterday = 0, dues = [], forecast, stock } = {}) {
   const c = [];
   if (highAlerts > 0) c.push({ s: 85, t: "alerts", text: `راجع ${highAlerts} ${highAlerts === 1 ? "تنبيه مهم" : "تنبيهات مهمة"} عندي (اكبس عليّ).`, href: "" });
   if (runout && runout.soon.length) {
     const x = runout.soon[0];
     c.push({ s: x.daysLeft <= 1 ? 92 : x.daysLeft <= 3 ? 72 : 45, t: "stock", text: `اطلب ${x.name} اليوم: بيكفي ${x.daysLeft < 1 ? "أقل من يوم" : x.daysLeft + " يوم"}${runout.soon.length > 1 ? ` (و${runout.soon.length - 1} مواد كمان قربت)` : ""}.`, href: "purchase-orders.html" });
   }
+  if (stock && stock.due && stock.due.length) c.push({ s: stock.due.some((x) => x.bad) ? 64 : 52, t: "count", text: `عدّ أهم ${stock.due.length} مواد اليوم (5 دقايق): ${stock.due.slice(0, 3).map((x) => x.name).join("، ")}${stock.due.length > 3 ? "…" : ""}.`, href: "stock-count.html?only=" + stock.due.map((x) => "ingredient:" + x.id).join(",") });
   if (drawerShortYesterday >= 3) c.push({ s: 78, t: "drawer", text: `الدرج مبارح كان ناقص ${olvSMoney(drawerShortYesterday)} دينار: عدّه اليوم قدام الكاشير آخر الشفت.`, href: "cash-register.html" });
   if (fraud && fraud.flags.length) { const r = fraud.flags[0]; c.push({ s: 70, t: "fraud", text: `انتبه للإلغاءات والعجز لما ${r.name} بالدوام (${r.label} ${r.lift}× أكتر).`, href: "leakage.html" }); }
   (dues || []).slice(0, 1).forEach((d) => c.push({ s: d.days <= 0 ? 66 : 58, t: "due", text: `«${d.name}» ${olvSMoney(d.amount)} مستحق ${d.days <= 0 ? "اليوم" : d.days === 1 ? "بكرا" : "بعد " + d.days + " أيام"}.`, href: "expenses.html" }));
