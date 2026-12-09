@@ -56,6 +56,7 @@
     if (typeof olvLiveLoad !== "function") await need("live-watch.js");
     if (typeof olvBrainCashier !== "function") await need("bot-brain.js");
     if (typeof olvPredPace !== "function") await need("bot-predict.js");
+    if (typeof olvSmartWhy !== "function") await need("bot-smart.js");
   }
 
 
@@ -164,6 +165,12 @@
   #olv-bot-panel .bp-goal .bar i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--olive),var(--gold));transition:width .8s cubic-bezier(.22,1,.36,1);}
   #olv-bot-panel .bp-goal.hit .bar i{background:linear-gradient(90deg,#ec4899,#f97316);}
   #olv-bot-panel .bp-goal small{color:var(--muted);font-size:11.5px;}
+  #olv-bot-panel .bp-plan{background:var(--ink-3);border:1px solid color-mix(in srgb,var(--gold) 35%,var(--hair));border-radius:12px;padding:9px 11px;margin-bottom:10px;}
+  #olv-bot-panel .bp-plan h4{display:flex;align-items:center;gap:6px;margin:0 0 6px;font-size:13.5px;}
+  #olv-bot-panel .bp-plan h4 .icon{width:16px;height:16px;flex:none;color:var(--gold);}
+  #olv-bot-panel .bp-plan ol{margin:0;padding-inline-start:20px;font-size:13px;line-height:1.6;}
+  #olv-bot-panel .bp-plan li{margin:2px 0;}
+  #olv-bot-panel .bp-plan a{color:var(--paper);text-decoration:underline;text-decoration-color:var(--hair);text-underline-offset:3px;}
   #olv-bot-panel .bp-fc{display:flex;align-items:flex-start;gap:8px;font-size:12.5px;color:var(--muted);margin:-2px 2px 10px;line-height:1.55;}
   #olv-bot-panel .bp-fc .icon,#olv-bot-panel .bp-tasks h4 .icon,#olv-bot-panel .bp-week h4 .icon{width:16px;height:16px;flex:none;}
   #olv-bot-panel .bp-tasks{border:1px solid var(--hair);border-radius:16px;padding:10px 12px;margin-bottom:10px;background:var(--ink-2);}
@@ -567,7 +574,7 @@
       if (mine.length > 6) html += `<a class="bp-more" href="audit.html">+${mine.length - 6} ملاحظات كمان</a>`;
       if (others) html += `<small style="display:block;color:var(--muted);font-size:12.5px;margin:2px 0 8px;">وفي ${others} ملاحظات بأقسام ثانية، بتلاقيهم بالمدقق الكامل.</small>`;
     }
-    html += `<div class="bp-sugg"><button type="button">تقرير الأسبوع</button><button type="button">شو تعلّمت عنا؟</button><button type="button">قديش بعنا اليوم؟</button><button type="button">شو أهم شي لازم أصلّحه هون؟</button><button type="button">اشرحلي أرقام ${area ? esc(AREA_LABEL[area]) : "المحل"} ببساطة</button></div><div class="bp-chat"></div>`;
+    html += `<div class="bp-sugg"><button type="button">خطة اليوم</button><button type="button">ليش المبيعات هيك؟</button><button type="button">هندسة المنيو</button><button type="button">شو رح يخلص؟</button><button type="button">مين بيلغي كتير؟</button><button type="button">تقرير الأسبوع</button><button type="button">شو تعلّمت عنا؟</button><button type="button">قديش بعنا اليوم؟</button><button type="button">شو أهم شي لازم أصلّحه هون؟</button><button type="button">اشرحلي أرقام ${area ? esc(AREA_LABEL[area]) : "المحل"} ببساطة</button></div><div class="bp-chat"></div>`;
     body.innerHTML = html;
     requestAnimationFrame(() => { const i = body.querySelector(".bp-score i"); if (i) i.style.width = score + "%"; });
     panel.querySelector(".bp-h small").textContent = "فحصت " + pageName() + (area ? " (" + AREA_LABEL[area] + ")" : "") + " · آخر 30 يوم";
@@ -714,7 +721,7 @@
   function liveHtml() {
     let h = "";
     if (dayMood && dayMood.text) h += `<div class="bp-day">${icon("sparkle")}<span>${esc(dayMood.text)}</span></div>`;
-    h += goalsHtml() + forecastHtml() + learnedHtml();
+    h += planHtml() + goalsHtml() + forecastHtml() + learnedHtml();
     const act = liveActive();
     if (act.length) {
       h += `<div class="bp-live"><h4><i></i>تنبيهات هلأ <small style="color:var(--muted);font-weight:600">(${act.length})</small></h4>${act.slice(0, 5).map((a) =>
@@ -801,6 +808,7 @@
       return;
     }
     if (weeklyNudge(d, h)) return;
+    if (planNudge(d, h)) return;
     if (forecastNudge(d, h)) return;
     if (dayMood && ["record", "great", "slow"].includes(dayMood.state)) {
       const mk = "olv_live_mood_" + d.today + "_" + dayMood.state;
@@ -810,7 +818,8 @@
         if (dayMood.state === "record") { feel("love", 2600); hearts(8); pulse("hop", 600); }
         else if (dayMood.state === "great") { feel("happy", 2000); pulse("hop", 600); }
         else feel("curious", 1600);
-        speak(dayMood.text, 7000);
+        if (dayMood.state === "slow") { say._fixLabel = "اكبس وبقلّك ليش"; speak(dayMood.text + " بدك أعرف ليش؟", 9000, "fix"); say._fix = async () => { await openPanel(); ask("ليش المبيعات هيك اليوم؟"); }; }
+        else speak(dayMood.text, 7000);
       }
     }
   }
@@ -1048,7 +1057,7 @@
   const PENDING = ["olv_bot_cmd", PAY_KEY, INV_KEY];
   const CAM_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/></svg>`;
   let lastD = null;
-  const brain = { days: null, prices: null, stock: null, low: null, at: 0, buys: null, habits: null, rhythm: null, drawer: null };
+  const brain = { days: null, prices: null, stock: null, low: null, at: 0, buys: null, habits: null, rhythm: null, drawer: null, smart: null, smartP: null };
   async function brainAlerts(db, d) {
     const slow = !brain.at || Date.now() - brain.at > 30 * 60e3; // الأسعار والمخزون كل نص ساعة بيكفي
     const [days, prices, stock] = await Promise.all([
@@ -1064,7 +1073,103 @@
     brain.low = stock ? olvBrainLowStock({ items: stock, today: d.today }) : null;
     if (brain.low) out.push(brain.low);
     try { out.push(...await predictAlerts(db, d, days, slow)); } catch (e) { console.warn("[olv-bot] التوقّع:", e); }
+    try { out.push(...await smartAlerts(db, d)); } catch (e) { console.warn("[olv-bot] الأذكى:", e); }
     return out;
+  }
+
+  // ---- أذكى (bot-smart.js): ليش؟، هندسة المنيو، خطة اليوم، متى بتخلص المواد، كشف التلاعب ----
+  // الثقيل (30 يوم) بينحفظ نص ساعة بالجهاز عشان ما يتعاد مع كل صفحة. قراءة بس.
+  const SMART_KEY = "olv_bot_smart_v1";
+  async function smartData(db, td, force) {
+    const c = readJ(SMART_KEY, null);
+    if (!force && c && c.today === td && Date.now() - c.at < 30 * 60e3) return (brain.smart = c);
+    if (brain.smartP) return brain.smartP;
+    brain.smartP = olvSmartLoad(db, td).then((x) => { writeJ(SMART_KEY, x); brain.smart = x; return x; }).finally(() => { brain.smartP = null; });
+    return brain.smartP;
+  }
+  async function smartAlerts(db, d) {
+    const sm = await smartData(db, d.today).catch(() => brain.smart);
+    if (!sm || !sm.runout) return [];
+    // بس اللي بيخلص خلال يومين (الباقي بخطة اليوم وبـ«شو رح يخلص؟»). التلاعب ما بيطلع كتنبيه بصوت: بس لما تسأل
+    const urgent = sm.runout.soon.filter((x) => x.daysLeft <= 2);
+    if (!urgent.length) return [];
+    const names = urgent.slice(0, 3).map((x) => x.name).join("، ");
+    return [{ key: `runout:${d.today}:${urgent.length}`, sev: "mid", area: "cost", title: "رح تخلص قريب",
+      label: names + (urgent.length > 3 ? "…" : ""), sub: urgent.slice(0, 3).map((x) => `${x.name}: بيكفي ${x.daysLeft < 1 ? "أقل من يوم" : x.daysLeft + " يوم"}`).join(" · "),
+      text: `${urgent.length === 1 ? urgent[0].name + " رح تخلص" : urgent.length + " مواد رح يخلصوا"} خلال يومين حسب البيع (${names}). بدك أجهزلك طلبية؟`,
+      fix: { text: "جهّز طلبية من «تجهيز طلبية»", href: "purchase-orders.html" }, href: "purchase-orders.html" }];
+  }
+  function yShort(d) {
+    const y = new Date(Date.parse(d.today + "T12:00:00Z") - 864e5).toISOString().slice(0, 10);
+    return -(d.closings || []).filter((c) => String(c.closing_date) === y && Number(c.difference) < 0).reduce((t, c) => t + Number(c.difference), 0);
+  }
+  function planItems() {
+    const sm = brain.smart;
+    if (!lastD || !sm || typeof olvSmartPlan !== "function") return [];
+    return olvSmartPlan({ highAlerts: liveActive().filter((a) => a.sev === "high").length, runout: sm.runout, fraud: sm.fraud, menu: sm.menu,
+      drawerShortYesterday: yShort(lastD), dues: sm.dues });
+  }
+  // نص الخطة اللي بينحكى بصوت: بدون أسماء موظفين (ممكن حدا جنب الجهاز)
+  const planSay = (x) => (x.t === "fraud" ? "في إشارة على الإلغاءات أو عجز الدرج، اسألني «مين بيلغي كتير؟»." : x.text);
+  function planHtml() {
+    const items = planItems();
+    if (!items.length) return "";
+    return `<div class="bp-plan"><h4>${icon("sparkle")}<span>خطة اليوم: أهم ${items.length === 1 ? "شي" : items.length + " أشياء"}</span></h4><ol>${items.map((x) =>
+      `<li>${x.href ? `<a href="${esc(x.href)}">${esc(planSay(x))}</a>` : esc(planSay(x))}</li>`).join("")}</ol></div>`;
+  }
+  function planNudge(d, h) {
+    if (!(h >= 6 && h < 15)) return false;
+    const k = "olv_smart_plan_" + d.today;
+    if (localStorage.getItem(k)) return false;
+    const items = planItems();
+    if (!items.length) return false;
+    localStorage.setItem(k, "1");
+    feel("curious", 1600); pulse("nod", 700);
+    speak("خطة اليوم: " + items.map((x, i) => (i + 1) + ") " + planSay(x)).join(" "), 12000, "must");
+    return true;
+  }
+  async function whyNow() {
+    await ensureLive();
+    if (!lastD) await watch(true);
+    const db = window.supabaseClient, d = lastD;
+    if (!d) throw new Error("ما قدرت أجيب أرقام اليوم");
+    if (!brain.days) brain.days = await olvBrainLoadDays(db, d.today);
+    const nowMin = Math.round((Date.now() - Date.parse(d.today + "T00:00:00Z")) / 60000);
+    return olvSmartLoadWhy(db, { today: d.today, nowMin, todaySales: d.todaySales, days: brain.days, names: d.names });
+  }
+  async function smartCommand(q, opts) {
+    const kind = /(ليش|ليه|شو السبب|سبب).{0,25}(مبيع|البيع|اليوم|قليل|نازل|طالع|هيك|كتير)/.test(q) ? "why"
+      : /(هندسة|أصناف رابحة|اصناف رابحة|رابح|خاسر|غلّي|ارفع سعر|أرفع سعر|أسعار المنيو|اسعار المنيو|شو أغلّي|شو اغلي)/.test(q) ? "menu"
+      : /خط(ة|ه) (اليوم|الصبح)|شو (لازم )?(أعمل|اعمل) اليوم/.test(q) ? "plan"
+      : /(يخلص|يخلصوا|بيخلص|رح تخلص|نفاد|خلصت)/.test(q) ? "runout"
+      : /(تلاعب|سرق|بيلغي|بيلغوا|يلغي|مين.{0,15}(إلغاء|الغاء|عجز)|(عجز|إلغاء|الغاء).{0,15}مين)/.test(q) ? "fraud" : null;
+    if (!kind) return false;
+    bubble("me", q);
+    const w = bubble("ai", kind === "why" ? "عم قارن اليوم بنفس اليوم من آخر 4 أسابيع…" : "عم حلّل آخر 30 يوم…");
+    busy("think");
+    try {
+      await ensureLive();
+      let text = "", say = true, spoken = "";
+      if (kind === "why") { const r = await whyNow(); text = r ? r.text : "لسا ما في أيام كفاية لأقارن."; }
+      else {
+        const sm = await smartData(window.supabaseClient, today(), kind === "runout");
+        if (kind === "menu") text = olvSmartMenuText(sm.menu);
+        else if (kind === "runout") text = olvSmartRunoutText(sm.runout) + (sm.runout.soon.length ? "\nاكبس «جهّزلي طلبية» وبحضّرلك ياها." : "");
+        else if (kind === "fraud") { text = olvSmartFraudText(sm.fraud); say = false; } // أسماء موظفين: كتابة بس، بلا صوت
+        else {
+          const items = planItems();
+          text = items.length ? "خطة اليوم:\n" + items.map((x, i) => `${i + 1}) ${x.text}`).join("\n") : "ما في شي مستعجل اليوم، يومك سهل.";
+          spoken = items.length ? "خطة اليوم: " + items.map((x) => planSay(x)).join(" ") : text; // بالصوت بدون أسماء
+        }
+      }
+      w.textContent = text;
+      if (say && (opts.voice || prefs().voice === "always")) speakAloud(spoken || text.split("\n").slice(0, 3).join(". "));
+      show(base); feel(kind === "fraud" && /انتبه/.test(text) ? "worried" : "happy", 1400); pulse("nod", 600);
+    } catch (e) {
+      w.classList.add("err"); w.textContent = "ما قدرت أحلّل هلأ: " + ((e && e.message) || e);
+      show(base); feel("sad", 1400);
+    }
+    return true;
   }
 
   // ---- بيتعلّم لحاله وبيتوقّع (bot-predict.js) ----
@@ -1322,6 +1427,7 @@
       feel("happy", 1400); pulse("nod", 600);
       return true;
     }
+    if (await smartCommand(q, opts)) return true;
     if (/تقرير (ال)?(اسبوع|أسبوع)/.test(q)) { const w = await showWeekly(q); if (w && (opts.voice || prefs().voice === "always")) speakAloud(w.lines.join(". ") + ". " + w.tip); return true; }
     const tm = q.match(/^\s*(ضيف|أضف|اضف|حط|سجّل|سجل|ذكرني|ذكّرني)\s*(لي|لل)?\s*(مهمة|مهمه|ب|إني|اني)\s*:?\s*(.{2,})$/);
     if (tm && /مهم|ذك/.test(tm[0])) {
