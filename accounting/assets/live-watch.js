@@ -71,10 +71,24 @@ function olvLiveAlerts(d) {
 }
 
 // التنبيهات الجديدة بس (اللي ما انحكت قبل) + تنظيف المحفوظ الأقدم من 7 أيام
+// «الموضوع» ثابت لنفس الشغلة: بنشيل التاريخ والعدّاد من آخر المفتاح (مثلاً cashier_voids:2026-12-09:5 → cashier_voids)
+// حتى ما يرجع يحكي نفس الشي كل ما زاد إلغاء واحد أو كل يوم جديد.
+const OLV_LIVE_SLOW = /^(low_stock|restock|runout|drawer|debt|stock_daily)\b/; // أشياء بطيئة: مرة كل 3 أيام بيكفي
+const OLV_LIVE_DATED = /:\d{4}-\d{2}-\d{2}/;
+function olvLiveTopic(key) { return String(key).replace(/:\d{4}-\d{2}-\d{2}/g, "").replace(/:\d+$/, ""); }
+// مفتاح «تمام شفته» و«أنا صح»: بدون العدّاد (وبدون التاريخ للأشياء البطيئة)، فما بترجع لما يزيد الرقم
+function olvLiveStable(key) { const t = olvLiveTopic(key); return OLV_LIVE_SLOW.test(t) ? t : String(key).replace(/:\d+$/, ""); }
+// قديش لازم يستنى قبل ما يعيد نفس الموضوع بصوت
+function olvLiveHold(key, sev) {
+  const t = olvLiveTopic(key);
+  if (OLV_LIVE_SLOW.test(t)) return 3 * 864e5;
+  if (!OLV_LIVE_DATED.test(key)) return 7 * 864e5; // غلط محدّد (دفعة مكررة، تاريخ غلط...): مرة بالأسبوع
+  return sev === "high" ? 3 * 3600e3 : 20 * 3600e3; // شي بيخص اليوم: مرة باليوم (والمهم كل 3 ساعات)
+}
 function olvLiveFresh(alerts, seen, now = Date.now()) {
   const keep = {};
   Object.keys(seen || {}).forEach((k) => { if (now - seen[k] < 7 * 864e5) keep[k] = seen[k]; });
-  const fresh = alerts.filter((a) => !keep[a.key]);
+  const fresh = alerts.filter((a) => { const at = keep[olvLiveTopic(a.key)] || keep[a.key]; return !at || now - at > olvLiveHold(a.key, a.sev); });
   return { fresh, seen: keep };
 }
 

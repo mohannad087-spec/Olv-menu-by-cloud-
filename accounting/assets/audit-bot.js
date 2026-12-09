@@ -646,7 +646,7 @@
       if (mine.length > 6) html += `<a class="bp-more" href="audit.html">+${mine.length - 6} ملاحظات كمان</a>`;
       if (others) html += `<small style="display:block;color:var(--muted);font-size:12.5px;margin:2px 0 8px;">وفي ${others} ملاحظات بأقسام ثانية، بتلاقيهم بالمدقق الكامل.</small>`;
     }
-    html += `<div class="bp-sugg"><button type="button">خطة اليوم</button><button type="button">ليش المبيعات هيك؟</button><button type="button">هندسة المنيو</button><button type="button">شو رح يخلص؟</button><button type="button">مين بيلغي كتير؟</button><button type="button">تقرير الأسبوع</button><button type="button">شو تعلّمت عنا؟</button><button type="button">قديش بعنا اليوم؟</button><button type="button">شو أهم شي لازم أصلّحه هون؟</button><button type="button">اشرحلي أرقام ${area ? esc(AREA_LABEL[area]) : "المحل"} ببساطة</button></div><div class="bp-chat"></div>`;
+    html += `<div class="bp-sugg"><button type="button">خطة اليوم</button><button type="button">جرد اليوم</button><button type="button">ليش المبيعات هيك؟</button><button type="button">هندسة المنيو</button><button type="button">شو رح يخلص؟</button><button type="button">مين بيلغي كتير؟</button><button type="button">تقرير الأسبوع</button><button type="button">شو تعلّمت عنا؟</button><button type="button">قديش بعنا اليوم؟</button><button type="button">شو أهم شي لازم أصلّحه هون؟</button><button type="button">اشرحلي أرقام ${area ? esc(AREA_LABEL[area]) : "المحل"} ببساطة</button></div><div class="bp-chat"></div>`;
     body.innerHTML = html;
     requestAnimationFrame(() => { const i = body.querySelector(".bp-score i"); if (i) i.style.width = score + "%"; });
     panel.querySelector(".bp-h small").textContent = "فحصت " + pageName() + (area ? " (" + AREA_LABEL[area] + ")" : "") + " · آخر 30 يوم";
@@ -753,7 +753,7 @@
       const bi = e.target.closest("[data-bign]");
       if (bi) { const f = bi.closest(".bp-f"); markIgnore(bi, { k: bi.dataset.bign, t: bi.dataset.t, label: ((f && f.dataset.ftitle) ? f.dataset.ftitle + ": " : "") + (bi.closest(".bp-r").dataset.label || "") }); return; }
       const lr = e.target.closest("[data-lright]");
-      if (lr) { const a = liveAlerts.find((x) => x.key === lr.dataset.lright); markIgnore(lr, { k: "live:" + lr.dataset.lright, t: "right", label: a ? a.title + ": " + a.label : lr.dataset.lright }, null, lr.dataset.lright); return; }
+      if (lr) { const a = liveAlerts.find((x) => x.key === lr.dataset.lright); markIgnore(lr, { k: "live:" + olvLiveStable(lr.dataset.lright), t: "right", label: a ? a.title + ": " + a.label : lr.dataset.lright }, null, lr.dataset.lright); return; }
       const tk = e.target.closest("[data-task]");
       if (tk) { toggleTask(tk.dataset.task); return; }
       const td = e.target.closest("[data-tdel]");
@@ -783,7 +783,11 @@
   function liveActive() {
     const dis = readJ(DIS_KEY, {});
     const ign = new Set(ignList().map((x) => x.k));
-    return liveAlerts.filter((a) => !dis[a.key] && !ign.has("live:" + a.key));
+    const now = Date.now();
+    return liveAlerts.filter((a) => {
+      const st = olvLiveStable(a.key), at = dis[st] || dis[a.key];
+      return !(at && now - at < Math.max(olvLiveHold(a.key, a.sev), 20 * 3600e3)) && !ign.has("live:" + a.key) && !ign.has("live:" + st);
+    });
   }
   function baseFromLive() {
     if (liveActive().some((a) => a.sev === "high")) return "worried";
@@ -805,7 +809,7 @@
     const dis = readJ(DIS_KEY, {});
     const now = Date.now();
     Object.keys(dis).forEach((k) => { if (now - dis[k] > 7 * 864e5) delete dis[k]; });
-    dis[key] = now;
+    dis[olvLiveStable(key)] = now;
     writeJ(DIS_KEY, dis);
     learnDismiss(key);
     setMood(baseFromLive() || "idle");
@@ -843,7 +847,7 @@
   function react(d, bl) {
     const active = liveActive();
     let { fresh, seen } = olvLiveFresh(active, readJ(SEEN_KEY, {}));
-    fresh.forEach((a) => { seen[a.key] = Date.now(); });
+    fresh.forEach((a) => { seen[olvLiveTopic(a.key)] = Date.now(); });
     writeJ(SEEN_KEY, seen);
     const nb = baseFromLive();
     const badge = showBadge();
@@ -881,6 +885,7 @@
     }
     if (weeklyNudge(d, h)) return;
     if (planNudge(d, h)) return;
+    if (stockNudge(d, h)) return;
     if (forecastNudge(d, h)) return;
     if (dayMood && ["record", "great", "slow"].includes(dayMood.state)) {
       const mk = "olv_live_mood_" + d.today + "_" + dayMood.state;
@@ -1131,7 +1136,7 @@
   const PENDING = ["olv_bot_cmd", PAY_KEY, INV_KEY];
   const CAM_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/></svg>`;
   let lastD = null;
-  const brain = { days: null, prices: null, stock: null, low: null, at: 0, buys: null, habits: null, rhythm: null, drawer: null, smart: null, smartP: null };
+  const brain = { days: null, prices: null, stock: null, low: null, at: 0, buys: null, habits: null, rhythm: null, drawer: null, smart: null, smartP: null, stockD: null };
   async function brainAlerts(db, d) {
     const slow = !brain.at || Date.now() - brain.at > 30 * 60e3; // الأسعار والمخزون كل نص ساعة بيكفي
     const [days, prices, stock] = await Promise.all([
@@ -1161,7 +1166,29 @@
     brain.smartP = olvSmartLoad(db, td).then((x) => { writeJ(SMART_KEY, x); brain.smart = x; return x; }).finally(() => { brain.smartP = null; });
     return brain.smartP;
   }
+  // تقرير المخزون اليومي: بينحفظ ساعتين بالجهاز (وبيتجدد فوراً لما تطلبه)
+  const STOCKD_KEY = "olv_bot_stockd_v1";
+  async function stockData(db, td, force) {
+    const c = readJ(STOCKD_KEY, null);
+    if (!force && c && c.today === td && Date.now() - c.at < 2 * 3600e3) return (brain.stockD = c.r);
+    const r = await olvSmartLoadStock(db, td);
+    writeJ(STOCKD_KEY, { today: td, at: Date.now(), r });
+    return (brain.stockD = r);
+  }
+  const countHref = (r) => "stock-count.html?only=" + encodeURIComponent((r.due.length ? r.due : r.items).map((x) => "ingredient:" + x.id).join(","));
+  function stockNudge(d, h) {
+    if (!(h >= 9 && h < 16) || !brain.stockD || !brain.stockD.due.length) return false;
+    const k = "olv_stockd_said_" + d.today;
+    if (localStorage.getItem(k)) return false;
+    localStorage.setItem(k, "1");
+    feel("curious", 1600); pulse("nod", 700);
+    say._fixLabel = "شوف التقرير";
+    speak(`تقرير المخزون جاهز: ${brain.stockD.due.length} مواد مهمة لازم تنعدّ اليوم (5 دقايق).`, 10000, "fix");
+    say._fix = async () => { await openPanel(); ask("جرد اليوم"); };
+    return true;
+  }
   async function smartAlerts(db, d) {
+    await stockData(db, d.today).catch(() => brain.stockD);
     const sm = await smartData(db, d.today).catch(() => brain.smart);
     if (!sm || !sm.runout) return [];
     // بس اللي بيخلص خلال يومين (الباقي بخطة اليوم وبـ«شو رح يخلص؟»). التلاعب ما بيطلع كتنبيه بصوت: بس لما تسأل
@@ -1181,7 +1208,7 @@
     const sm = brain.smart;
     if (!lastD || !sm || typeof olvSmartPlan !== "function") return [];
     return olvSmartPlan({ highAlerts: liveActive().filter((a) => a.sev === "high").length, runout: sm.runout, fraud: sm.fraud, menu: sm.menu,
-      drawerShortYesterday: yShort(lastD), dues: sm.dues });
+      drawerShortYesterday: yShort(lastD), dues: sm.dues, stock: brain.stockD });
   }
   // نص الخطة اللي بينحكى بصوت: بدون أسماء موظفين (ممكن حدا جنب الجهاز)
   const planSay = (x) => (x.t === "fraud" ? "في إشارة على الإلغاءات أو عجز الدرج، اسألني «مين بيلغي كتير؟»." : x.text);
@@ -1212,19 +1239,26 @@
     return olvSmartLoadWhy(db, { today: d.today, nowMin, todaySales: d.todaySales, days: brain.days, names: d.names });
   }
   async function smartCommand(q, opts) {
-    const kind = /(ليش|ليه|شو السبب|سبب).{0,25}(مبيع|البيع|اليوم|قليل|نازل|طالع|هيك|كتير)/.test(q) ? "why"
+    const kind = /(تقرير|جرد).{0,8}(المخزون|المواد|اليوم)|^\s*(جرد|الجرد)\s*$|شو (انصرف|صرفنا|استهلكنا)/.test(q) ? "stock"
+      : /(ليش|ليه|شو السبب|سبب).{0,25}(مبيع|البيع|اليوم|قليل|نازل|طالع|هيك|كتير)/.test(q) ? "why"
       : /(هندسة|أصناف رابحة|اصناف رابحة|رابح|خاسر|غلّي|ارفع سعر|أرفع سعر|أسعار المنيو|اسعار المنيو|شو أغلّي|شو اغلي)/.test(q) ? "menu"
       : /خط(ة|ه) (اليوم|الصبح)|شو (لازم )?(أعمل|اعمل) اليوم/.test(q) ? "plan"
       : /(يخلص|يخلصوا|بيخلص|رح تخلص|نفاد|خلصت)/.test(q) ? "runout"
       : /(تلاعب|سرق|بيلغي|بيلغوا|يلغي|مين.{0,15}(إلغاء|الغاء|عجز)|(عجز|إلغاء|الغاء).{0,15}مين)/.test(q) ? "fraud" : null;
     if (!kind) return false;
     bubble("me", q);
-    const w = bubble("ai", kind === "why" ? "عم قارن اليوم بنفس اليوم من آخر 4 أسابيع…" : "عم حلّل آخر 30 يوم…");
+    const w = bubble("ai", kind === "why" ? "عم قارن اليوم بنفس اليوم من آخر 4 أسابيع…" : kind === "stock" ? "عم قارن المبيع بالموجود…" : "عم حلّل آخر 30 يوم…");
     busy("think");
     try {
       await ensureLive();
       let text = "", say = true, spoken = "";
+      let link = null;
       if (kind === "why") { const r = await whyNow(); text = r ? r.text : "لسا ما في أيام كفاية لأقارن."; }
+      else if (kind === "stock") {
+        const r = await stockData(window.supabaseClient, today(), true);
+        text = olvSmartStockText(r);
+        if (r.items.length) link = { href: countHref(r), text: r.due.length ? `جرد هالمواد هلأ (${r.due.length})` : "افتح الجرد" };
+      }
       else {
         const sm = await smartData(window.supabaseClient, today(), kind === "runout");
         if (kind === "menu") text = olvSmartMenuText(sm.menu);
@@ -1237,6 +1271,7 @@
         }
       }
       w.textContent = text;
+      if (link) { const a = document.createElement("a"); a.className = "bp-more"; a.href = link.href; a.textContent = link.text; a.style.display = "block"; a.style.marginTop = "6px"; w.appendChild(a); }
       if (say && (opts.voice || prefs().voice === "always")) speakAloud(spoken || text.split("\n").slice(0, 3).join(". "));
       show(base); feel(kind === "fraud" && /انتبه/.test(text) ? "worried" : "happy", 1400); pulse("nod", 600);
     } catch (e) {

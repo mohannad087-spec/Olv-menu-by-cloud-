@@ -83,6 +83,10 @@
     background:var(--ink-3); border:1px solid var(--hair); border-radius:14px; color:var(--paper); font-family:'Tajawal',sans-serif;}
   .sc-search input:focus{outline:2px solid var(--gold); outline-offset:1px;}
   .sc-chips{display:flex; flex-wrap:wrap; gap:8px; margin-bottom:8px;}
+  .sc-daily{display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin:0 0 10px; padding:10px 12px; border-radius:12px; background:color-mix(in srgb, var(--gold) 10%, var(--ink-2)); border:1px solid color-mix(in srgb, var(--gold) 35%, var(--hair)); font-size:13.5px; line-height:1.6;}
+  .sc-daily span{display:flex; align-items:center; gap:6px;}
+  .sc-daily .icon{width:16px; height:16px; color:var(--gold); flex:none;}
+  .sc-daily a{color:var(--gold); font-weight:700; font-size:13px;}
   .sc-chip{display:inline-flex; align-items:center; gap:7px; min-height:40px; padding:0 14px; border-radius:999px; border:1px solid var(--hair);
     background:var(--ink-2); color:var(--paper); font:inherit; font-size:13.5px; cursor:pointer; transition:transform .08s var(--ease);}
   .sc-chip .n{color:var(--muted); font-size:12px; font-weight:700; font-variant-numeric:tabular-nums;}
@@ -201,6 +205,7 @@
         <button class="sc-chip" type="button" id="only-left" aria-pressed="false">اللي لسا ما انعدّ بس</button>
         <button class="sc-linkbtn" type="button" id="toggle-all"></button>
       </div>
+      <div class="sc-daily" id="sc-daily" hidden></div>
       <div id="sc-list"><p class="sc-empty">جاري التحميل...</p></div>
 
       <div class="sc-summary">
@@ -248,6 +253,8 @@
     let items = [];           // { key, kind, id, name, unit, cat, stock, cost }
     let counts = {};          // key -> النص المكتوب بالخانة
     let kindFilter = "all", onlyLeft = false;
+    // ?only=ingredient:id,... : «جرد اليوم» من الرفيق، بيعرض أهم المواد بس
+    const onlyKeys = new Set((new URLSearchParams(location.search).get("only") || "").split(",").map((x) => x.trim()).filter(Boolean));
     const openCats = new Set();
 
     const fmtQty = (n) => Number(n || 0).toLocaleString("en-US", { maximumFractionDigits: 3 });
@@ -293,7 +300,7 @@
     function visibleItems() {
       const q = $("sc-q").value;
       // بحث بالكلمات (معس بطيخ = معسل مزايا بطيخ)، وبيشمل اسم القسم
-      return items.filter((i) => kindOk(i) && olvSearchMatch(i.name + " " + i.cat, q) && (!onlyLeft || parsedCount(i.key) === null));
+      return items.filter((i) => (!onlyKeys.size || onlyKeys.has(i.key)) && kindOk(i) && olvSearchMatch(i.name + " " + i.cat, q) && (!onlyLeft || parsedCount(i.key) === null));
     }
     const catOrder = () => [...OLV_ING_CATS.map((c) => c.name)];
     function sortCats(cats) {
@@ -311,6 +318,7 @@
       $("kind-chips").innerHTML = [["all", "الكل"], ["ingredient", "المواد الخام"], ["supply", "المستلزمات"]].map(([k, l]) =>
         `<button class="sc-chip" type="button" data-kind="${k}" aria-pressed="${kindFilter === k}">${l} <span class="n">${n(k)}</span></button>`).join("");
       $("only-left").setAttribute("aria-pressed", String(onlyLeft));
+      $("kind-chips").hidden = onlyKeys.size > 0; // «جرد اليوم»: قائمة قصيرة، ما في داعي للتصنيف
     }
 
     function lineHtml(it) {
@@ -381,7 +389,7 @@
         const d = c - it.stock;
         if (Math.abs(d) > 0.0005) { nd++; val += d * it.cost; }
       });
-      const total = items.filter(kindOk).length;
+      const total = items.filter((i) => kindOk(i) && (!onlyKeys.size || onlyKeys.has(i.key))).length;
       $("sc-n").textContent = n; $("p-n").textContent = n;
       $("p-of").textContent = `من ${total}`;
       $("p-bar").style.width = (total ? Math.min(100, (n / total) * 100) : 0) + "%";
@@ -523,6 +531,11 @@
       loadDraft();
       try {
         await loadItems();
+        if (onlyKeys.size) {
+          const n = items.filter((i) => onlyKeys.has(i.key)).length;
+          $("sc-daily").hidden = false;
+          $("sc-daily").innerHTML = `<span>${olvIcon("sparkle")}<b>جرد اليوم:</b> أهم ${n} مواد بتنصرف عنا. عدّهم واكبس «حفظ الجرد».</span><a href="stock-count.html">اعرض كل المواد</a>`;
+        }
         render();
       } catch (err) {
         olvShowError($("err"), err);

@@ -84,6 +84,24 @@ test("olvLiveFresh: بيرجّع الجديد بس وبينظّف القديم",
   assert.deepEqual(Object.keys(r.seen), ["a"]);
 });
 
+test("ما بيعيد نفس الموضوع لما يزيد العدّاد أو ييجي يوم جديد", () => {
+  assert.equal(L.olvLiveTopic("cashier_voids:2026-12-09:5"), "cashier_voids");
+  assert.equal(L.olvLiveTopic("low_stock:2026-12-09:3"), "low_stock");
+  assert.equal(L.olvLiveTopic("exp_spike:2026-12-09:cat1"), "exp_spike:cat1");
+  assert.equal(L.olvLiveTopic("drawer_diff:abc|2026-12-09|-4.5"), "drawer_diff:abc|2026-12-09|-4.5");
+  assert.equal(L.olvLiveStable("cashier_voids:2026-12-09:6"), "cashier_voids:2026-12-09");
+  assert.equal(L.olvLiveStable("low_stock:2026-12-10:4"), "low_stock");
+  const seen = { cashier_voids: now - 3600e3, low_stock: now - 30 * 3600e3, quiet: now - 4 * 3600e3, "dup:x": now - 2 * 864e5 };
+  const r = plain(L.olvLiveFresh([
+    { key: "cashier_voids:2026-12-09:6", sev: "mid" }, // انحكى قبل ساعة: لا
+    { key: "low_stock:2026-12-10:4", sev: "low" },     // بطيء، انحكى قبل 30 ساعة: لا (3 أيام)
+    { key: "quiet:2026-12-09:14", sev: "high" },       // مهم، قبل 4 ساعات: آه
+    { key: "dup:x", sev: "mid" },                      // غلط محدّد قبل يومين: لا (أسبوع)
+    { key: "pace:2026-12-09:low", sev: "mid" },        // جديد: آه
+  ], seen, now));
+  assert.deepEqual(r.fresh.map((x) => x.key), ["quiet:2026-12-09:14", "pace:2026-12-09:low"]);
+});
+
 test("مزاج اليوم: أعلى من العادة لنفس الوقت، ورقم قياسي، وهادي", () => {
   const past = { "2026-11-29": [[600, 100], [1200, 200]], "2026-11-22": [[600, 100], [1200, 200]] };
   const sale = (v, m) => ({ status: "completed", cash_amount: v, created_at: new Date(Date.parse(today + "T00:00:00Z") + m * 60000).toISOString() });
