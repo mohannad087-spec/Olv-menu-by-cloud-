@@ -100,6 +100,16 @@ test("عقل الرفيق (bot-brain.js) قراءة بس، والرفيق ما �
   assert.match(bot, /need\("bot-predict\.js"\)/);
   assert.match(bot, /need\("bot-alive\.js"\)/);
   assert.match(fs.readFileSync(path.join(ROOT, "accounting", "assets", "bot-alive.js"), "utf8"), /prefers-reduced-motion/);
+  // bot-smart.js: قراءة بس، والـ rpc الوحيد المسموح هو دوال القراءة الثلاث (schema-bot-smart.sql)
+  const smart = fs.readFileSync(path.join(ROOT, "accounting", "assets", "bot-smart.js"), "utf8");
+  for (const w of [".insert(", ".update(", ".delete(", ".upsert("]) assert.ok(!smart.includes(w), "bot-smart فيه " + w);
+  const rpcs = [...smart.matchAll(/\.rpc\("([a-z_]+)"/g)].map((m) => m[1]);
+  assert.ok(rpcs.length > 0);
+  for (const r of rpcs) assert.ok(["bot_item_sales", "bot_cashier_stats", "bot_staff_exposure"].includes(r), "rpc مش مسموح: " + r);
+  assert.match(bot, /need\("bot-smart\.js"\)/);
+  const sql = fs.readFileSync(path.join(ROOT, "accounting", "schema-bot-smart.sql"), "utf8");
+  for (const r of ["bot_item_sales", "bot_cashier_stats", "bot_staff_exposure"]) assert.match(sql, new RegExp("revoke execute on function public\\." + r + "[^;]*from public, anon"));
+  assert.ok(!/security definer/i.test(sql), "دوال الرفيق لازم تضل security invoker");
   for (const w of [".insert(", ".update(", ".delete(", ".upsert(", ".rpc("]) assert.ok(!bot.includes(w), "audit-bot فيه " + w);
   // الأوامر بتعبّي النموذج بس: ما في كبس على زر الحفظ
   assert.ok(!/save-btn["']?\)?\.click\(|payment-form[^\n]*\.(submit|requestSubmit)\(/.test(bot));
