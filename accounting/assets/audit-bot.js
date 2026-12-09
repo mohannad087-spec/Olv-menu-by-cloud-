@@ -60,6 +60,8 @@
   }
 
 
+  // ملمس فرو/بشرة: ضجيج SVG ناعم (feTurbulence) بيتحط فوق لون الراس. rgb بين 0 و 1، a = قوّته
+  const FUR = (rgb, a) => `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='60'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.3 0.32' numOctaves='3' seed='7'/%3E%3CfeColorMatrix values='0 0 0 0 ${rgb.split(" ")[0]} 0 0 0 0 ${rgb.split(" ")[1]} 0 0 0 0 ${rgb.split(" ")[2]} 0 0 0 ${a} 0'/%3E%3C/filter%3E%3Crect width='60' height='60' filter='url(%23f)'/%3E%3C/svg%3E")`;
   const PANEL_CSS = `
   #olv-bot-say{position:fixed;z-index:46;max-width:220px;padding:9px 13px;border-radius:14px;background:var(--ink-2);color:var(--paper);border:1px solid var(--hair);box-shadow:0 10px 30px rgba(20,16,60,.18);font:600 13.5px/1.5 Tajawal,sans-serif;direction:rtl;pointer-events:none;opacity:0;transform:translateY(6px) scale(.96);transition:opacity .25s,transform .3s cubic-bezier(.34,1.56,.64,1);}
   #olv-bot-say.on{opacity:1;transform:none;}
@@ -295,6 +297,76 @@
   #olv-bot .acc-crown{left:17px;top:-17px;width:34px;transform:rotate(-6deg);}
   #olv-bot .acc-bow{left:40px;top:-8px;width:26px;transform:rotate(18deg);}
   #olv-bot .acc-phones{left:-5px;top:-4px;width:78px;}
+  #olv-bot .acc-balloons{right:-8px;top:-60px;width:32px;transform-origin:50% 100%;animation:nbSwing 3.4s ease-in-out infinite;}
+  /* ---- الشخصيات: إضاءة وظلال وملمس (فرو/بشرة) وعيون بقزحية ولمعة ---- */
+  #olv-bot .nb-skin-b,#olv-bot .nb-skin-f{position:absolute;inset:0;pointer-events:none;}
+  #olv-bot .nb-skin-f{z-index:1;}
+  #olv-bot .nb-skin-b svg,#olv-bot .nb-skin-f svg,#olv-bot .nb-skin-f span{position:absolute;overflow:visible;}
+  #olv-bot:not([data-skin="robot"]) .nb-ear{display:none;}
+  #olv-bot:not([data-skin="robot"]) .nb-screen{background:transparent;box-shadow:none;}
+  #olv-bot:not([data-skin="robot"]) .nb-screen::after{display:none;}
+  #olv-bot:not([data-skin="robot"]){--glow:transparent;}
+  #olv-bot:not([data-skin="robot"]) .nb-base{height:9px;bottom:6px;background:radial-gradient(closest-side,rgba(30,25,70,.38),rgba(30,25,70,0));box-shadow:0 0 0 1.5px color-mix(in srgb,var(--ring) 40%,transparent),0 0 12px color-mix(in srgb,var(--ring) 35%,transparent);}
+  #olv-bot:where(:not([data-skin="robot"])) .nb-eye{width:11px;height:13px;top:10px;border-radius:50%;background:radial-gradient(circle at 50% 56%,#080504 0 33%,var(--iris,#5b3a1e) 37% 66%,color-mix(in srgb,var(--iris,#5b3a1e) 45%,#000) 72% 100%);box-shadow:0 1px 1.5px rgba(0,0,0,.35),inset 0 2px 1.5px rgba(0,0,0,.35);}
+  #olv-bot:where(:not([data-skin="robot"])) .nb-eye.l{left:13px;} #olv-bot:where(:not([data-skin="robot"])) .nb-eye.r{right:13px;}
+  #olv-bot:not([data-skin="robot"]) .nb-eye::after,#olv-bot:not([data-skin="robot"]) .nb-eye::before{content:"";position:absolute;border-radius:50%;background:#fff;opacity:0;transition:opacity .2s;}
+  #olv-bot:not([data-skin="robot"]) .nb-eye::after{left:2px;top:2.2px;width:4px;height:4px;}
+  #olv-bot:not([data-skin="robot"]) .nb-eye::before{right:2.2px;bottom:2.6px;width:1.8px;height:1.8px;}
+  #olv-bot:not([data-skin="robot"]):is([data-mood="idle"],[data-mood="curious"],[data-mood="surprised"],[data-mood="worried"],[data-mood="sad"],[data-mood="scared"],[data-mood="nervous"],[data-mood="peek"],[data-mood="think"],[data-mood="shock"]) .nb-eye::after{opacity:.95;}
+  #olv-bot:not([data-skin="robot"]):is([data-mood="idle"],[data-mood="curious"],[data-mood="surprised"],[data-mood="worried"],[data-mood="sad"],[data-mood="scared"],[data-mood="nervous"],[data-mood="peek"],[data-mood="think"],[data-mood="shock"]) .nb-eye::before{opacity:.75;}
+  #olv-bot:not([data-skin="robot"]) .nb-blush{filter:blur(1.8px);}
+  #olv-bot:not([data-skin="robot"]) .nb-gloss{filter:blur(3px);opacity:.55;}
+  /* جرو */
+  #olv-bot[data-skin="pup"]{--eye:#2b1a10;--iris:#7a4a22;}
+  #olv-bot[data-skin="pup"] .nb-shell{background:${FUR("0.42 0.24 0.08", ".5")} 0 0/34px 34px,radial-gradient(120% 110% at 32% 22%,#ffe7bd 0%,#f2b96a 42%,#cf8a3a 82%,#a8682a 100%);background-blend-mode:multiply,normal;box-shadow:inset -7px -9px 14px rgba(110,55,10,.32),inset 4px 5px 10px rgba(255,240,210,.65),0 10px 22px rgba(80,40,10,.25);}
+  #olv-bot[data-skin="pup"] .nb-screen{background:radial-gradient(64% 60% at 50% 86%,#fff7ea 0 62%,#f3dcb6 90%,rgba(243,220,182,0) 100%);}
+  #olv-bot[data-skin="pup"] .sk-pup-ears{left:-12px;top:4px;width:92px;transform-origin:50% 10%;transition:transform .4s cubic-bezier(.34,1.56,.64,1);filter:drop-shadow(0 2px 2px rgba(60,30,5,.3));}
+  #olv-bot[data-skin="pup"]:is([data-mood="happy"],[data-mood="love"],[data-mood="laugh"],[data-mood="surprised"]) .sk-pup-ears{transform:translateY(-3px) scaleY(.9);}
+  #olv-bot[data-skin="pup"]:is([data-mood="sad"],[data-mood="worried"],[data-mood="pout"]) .sk-pup-ears{transform:translateY(3px) scaleY(1.08);}
+  #olv-bot[data-skin="pup"] .sk-pup-face{left:19px;top:36px;width:30px;filter:drop-shadow(0 1px .6px rgba(90,50,20,.25));}
+  #olv-bot[data-skin="pup"] .sk-tongue{opacity:0;transition:opacity .2s;}
+  #olv-bot[data-skin="pup"]:is([data-mood="happy"],[data-mood="love"],[data-mood="laugh"]) .sk-tongue{opacity:1;}
+  #olv-bot[data-skin="pup"] .sk-spot{left:40px;top:5px;width:17px;height:13px;border-radius:50% 60% 50% 50%;background:radial-gradient(circle at 40% 40%,#a8642c,#8a4f1f);opacity:.55;filter:blur(.4px);}
+  #olv-bot[data-skin="pup"] .sk-brows{left:18px;top:19px;width:5px;height:3px;border-radius:50%;background:#e9b277;box-shadow:27px 0 0 #e9b277;opacity:.9;}
+  #olv-bot[data-skin="pup"]:not(.talking):not(:is([data-mood="surprised"],[data-mood="shock"],[data-mood="yawn"],[data-mood="chomp"],[data-mood="laugh"])) .nb-mouth{display:none;}
+  /* ولد */
+  #olv-bot[data-skin="boy"]{--eye:#2a2140;--iris:#6b4423;}
+  #olv-bot[data-skin="boy"] .nb-shell{background:${FUR("0.55 0.3 0.18", ".05")} 0 0/26px 26px,radial-gradient(120% 110% at 32% 28%,#ffead6 0%,#f7cfa8 45%,#e5a87c 80%,#c98657 100%);background-blend-mode:multiply,normal;box-shadow:inset -7px -9px 14px rgba(150,75,35,.28),inset 4px 5px 10px rgba(255,245,230,.6),0 10px 22px rgba(80,40,20,.22);}
+  #olv-bot[data-skin="boy"] .sk-boy-ears{left:-8px;top:26px;width:84px;filter:drop-shadow(0 1px 1px rgba(120,60,30,.3));}
+  #olv-bot[data-skin="boy"] .sk-boy-cap{left:-6px;top:-14px;width:80px;filter:drop-shadow(0 2px 2px rgba(80,30,10,.3));}
+  #olv-bot[data-skin="boy"] .sk-freckles{left:15px;top:38px;width:38px;height:4px;background:radial-gradient(circle,#b8703f 1px,transparent 1.3px) 0 0/5px 4px;opacity:.55;}
+  #olv-bot[data-skin="boy"] .sk-nose{left:31px;top:34px;width:6px;height:4px;border-radius:50%;background:radial-gradient(circle at 50% 30%,rgba(255,255,255,.5),rgba(190,110,70,.45));}
+  #olv-bot[data-skin="boy"] .nb-screen{top:16px;}
+  #olv-bot[data-skin="boy"] .nb-mouth{opacity:1;}
+  #olv-bot[data-skin="boy"] .nb-blush{background:#f08080;opacity:.45;}
+  /* بسّة */
+  #olv-bot[data-skin="cat"]{--eye:#2f2a4a;--iris:#d69a1c;}
+  #olv-bot[data-skin="cat"] .nb-eye{--iris:#d69a1c;}
+  #olv-bot[data-skin="cat"] .nb-shell{background:${FUR("0.3 0.27 0.45", ".42")} 0 0/30px 30px,radial-gradient(120% 110% at 32% 22%,#fbfaff 0%,#d6d0ea 45%,#a69ec8 85%,#8a82b0 100%);background-blend-mode:multiply,normal;box-shadow:inset -7px -9px 14px rgba(60,50,110,.3),inset 4px 5px 10px rgba(255,255,255,.85),0 10px 22px rgba(40,30,90,.22);}
+  #olv-bot[data-skin="cat"] .nb-screen{background:radial-gradient(58% 54% at 50% 88%,#fdfcff 0 62%,#e7e3f5 90%,rgba(231,227,245,0) 100%);}
+  #olv-bot[data-skin="cat"] .sk-cat-ears{left:-6px;top:-12px;width:80px;transform-origin:50% 100%;transition:transform .35s cubic-bezier(.34,1.56,.64,1);filter:drop-shadow(0 1px 1.5px rgba(40,30,90,.3));}
+  #olv-bot[data-skin="cat"] .sk-cat-tufts{left:-8px;top:40px;width:84px;}
+  #olv-bot[data-skin="cat"]:is([data-mood="sad"],[data-mood="worried"],[data-mood="scared"],[data-mood="pout"]) .sk-cat-ears{transform:scaleY(.7) translateY(6px);}
+  #olv-bot[data-skin="cat"] .sk-cat-face{left:4px;top:34px;width:60px;}
+  #olv-bot[data-skin="cat"]:not(.talking):not(:is([data-mood="surprised"],[data-mood="shock"],[data-mood="yawn"],[data-mood="chomp"],[data-mood="laugh"])) .nb-mouth{display:none;}
+  #olv-bot[data-skin="cat"] .sk-cat-stripes{left:19px;top:3px;width:30px;filter:blur(.3px);}
+  /* فنجان قهوة */
+  #olv-bot[data-skin="cup"]{--eye:#5b3a20;--iris:#7a4a2a;}
+  #olv-bot[data-skin="cup"] .nb-shell{border-radius:12px 12px 44% 44%/12px 12px 50% 50%;background:linear-gradient(90deg,#d9d5ec 0%,#ffffff 26%,#fbfaff 48%,#ecE9f6 70%,#c4bfdc 100%);box-shadow:inset -5px -7px 12px rgba(60,60,110,.2),inset 0 -2px 0 rgba(255,255,255,.7),0 6px 10px rgba(30,30,80,.18);}
+  #olv-bot[data-skin="cup"] .sk-cup-saucer{left:-11px;top:53px;width:90px;filter:drop-shadow(0 3px 3px rgba(30,30,80,.22));}
+  #olv-bot[data-skin="cup"] .nb-skin-b{z-index:0;}
+  #olv-bot[data-skin="cup"] .sk-cup-handle{right:-14px;top:18px;width:20px;filter:drop-shadow(1px 2px 1.5px rgba(30,30,80,.25));}
+  #olv-bot[data-skin="cup"] .sk-cup-top{left:0;top:-6px;width:68px;}
+  #olv-bot[data-skin="cup"] .sk-steam{left:14px;top:-30px;width:40px;opacity:.85;filter:blur(.7px);animation:skSteam 2.6s ease-in-out infinite;}
+  #olv-bot[data-skin="cup"] .sk-band{left:3px;right:3px;top:47px;height:5px;background:linear-gradient(90deg,#4f46e5,#8b5cf6 50%,#4f46e5);border-radius:3px;opacity:.9;box-shadow:0 1px 0 rgba(255,255,255,.6) inset;}
+  #olv-bot[data-skin="cup"] .sk-shine{left:7px;top:10px;width:5px;height:30px;border-radius:4px;background:linear-gradient(180deg,rgba(255,255,255,.95),rgba(255,255,255,0));filter:blur(.6px);}
+  #olv-bot[data-skin="cup"] .nb-screen{top:12px;}
+  #olv-bot[data-skin="cup"] .nb-mouth{opacity:1;}
+  #olv-bot[data-skin="cup"] .nb-gloss{display:none;}
+  #olv-bot[data-skin="cup"] .nb-base{opacity:0;}
+  #olv-bot[data-skin="cup"] .nb-acc{transform:translateY(-6px);}
+  @keyframes skSteam{0%,100%{transform:translateY(0);opacity:.75}50%{transform:translateY(-4px);opacity:.35}}
+  @media (prefers-reduced-motion:reduce){#olv-bot .acc-balloons,#olv-bot[data-skin="cup"] .sk-steam{animation:none;}#olv-bot .sk-pup-ears,#olv-bot .sk-cat-ears{transition:none;}}
   @keyframes nbSwing{0%,100%{transform:rotate(7deg)}50%{transform:rotate(-7deg)}}
   #olv-bot.drop .nb-base{box-shadow:0 0 0 3px var(--gold),0 0 26px var(--gold);}
   #olv-bot.drop::after{content:"فلّت الفاتورة";position:absolute;bottom:100%;left:50%;transform:translateX(-50%);white-space:nowrap;background:var(--ink-2);color:var(--paper);border:1px solid var(--hair);border-radius:10px;padding:4px 8px;font:700 12px Tajawal,sans-serif;direction:rtl;}
@@ -304,13 +376,13 @@
   const HEART = `<svg viewBox="0 0 24 24" width="100%" height="100%"><path fill="#ff6fa8" d="M12 21s-7.5-4.6-9.6-9.2C.8 8.2 3 4.5 6.6 4.5c2.1 0 3.6 1.2 5.4 3.2 1.8-2 3.3-3.2 5.4-3.2 3.6 0 5.8 3.7 4.2 7.3C19.5 16.4 12 21 12 21z"/></svg>`;
   const BODY = `<span class="nb-stage"><span class="nb-bob"><span class="nb-head">
       <span class="nb-ear l"></span><span class="nb-ear r"></span>
-      <span class="nb-shell"></span>
+      <span class="nb-skin-b" aria-hidden="true"></span><span class="nb-shell"></span>
       <span class="nb-screen"><span class="nb-face">
         <span class="nb-eye l"><i>${HEART}</i></span><span class="nb-eye r"><i>${HEART}</i></span>
         <span class="nb-blush l"></span><span class="nb-blush r"></span>
         <span class="nb-mouth"></span><span class="nb-dots"><b></b><b></b><b></b></span>
       </span></span>
-      <span class="nb-gloss"></span><span class="nb-acc" aria-hidden="true"></span>
+      <span class="nb-gloss"></span><span class="nb-skin-f" aria-hidden="true"></span><span class="nb-acc" aria-hidden="true"></span>
     </span></span><span class="nb-base"></span></span>
     <span class="nb-zzz">z z</span><span class="nb-hearts"></span><span class="bdg"></span>`;
 
@@ -998,6 +1070,7 @@
     }
     if (panel) { panel.querySelector(".bp-name").textContent = botName(); panel.setAttribute("aria-label", botName()); }
     applySeason();
+    applySkin();
   }
   function toggleSettings() {
     const set = panel.querySelector(".bp-set"), body = panel.querySelector(".bp-b");
@@ -1007,6 +1080,7 @@
     const p = prefs();
     const seg = (key, opts) => `<div class="bp-seg" data-k="${key}">${opts.map(([v, l]) => `<button type="button" data-v="${v}" aria-pressed="${String(p[key] || opts[0][0]) === v}">${l}</button>`).join("")}</div>`;
     set.innerHTML = `
+      <div><span class="l" style="display:block;font-weight:700;font-size:13.5px;margin-bottom:6px;">شكله</span>${seg("skin", Object.entries(SKINS).map(([k, v]) => [k, v.label]))}<small>كلهم بنفس المشاعر والحركات والصوت.</small></div>
       <div><label class="l" for="bp-nm">اسمه</label><input type="text" id="bp-nm" maxlength="20" placeholder="المدقق الذكي" value="${esc(p.name || "")}"></div>
       <div><span class="l" style="display:block;font-weight:700;font-size:13.5px;margin-bottom:6px;">لونه</span><div class="bp-sw">${COLORS.map(([c, l]) => `<button type="button" style="--c:${c}" data-c="${c}" aria-label="${l}" title="${l}" aria-pressed="${(p.color || COLORS[0][0]) === c}"></button>`).join("")}</div></div>
       <div><span class="l" style="display:block;font-weight:700;font-size:13.5px;margin-bottom:6px;">كثرة الحكي</span>${seg("talk", [["normal", "عادي"], ["chatty", "حكواتي"], ["quiet", "قليل الحكي"]])}<small>«قليل الحكي» بيحكي التنبيهات المهمة والتذكيرات بس.</small></div>
@@ -1014,7 +1088,7 @@
       <div><span class="l" style="display:block;font-weight:700;font-size:13.5px;margin-bottom:6px;">صوته</span>${seg("voiceName", VOICES)}<button type="button" class="bp-try" data-try>${SPEAKER_SVG}<span>اسمع صوته</span></button><small>صوت بشري طبيعي بلهجتنا (بدو نت). «صوت الجهاز» بيشتغل بدون نت بس بيطلع آلي.</small></div>
       <div class="bp-row2"><div><label class="l" for="bp-gd">هدف مبيعات اليوم</label><input type="number" id="bp-gd" min="0" step="10" inputmode="numeric" value="${esc(p.goalDay || "")}" placeholder="مثلاً 400"></div><div><label class="l" for="bp-gm">هدف الشهر</label><input type="number" id="bp-gm" min="0" step="100" inputmode="numeric" value="${esc(p.goalMonth || "")}" placeholder="مثلاً 12000"></div></div>
       <small style="margin-top:-8px">بالدينار. لما نوصل الهدف بيحتفل، وبتشوف وين وصلنا كل ما تفتحه. فاضي = بدون هدف.</small>
-      <div><span class="l" style="display:block;font-weight:700;font-size:13.5px;margin-bottom:6px;">شو يلبس</span>${seg("season", [["auto", "تلقائي"], ["crown", "تاج"], ["bow", "فيونكة"], ["headphones", "سماعات"], ["summer", "نظارة"], ["winter", "طاقية صوف"], ["eid", "طاقية العيد"], ["ramadan", "فانوس"], ["off", "بدون"]])}<small>«تلقائي» بيلبس لحاله حسب المناسبة: فانوس برمضان، طاقية العيد، طاقية صوف بالشتا، نظارة بالصيف، وتاج بيوم قياسي.</small></div>
+      <div><span class="l" style="display:block;font-weight:700;font-size:13.5px;margin-bottom:6px;">شو يلبس</span>${seg("season", [["auto", "تلقائي"], ["crown", "تاج"], ["bow", "فيونكة"], ["headphones", "سماعات"], ["balloons", "بالونات"], ["summer", "نظارة"], ["winter", "طاقية صوف"], ["eid", "طاقية العيد"], ["ramadan", "فانوس"], ["off", "بدون"]])}<small>«تلقائي» بيلبس لحاله حسب المناسبة: فانوس برمضان، طاقية العيد، طاقية صوف بالشتا، نظارة بالصيف، وتاج بيوم قياسي.</small></div>
       <div><span class="l" style="display:block;font-weight:700;font-size:13.5px;margin-bottom:6px;">أصواته الصغيرة</span>${seg("sfx", [["on", "شغّالة"], ["off", "مطفية"]])}<small>ضحكة لما تدغدغه، تنهيدة لما يزهق، «واو» لما ينصدم. خفيفة وواطية.</small></div>
       ${mutedHtml()}
       ${ignoredHtml()}
@@ -1031,7 +1105,7 @@
       if (um) { writeJ(LEARN_KEY, learnLog().filter((x) => x.type !== um.dataset.unmute)); um.remove(); feel("happy", 900); return; }
       const ug = e.target.closest("[data-unign]");
       if (ug) { markIgnore(ug, null, ug.dataset.unign); return; }
-      if (sb) { const k = sb.parentElement.dataset.k; savePrefs({ [k]: sb.dataset.v }); sb.parentElement.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === sb))); feel("happy", 900); if (k === "voiceName") speakAloud("أهلين، هيك صار صوتي.", true); return; }
+      if (sb) { const k = sb.parentElement.dataset.k; savePrefs({ [k]: sb.dataset.v }); sb.parentElement.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === sb))); feel("happy", 900); if (k === "voiceName") speakAloud("أهلين، هيك صار صوتي.", true); if (k === "skin") { feel("love", 1600); hearts(4); pulse("hop", 600); } return; }
       if (e.target.closest("[data-try]")) { speakAloud(`أهلين، أنا ${botName()}. هيك صوتي، شو رأيك؟ إذا بدك صوت تاني اختار من فوق.`, true); feel("happy", 1500); return; }
       if (e.target.closest("[data-done]")) toggleSettings();
     };
@@ -1571,10 +1645,37 @@
     winter: { label: "الشتا", svg: `<svg class="acc-beanie" viewBox="0 0 60 30"><circle cx="30" cy="5" r="5" fill="#f8fafc"/><path d="M8 26C8 12 18 7 30 7s22 5 22 19z" fill="#6366f1"/><path d="M14 13l6 13M24 9l3 17M36 9l-3 17M46 13l-6 13" stroke="#818cf8" stroke-width="2"/><rect x="5" y="22" width="50" height="8" rx="4" fill="#4338ca"/></svg>` },
     summer: { label: "الصيف", svg: `<svg class="acc-shades" viewBox="0 0 56 18"><path d="M3 4h20l-2 9a4 4 0 0 1-4 3h-8a4 4 0 0 1-4-3zM33 4h20l-2 9a4 4 0 0 1-4 3h-8a4 4 0 0 1-4-3z" fill="#1e1b4b" stroke="#f97316" stroke-width="1.6"/><path d="M23 6c2-1.5 8-1.5 10 0" stroke="#f97316" stroke-width="2" fill="none"/><path d="M7 7l5 0M37 7l5 0" stroke="#a5b4fc" stroke-width="1.6" stroke-linecap="round"/></svg>` },
   };
+  // ---- شكله: المالك بيختار الشخصية (كلها تصاميم أصلية). نفس العيون والمشاعر والحركات على الكل ----
+  // كل شخصية = ألوان للراس والوجه (CSS حسب data-skin) + طبقة ورا الراس (دينين، ذيل…) + طبقة قدّام (أنف، شعر، قبعة…).
+  const SKINS = {
+    robot: { label: "روبوت", b: "", f: "" },
+    pup: { label: "جرو",
+      b: `<svg class="sk-pup-ears" viewBox="0 0 92 60"><defs><linearGradient id="skpe" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6e3a12"/><stop offset=".5" stop-color="#9c5a26"/><stop offset="1" stop-color="#5e300d"/></linearGradient></defs><path d="M15 5C2 7-3 30 3 47c3 9 13 9 16 0 3-10 3-25 8-36z" fill="url(#skpe)"/><path d="M77 5c13 2 18 25 12 42-3 9-13 9-16 0-3-10-3-25-8-36z" fill="url(#skpe)"/><path d="M13 12c-5 7-7 21-4 31M79 12c5 7 7 21 4 31" stroke="#4a2408" stroke-width="1.4" fill="none" stroke-linecap="round" opacity=".7"/><path d="M8.5 22c-1.6 6-1.4 13 .4 19M83.5 22c1.6 6 1.4 13-.4 19M16 18c-1 5-1 9 0 13M76 18c1 5 1 9 0 13" stroke="#c9884a" stroke-width=".9" fill="none" stroke-linecap="round" opacity=".55"/></svg>`,
+      f: `<svg class="sk-pup-face" viewBox="0 0 30 22"><defs><radialGradient id="skpn" cx=".38" cy=".3" r=".85"><stop offset="0" stop-color="#6b4a3a"/><stop offset=".55" stop-color="#1c110b"/><stop offset="1" stop-color="#070403"/></radialGradient></defs><path d="M9.2 4C9.2 1.4 12 .4 15 .4s5.8 1 5.8 3.6c0 2.6-3.4 5.2-5.8 5.2S9.2 6.6 9.2 4z" fill="url(#skpn)"/><ellipse cx="12.4" cy="2.4" rx="2.3" ry="1" fill="#fff" opacity=".6"/><path d="M13.2 5.5c.5.4 1 .4 1.4.1M15.4 5.6c.4.3.9.3 1.4-.1" stroke="#000" stroke-width=".7" opacity=".55" fill="none"/><path d="M15 9.2v3.2M15 12.4c-1.8 2.8-5.8 3-7.4.4M15 12.4c1.8 2.8 5.8 3 7.4.4" stroke="#2b1a10" stroke-width="1.3" fill="none" stroke-linecap="round"/><path class="sk-tongue" d="M12.4 14.4h5.2v3.6a2.6 2.6 0 0 1-5.2 0z" fill="#f472b6"/><path class="sk-tongue" d="M15 14.8v3.8" stroke="#db2777" stroke-width=".7"/><g fill="#6b3a14" opacity=".45"><circle cx="9" cy="10.6" r=".55"/><circle cx="7.4" cy="12" r=".55"/><circle cx="9.4" cy="12.8" r=".55"/><circle cx="21" cy="10.6" r=".55"/><circle cx="22.6" cy="12" r=".55"/><circle cx="20.6" cy="12.8" r=".55"/></g></svg><span class="sk-spot"></span><span class="sk-brows"></span>` },
+    boy: { label: "ولد مغامر",
+      b: `<svg class="sk-boy-ears" viewBox="0 0 84 24"><defs><radialGradient id="skbe" cx=".45" cy=".4" r=".7"><stop offset="0" stop-color="#f6c39b"/><stop offset="1" stop-color="#d08b5c"/></radialGradient></defs><ellipse cx="7" cy="12" rx="7" ry="9" fill="url(#skbe)"/><ellipse cx="77" cy="12" rx="7" ry="9" fill="url(#skbe)"/><path d="M5 7c3 2 4 7 2 11M79 7c-3 2-4 7-2 11" stroke="#b9714a" stroke-width="1.4" fill="none" stroke-linecap="round"/></svg>`,
+      f: `<svg class="sk-boy-cap" viewBox="0 0 80 40"><defs><linearGradient id="skbc" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fdba74"/><stop offset=".35" stop-color="#f97316"/><stop offset="1" stop-color="#c2410c"/></linearGradient><linearGradient id="skbh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5a3c28"/><stop offset="1" stop-color="#24160d"/></linearGradient></defs><path d="M9 31c0-15 13-25 31-25s31 10 31 25l-3 2.6c-1.6-4.6-4.6-7.4-7.6-8.6l-2.4 4.6-2.6-5.6-3.4 4.8-2.8-5.8-3.4 5.2-2.8-5.4-3 5.6-3.6-4.8-2.6 5.6c-3 1.2-6.4 4.2-8.4 8.4z" fill="url(#skbh)"/><path d="M14 26c0-13 12-21 26-21s26 8 26 21c-8-4-17-6-26-6s-18 2-26 6z" fill="url(#skbc)"/><path d="M40 5.6v14.4M27 8.2c-2 5-3 9-3 13.4M53 8.2c2 5 3 9 3 13.4" stroke="#9a3412" stroke-width=".8" fill="none" opacity=".55"/><ellipse cx="30" cy="11" rx="7" ry="2.6" fill="#fff" opacity=".28" transform="rotate(-14 30 11)"/><path d="M14 26c8-4 17-6 26-6s18 2 26 6l-1.4 3.4c-7.4-3-15.6-4.6-24.6-4.6s-17.2 1.6-24.6 4.6z" fill="#9a3412"/><path d="M15.6 25.4c8-3.6 16-5.4 24.4-5.4s16.4 1.8 24.4 5.4" stroke="#fed7aa" stroke-width=".7" stroke-dasharray="1.6 1.4" fill="none" opacity=".85"/><path d="M45 20.6c12 .6 22 3.6 30 8.4-1 3.4-4.4 4.4-8.6 3-7.4-3-14-4.8-21.4-5.4z" fill="#c2410c"/><path d="M47 22.4c10 .8 18 3.2 25 7" stroke="#fdba74" stroke-width=".7" fill="none" opacity=".6"/><circle cx="40" cy="5.8" r="2.1" fill="#9a3412"/><circle cx="40" cy="14" r="4.4" fill="#facc15" stroke="#a16207" stroke-width="1"/><path d="M38 14l1.5 1.5 3-3" stroke="#a16207" stroke-width="1.2" fill="none" stroke-linecap="round"/></svg><span class="sk-freckles"></span><span class="sk-nose"></span>` },
+    cat: { label: "بسّة",
+      b: `<svg class="sk-cat-ears" viewBox="0 0 80 34"><defs><linearGradient id="skce" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7c74a6"/><stop offset="1" stop-color="#b1aacf"/></linearGradient><linearGradient id="skci" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f472b6"/><stop offset="1" stop-color="#fbcfe8"/></linearGradient></defs><path d="M6 34 10 2l22 22z" fill="url(#skce)"/><path d="M74 34 70 2 48 24z" fill="url(#skce)"/><path d="M11 26 13 10l11 11z" fill="url(#skci)"/><path d="M69 26 67 10 56 21z" fill="url(#skci)"/><path d="M13 12l2 9M67 12l-2 9M15 13l3 7M65 13l-3 7" stroke="#fff" stroke-width=".6" opacity=".7"/></svg><svg class="sk-cat-tufts" viewBox="0 0 84 20"><path d="M6 2 0 9l5 1-4 6 7-3 1 5 4-8zM78 2l6 7-5 1 4 6-7-3-1 5-4-8z" fill="#c9c3e2"/></svg>`,
+      f: `<svg class="sk-cat-face" viewBox="0 0 60 26"><defs><radialGradient id="skcn" cx=".4" cy=".3" r=".8"><stop offset="0" stop-color="#fbcfe8"/><stop offset="1" stop-color="#db2777"/></radialGradient></defs><path d="M26.6 5.6c0-1 1.6-1.4 3.4-1.4s3.4.4 3.4 1.4c0 1-1.8 3-3.4 3.8-1.6-.8-3.4-2.8-3.4-3.8z" fill="url(#skcn)"/><ellipse cx="29" cy="5" rx="1.2" ry=".5" fill="#fff" opacity=".7"/><path d="M30 9.4v2.4M30 11.8c-1.6 2.2-4.4 2.2-5.4.4M30 11.8c1.6 2.2 4.4 2.2 5.4.4" stroke="#2f2a4a" stroke-width="1.2" fill="none" stroke-linecap="round"/><path d="M3 6.4l16 2.6M2 12l17 .8M4 17l15-3M41 9l16-2.6M41 12.8 58 12M41 14l15 3" stroke="#4b4470" stroke-width=".7" opacity=".5" stroke-linecap="round"/><g fill="#8a82b0" opacity=".5"><circle cx="21" cy="9" r=".5"/><circle cx="20" cy="11" r=".5"/><circle cx="39" cy="9" r=".5"/><circle cx="40" cy="11" r=".5"/></g></svg><svg class="sk-cat-stripes" viewBox="0 0 30 12"><path d="M15 1v9M8 2l2 7M22 2l-2 7" stroke="#8a82b0" stroke-width="2.4" stroke-linecap="round" opacity=".75"/></svg>` },
+    cup: { label: "فنجان قهوة",
+      b: `<svg class="sk-cup-saucer" viewBox="0 0 90 22"><defs><linearGradient id="sksa" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".6" stop-color="#e6e3f3"/><stop offset="1" stop-color="#bdb8d8"/></linearGradient></defs><ellipse cx="45" cy="12" rx="44" ry="9" fill="url(#sksa)"/><ellipse cx="45" cy="10" rx="30" ry="5" fill="#d9d5ec"/><path d="M8 11c10 4 64 4 74 0" stroke="#fff" stroke-width="1.2" fill="none" opacity=".8"/></svg><svg class="sk-cup-handle" viewBox="0 0 22 30"><defs><linearGradient id="skch" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#cfcbe4"/><stop offset=".5" stop-color="#ffffff"/><stop offset="1" stop-color="#bdb8d8"/></linearGradient></defs><path d="M2 4c12-2 18 4 18 11S14 28 2 26" fill="none" stroke="url(#skch)" stroke-width="6" stroke-linecap="round"/><path d="M4 5.6c9-1 13 4 13 9.4" fill="none" stroke="#fff" stroke-width="1.4" stroke-linecap="round" opacity=".8"/></svg>`,
+      f: `<svg class="sk-cup-top" viewBox="0 0 68 14"><defs><radialGradient id="skcc" cx=".5" cy=".5" r=".55"><stop offset="0" stop-color="#a0663a"/><stop offset=".7" stop-color="#7a4a2a"/><stop offset="1" stop-color="#4a2a16"/></radialGradient></defs><ellipse cx="34" cy="7" rx="32" ry="6.4" fill="#f4f2fb"/><ellipse cx="34" cy="7" rx="32" ry="6.4" fill="none" stroke="#c9c5df" stroke-width=".8"/><ellipse cx="34" cy="7.4" rx="27" ry="4.6" fill="url(#skcc)"/><path d="M34 10.6c-3.4-2.2-5.8-3.6-5.8-5.1 0-1.3 1.1-2 2.1-2 1.5 0 2.8 1 3.7 2.1.9-1.1 2.2-2.1 3.7-2.1 1 0 2.1.7 2.1 2 0 1.5-2.4 2.9-5.8 5.1z" fill="#f8e7cc"/><path d="M34 5v5" stroke="#c99a6a" stroke-width=".5"/><ellipse cx="22" cy="5.4" rx="4" ry=".9" fill="#fff" opacity=".35"/></svg><svg class="sk-steam" viewBox="0 0 40 26"><path d="M12 24c-4-5 4-8 0-13s4-8 0-11M28 24c-4-5 4-8 0-13s4-8 0-11" stroke="#c7c3dd" stroke-width="2.6" fill="none" stroke-linecap="round"/></svg><span class="sk-band"></span><span class="sk-shine"></span>` },
+  };
+  function applySkin() {
+    if (!bot) return;
+    const k = SKINS[prefs().skin] ? prefs().skin : "robot";
+    bot.dataset.skin = k;
+    const b = bot.querySelector(".nb-skin-b"), f = bot.querySelector(".nb-skin-f");
+    if (b) b.innerHTML = SKINS[k].b;
+    if (f) f.innerHTML = SKINS[k].f;
+  }
+
   // إكسسوارات بيختارها المالك (مش مناسبات)
   SEASONS.crown = { label: "تاج", svg: `<svg class="acc-crown" viewBox="0 0 40 24"><path d="M3 21 1 6l10 7 9-12 9 12 10-7-2 15z" fill="#facc15" stroke="#b45309" stroke-width="1.4" stroke-linejoin="round"/><rect x="3" y="18" width="34" height="5" rx="2" fill="#f59e0b"/><circle cx="20" cy="13" r="2.6" fill="#ec4899"/><circle cx="10" cy="16" r="1.8" fill="#6366f1"/><circle cx="30" cy="16" r="1.8" fill="#6366f1"/></svg>` };
   SEASONS.bow = { label: "فيونكة", svg: `<svg class="acc-bow" viewBox="0 0 36 20"><path d="M18 10 3 2c-3 4-3 12 0 16zM18 10l15-8c3 4 3 12 0 16z" fill="#ec4899" stroke="#be185d" stroke-width="1.3" stroke-linejoin="round"/><rect x="14" y="6" width="8" height="8" rx="3" fill="#f472b6" stroke="#be185d" stroke-width="1.3"/></svg>` };
   SEASONS.headphones = { label: "سماعات", svg: `<svg class="acc-phones" viewBox="0 0 80 50"><path d="M8 34C8 14 22 4 40 4s32 10 32 30" fill="none" stroke="#312e81" stroke-width="5" stroke-linecap="round"/><rect x="0" y="28" width="14" height="20" rx="6" fill="#6366f1" stroke="#312e81" stroke-width="2"/><rect x="66" y="28" width="14" height="20" rx="6" fill="#6366f1" stroke="#312e81" stroke-width="2"/></svg>` };
+  SEASONS.balloons = { label: "بالونات", svg: `<svg class="acc-balloons" viewBox="0 0 44 70"><path d="M22 68 12 30M22 68 22 24M22 68 33 32" stroke="#64748b" stroke-width="1"/><ellipse cx="12" cy="20" rx="10" ry="12" fill="#ec4899"/><ellipse cx="33" cy="22" rx="10" ry="12" fill="#f97316"/><ellipse cx="22" cy="13" rx="11" ry="13" fill="#6366f1"/><ellipse cx="18" cy="8" rx="3" ry="4.4" fill="#fff" opacity=".45"/><ellipse cx="8" cy="15" rx="2.4" ry="3.6" fill="#fff" opacity=".45"/><ellipse cx="29" cy="17" rx="2.4" ry="3.6" fill="#fff" opacity=".45"/></svg>` };
   let worn = null; // إكسسوار مؤقت (مثلاً تاج بيوم قياسي)
   function wear(k) { worn = k; applySeason(); }
   function seasonNow() {
@@ -1787,7 +1888,7 @@
       el: bot, reduce, show, feel, setMood, pulse, hearts, speak, prefs, today,
       mood: () => mood, isOpen: () => !!(panel && panel.classList.contains("on")), panel: () => panel,
       busyNow: () => BUSY.includes(mood) || !!transientT || bot.classList.contains("dragging"),
-      wear,
+      wear, applyPrefs,
       offer(text, label, fn) { say._fixLabel = label; speak(text, 9000, "fix"); say._fix = fn; },
     };
     need("bot-alive.js").catch((e) => console.warn("[olv-bot] الحركات:", e));
