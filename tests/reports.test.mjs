@@ -117,3 +117,16 @@ test("مبيعات مادة: سطر لكل بيعة بتاريخ وكمية وس
   assert.equal(noCost.lines[0].profit, null);
   assert.equal(noCost.knownCount, 0);
 });
+
+test("مقارنة شهرية لمادة: عدد ومبيعات وربح لكل شهر + التغيّر عن الشهر اللي قبله", () => {
+  const mk = (date, qty, price, id) => ({ id, entry_date: date, created_at: date + "T10:00:00Z", sale_items: [{ product_id: "a", product_name: "لاتيه", qty, unit_price: price }] });
+  const rows = [mk("2026-10-05", 10, 3, 1), mk("2026-12-01", 15, 3, 2), mk("2026-12-02", 5, 4, 3), mk("2026-09-01", 99, 3, 4)];
+  const lines = c.olvItemSaleLines(rows, "لاتيه", costs).lines;
+  const m = c.olvItemMonthly(lines, ["2026-10", "2026-11", "2026-12"]);
+  assert.equal(m.length, 3);
+  assert.equal(m[0].qty, 10); assert.equal(m[0].total, 30); assert.equal(m[0].profit, 20); assert.equal(m[0].qtyChg, null);
+  assert.equal(m[1].qty, 0); assert.equal(m[1].avgPrice, null); assert.equal(m[1].qtyChg, -100);
+  assert.equal(m[2].qty, 20); assert.equal(m[2].total, 65); assert.equal(m[2].qtyChg, null); // الشهر اللي قبله صفر ← ما في أساس
+  assert.equal(m[2].avgPrice, 3.25);
+  assert.equal(m[2].marginPct, 69.23);
+});

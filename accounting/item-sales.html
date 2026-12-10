@@ -43,6 +43,19 @@
   .is-day small{color:var(--muted); font-weight:500;}
   .is-note{color:var(--muted); font-size:12.5px; line-height:1.7; margin-top:10px;}
   .is-hint{color:var(--muted); font-size:14px; margin:0;}
+  /* مقارنة شهرية */
+  .is-mhead{display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:6px;}
+  .is-mhead h2{margin:0;}
+  .is-mhead .is-chip{min-height:38px; padding:0 13px; font-size:13px;}
+  .is-mtable{width:100%; border-collapse:collapse; font-size:14.5px;}
+  .is-mtable th{font-size:12.5px; color:var(--muted); font-weight:600; text-align:start; padding:8px 8px 8px 0; border-bottom:1px solid var(--hair); white-space:nowrap;}
+  .is-mtable td{padding:11px 8px 11px 0; border-bottom:1px solid var(--hair-soft); font-variant-numeric:tabular-nums; vertical-align:top;}
+  .is-mtable td:first-child{font-weight:700; white-space:nowrap;}
+  .is-mtable td small{display:block; font-size:12px; font-weight:600; color:var(--muted);}
+  .is-mtable td small.up{color:var(--olive);}
+  .is-mtable td small.down{color:var(--danger);}
+  .is-mtable .part{font-weight:500; color:var(--muted); font-size:12px;}
+  .is-mwrap{overflow-x:auto;}
 </style>
 <script>
 (function(){
@@ -126,6 +139,17 @@
         <div class="stat-body"><div class="label">الربح</div><div class="value" id="k-profit">—</div></div></div></div>
     </div>
     <section class="group">
+      <div class="is-mhead">
+        <h2 id="m-title"></h2>
+        <div class="is-chips" id="m-chips" role="group" aria-label="عدد الأشهر" style="margin:0;">
+          <button class="is-chip" type="button" data-m="6" aria-pressed="true">6 أشهر</button>
+          <button class="is-chip" type="button" data-m="12" aria-pressed="false">12 شهر</button>
+        </div>
+      </div>
+      <div id="m-box"><p class="is-hint">اكتب اسم المادة فوق وبتطلع مقارنتها من شهر لشهر.</p></div>
+      <p class="is-note" id="m-note"></p>
+    </section>
+    <section class="group">
       <h2 id="log-title"></h2>
       <div id="log"><p class="is-hint">اكتب اسم المادة فوق وبتطلع كل مبيعاتها بالفترة المختارة.</p></div>
       <p class="is-note" id="note"></p>
@@ -156,6 +180,7 @@
     $("ic-total").innerHTML = olvIcon("banknote");
     $("ic-profit").innerHTML = olvIcon("barChart");
     $("log-title").innerHTML = olvIcon("calendar") + " كل بيعة";
+    $("m-title").innerHTML = olvIcon("barChart") + " مقارنة شهرية";
     // يوم العمل بيبدأ 3 الفجر بتوقيت عمّان
     function businessToday() {
       const d = new Date(Date.now() - 3 * 3600e3);
@@ -211,7 +236,7 @@
 
     let period = "month", cur = range("month"), rows = [], seq = 0;
     async function load() {
-      document.querySelectorAll(".is-chip").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.p === period)));
+      document.querySelectorAll("#chips .is-chip").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.p === period)));
       $("range").hidden = period !== "custom";
       cur = range(period);
       const my = ++seq;
@@ -259,9 +284,70 @@
     }
     function esc_note(c) { return `${c.label} (${c.from} ← ${c.to}).`; }
 
+
+    // ---------------------------------------------------------------
+    // مقارنة شهرية: بتجيب بيعات المادة بس (sale_items + طلبها) لآخر 6 أو 12 شهر، مستقلة عن حبوب الفترة
+    // ---------------------------------------------------------------
+    let mCount = 6, mSeq = 0, mQuery = "";
+    function monthsBack(n) {
+      const t = businessToday();
+      let y = Number(t.slice(0, 4)), m = Number(t.slice(5, 7));
+      const out = [];
+      for (let i = 0; i < n; i++) { out.unshift(`${y}-${String(m).padStart(2, "0")}`); m--; if (m === 0) { m = 12; y--; } }
+      return out;
+    }
+    const monthName = (ym) => new Date(ym + "-15T12:00:00Z").toLocaleDateString("ar", { month: "long", year: "numeric", timeZone: "UTC" });
+    function chgHtml(v) {
+      if (v === null || v === undefined) return "";
+      const cls = v > 0 ? "up" : v < 0 ? "down" : "";
+      return `<small class="${cls}" dir="ltr">${v > 0 ? "+" : ""}${v}%</small>`;
+    }
+    async function loadMonthly() {
+      const q = $("q").value.trim();
+      mQuery = q;
+      if (!q) { $("m-box").innerHTML = `<p class="is-hint">اكتب اسم المادة فوق وبتطلع مقارنتها من شهر لشهر.</p>`; $("m-note").textContent = ""; return; }
+      const my = ++mSeq;
+      const months = monthsBack(mCount);
+      const from = months[0] + "-01";
+      $("m-box").innerHTML = `<p class="is-hint">جاري التحميل...</p>`;
+      const safe = q.replace(/[%,()*]/g, " ");
+      const res = await olvFetchAll(() => window.supabaseClient.from("sale_items")
+        .select("id, product_id, product_name, qty, unit_price, addons_total, status, sales_entries!inner(*)")
+        .ilike("product_name", `%${safe}%`).gte("sales_entries.entry_date", from).order("id"));
+      if (my !== mSeq) return;
+      if (res.error) throw res.error;
+      // نرجّعها بشكل طلبات (طلب + أصنافه المطابقة) ونستثني الملغى ووجبات/حساب الموظفين زي باقي الصفحة
+      const byOrder = new Map();
+      (res.data || []).forEach((it) => {
+        const e = it.sales_entries; if (!e) return;
+        if (!byOrder.has(e.id)) byOrder.set(e.id, { ...e, sale_items: [] });
+        byOrder.get(e.id).sale_items.push(it);
+      });
+      const orders = olvSummarizeSales([...byOrder.values()]).done;
+      const lines = olvItemSaleLines(orders, safe.trim(), costById).lines;
+      const m = olvItemMonthly(lines, months);
+      const cur = months[months.length - 1];
+      const unknown = lines.filter((l) => l.profit === null).length;
+      $("m-box").innerHTML = lines.length ? `<div class="is-mwrap"><table class="is-mtable"><thead><tr><th>الشهر</th><th>العدد</th><th>المبيعات</th><th>الربح</th><th>متوسط السعر</th></tr></thead><tbody>` +
+        m.slice().reverse().map((r) => `<tr><td>${esc(monthName(r.month))}${r.month === cur ? `<span class="part"> · لسا ما خلص</span>` : ""}</td>
+          <td>${r.qty}${chgHtml(r.qtyChg)}</td>
+          <td>${money(r.total)}${chgHtml(r.totalChg)}</td>
+          <td>${r.knownCount ? money(r.profit) : "—"}${r.marginPct !== null ? `<small>هامش ${r.marginPct}%</small>` : ""}${chgHtml(r.profitChg)}</td>
+          <td>${r.avgPrice !== null ? money(r.avgPrice) : "—"}</td></tr>`).join("") + `</tbody></table></div>`
+        : `<p class="is-hint">ما في مبيعات لـ «${esc(q)}» بآخر ${mCount} شهر.</p>`;
+      $("m-note").textContent = lines.length ? "النسبة تحت كل رقم = التغيّر عن الشهر اللي قبله (بتطلع بس إذا الشهر اللي قبله فيه مبيعات). الشهر الحالي ناقص فمقارنته مع شهر كامل مش عادلة." +
+        (unknown ? ` ${unknown} بيعة بدون وصفة أو تكلفة ما دخلت بالربح.` : "") : "";
+    }
+    $("m-chips").addEventListener("click", (e) => {
+      const b = e.target.closest(".is-chip"); if (!b) return;
+      mCount = Number(b.dataset.m);
+      document.querySelectorAll("#m-chips .is-chip").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      loadMonthly().catch((er) => olvShowError(errBox, er));
+    });
+
     let timer = null;
-    $("q").addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(render, 150); });
-    document.querySelectorAll(".is-chip").forEach((b) => b.addEventListener("click", () => {
+    $("q").addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { render(); loadMonthly().catch((er) => olvShowError(errBox, er)); }, 350); });
+    document.querySelectorAll("#chips .is-chip").forEach((b) => b.addEventListener("click", () => {
       period = b.dataset.p;
       if (period === "custom") {
         if (!$("from").value) $("from").value = shift(businessToday(), -29);
