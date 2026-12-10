@@ -272,9 +272,37 @@ function olvItemSaleLines(rows, query, costById) {
   };
 }
 
+// مقارنة شهرية لمادة: بتجمّع أسطر olvItemSaleLines حسب الشهر (YYYY-MM). months = قائمة الأشهر بالترتيب القديم ← الجديد
+// (الأشهر الفاضية بتطلع بصفر). كل شهر بيجي معه التغيّر % عن الشهر اللي قبله (null إذا ما في أساس للمقارنة).
+// الربح بيحسب من الأسطر المعروفة التكلفة بس (knownTotal = مبيعاتها)، ونسبة الهامش = ربح ÷ knownTotal.
+function olvItemMonthly(lines, months) {
+  const by = new Map(months.map((m) => [m, { month: m, qty: 0, total: 0, profit: 0, knownCount: 0, knownTotal: 0, count: 0 }]));
+  (lines || []).forEach((l) => {
+    const e = by.get(String(l.date).slice(0, 7));
+    if (!e) return;
+    e.qty += l.qty; e.total += l.total; e.count++;
+    if (l.profit !== null) { e.profit += l.profit; e.knownCount++; e.knownTotal += l.total; }
+  });
+  const chg = (cur, prev) => (prev > 0 ? olvRound2(((cur - prev) / prev) * 100) : null);
+  let prev = null;
+  return months.map((m) => {
+    const e = by.get(m);
+    const out = {
+      month: m, qty: e.qty, total: olvRound2(e.total), profit: olvRound2(e.profit), count: e.count,
+      knownCount: e.knownCount, avgPrice: e.qty > 0 ? olvRound2(e.total / e.qty) : null,
+      marginPct: e.knownTotal > 0 ? olvRound2((e.profit / e.knownTotal) * 100) : null,
+      qtyChg: prev ? chg(e.qty, prev.qty) : null,
+      totalChg: prev ? chg(e.total, prev.total) : null,
+      profitChg: prev && prev.knownCount && e.knownCount ? chg(e.profit, prev.profit) : null,
+    };
+    prev = e;
+    return out;
+  });
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
-    olvSaleTotal, olvStaffAcct, olvIsMeal, olvSummarizeSales, olvItemSaleLines, olvDayNet, olvDrawerTotal, olvCombineExpensesPaid,
+    olvSaleTotal, olvStaffAcct, olvIsMeal, olvSummarizeSales, olvItemSaleLines, olvItemMonthly, olvDayNet, olvDrawerTotal, olvCombineExpensesPaid,
     OLV_WEEKLY_BONUS, olvCountFridays, olvBonusWeeks, olvWeeklyBonus, olvCapCut, olvCappedHours, olvPayrollRow, olvPayrollCarry, olvRound2, olvReconcileHours, OLV_RECON_FROM,
   };
 }
