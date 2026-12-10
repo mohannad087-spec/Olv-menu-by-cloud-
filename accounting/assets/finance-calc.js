@@ -240,9 +240,28 @@ function olvPayrollCarry(p) {
   return Math.round((Number(p.gross_amount) - Number(p.advances_deducted) - Number(p.net_amount)) * 100) / 100;
 }
 
+// مبيعات مادة: بتجمّع الكمية والمبلغ (سعر الوحدة + الإضافات) لكل صنف اسمه فيه الكلمة المطلوبة. الأصناف الملغاة ما بتنحسب.
+// rows = الطلبات الفعّالة (done) وبكل طلب sale_items. بترجع { list: [{name, qty, amt, orders}], qty, amt }.
+function olvItemSales(rows, query) {
+  const q = String(query || "").trim().toLowerCase();
+  const by = {};
+  if (q) (rows || []).forEach((r) => (r.sale_items || []).forEach((it) => {
+    if (it.status === "voided") return;
+    const name = it.product_name || "—";
+    if (!name.toLowerCase().includes(q)) return;
+    const o = by[name] = by[name] || { name, qty: 0, amt: 0, orders: new Set() };
+    o.qty += Number(it.qty);
+    o.amt += (Number(it.unit_price) + Number(it.addons_total || 0)) * Number(it.qty);
+    o.orders.add(r.id);
+  }));
+  const list = Object.values(by).map((o) => ({ name: o.name, qty: o.qty, amt: olvRound2(o.amt), orders: o.orders.size }))
+    .sort((a, b) => b.qty - a.qty || b.amt - a.amt);
+  return { list, qty: list.reduce((s, o) => s + o.qty, 0), amt: olvRound2(list.reduce((s, o) => s + o.amt, 0)) };
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
-    olvSaleTotal, olvStaffAcct, olvIsMeal, olvSummarizeSales, olvDayNet, olvDrawerTotal, olvCombineExpensesPaid,
+    olvSaleTotal, olvStaffAcct, olvIsMeal, olvSummarizeSales, olvItemSales, olvDayNet, olvDrawerTotal, olvCombineExpensesPaid,
     OLV_WEEKLY_BONUS, olvCountFridays, olvBonusWeeks, olvWeeklyBonus, olvCapCut, olvCappedHours, olvPayrollRow, olvPayrollCarry, olvRound2, olvReconcileHours, OLV_RECON_FROM,
   };
 }

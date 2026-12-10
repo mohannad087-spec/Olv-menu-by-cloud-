@@ -94,3 +94,15 @@ test("صنف وصفته فيها مادة بدون سعر (complete=false) ما 
   assert.equal(r.itemsTotal, 2);
   assert.equal(r.cogs, 20); // تكلفة المكتمل (10) ÷ 50% — مو تكلفة الناقص (1)
 });
+
+test("مبيعات مادة: بتجمع الكمية والمبلغ مع الإضافات وبتتجاهل الصنف الملغى", () => {
+  const rows = [
+    { id: 1, sale_items: [{ product_name: "ايس كلاود لاتيه", qty: 2, unit_price: 3, addons_total: 0.5 }, { product_name: "شاي", qty: 1, unit_price: 1 }] },
+    { id: 2, sale_items: [{ product_name: "ايس كلاود لاتيه", qty: 1, unit_price: 3 }, { product_name: "ايس كلاود لاتيه", qty: 5, unit_price: 3, status: "voided" }] },
+  ];
+  const r = c.olvItemSales(rows, " كلاود ");
+  assert.equal(r.qty, 3);
+  assert.equal(r.amt, 10);
+  assert.equal(r.list[0].orders, 2);
+  assert.equal(c.olvItemSales(rows, "").list.length, 0);
+});
