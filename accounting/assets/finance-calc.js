@@ -272,13 +272,20 @@ function olvItemSaleLines(rows, query, costById) {
   };
 }
 
-// مقارنة شهرية لمادة: بتجمّع أسطر olvItemSaleLines حسب الشهر (YYYY-MM). months = قائمة الأشهر بالترتيب القديم ← الجديد
+// بداية الأسبوع (السبت) لتاريخ YYYY-MM-DD، بصيغة YYYY-MM-DD. الأسبوع سبت ← جمعة.
+function olvWeekStart(ds) {
+  const d = new Date(ds + "T12:00:00Z");
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 1) % 7));
+  return d.toISOString().slice(0, 10);
+}
+
+// مقارنة شهرية (أو أسبوعية بتمرير keyOf = olvWeekStart وقائمة بدايات الأسابيع) لمادة: بتجمّع أسطر olvItemSaleLines حسب الشهر (YYYY-MM). months = قائمة الأشهر بالترتيب القديم ← الجديد
 // (الأشهر الفاضية بتطلع بصفر). كل شهر بيجي معه التغيّر % عن الشهر اللي قبله (null إذا ما في أساس للمقارنة).
 // الربح بيحسب من الأسطر المعروفة التكلفة بس (knownTotal = مبيعاتها)، ونسبة الهامش = ربح ÷ knownTotal.
-function olvItemMonthly(lines, months) {
+function olvItemMonthly(lines, months, keyOf = (d) => String(d).slice(0, 7)) {
   const by = new Map(months.map((m) => [m, { month: m, qty: 0, total: 0, profit: 0, knownCount: 0, knownTotal: 0, count: 0 }]));
   (lines || []).forEach((l) => {
-    const e = by.get(String(l.date).slice(0, 7));
+    const e = by.get(keyOf(l.date));
     if (!e) return;
     e.qty += l.qty; e.total += l.total; e.count++;
     if (l.profit !== null) { e.profit += l.profit; e.knownCount++; e.knownTotal += l.total; }
@@ -302,7 +309,7 @@ function olvItemMonthly(lines, months) {
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
-    olvSaleTotal, olvStaffAcct, olvIsMeal, olvSummarizeSales, olvItemSaleLines, olvItemMonthly, olvDayNet, olvDrawerTotal, olvCombineExpensesPaid,
+    olvSaleTotal, olvStaffAcct, olvIsMeal, olvSummarizeSales, olvItemSaleLines, olvItemMonthly, olvWeekStart, olvDayNet, olvDrawerTotal, olvCombineExpensesPaid,
     OLV_WEEKLY_BONUS, olvCountFridays, olvBonusWeeks, olvWeeklyBonus, olvCapCut, olvCappedHours, olvPayrollRow, olvPayrollCarry, olvRound2, olvReconcileHours, OLV_RECON_FROM,
   };
 }

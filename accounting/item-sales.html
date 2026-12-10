@@ -141,9 +141,15 @@
     <section class="group">
       <div class="is-mhead">
         <h2 id="m-title"></h2>
-        <div class="is-chips" id="m-chips" role="group" aria-label="عدد الأشهر" style="margin:0;">
-          <button class="is-chip" type="button" data-m="6" aria-pressed="true">6 أشهر</button>
-          <button class="is-chip" type="button" data-m="12" aria-pressed="false">12 شهر</button>
+        <div class="is-chips" style="margin:0;">
+          <span class="is-chips" id="m-mode" role="group" aria-label="نوع المقارنة" style="margin:0;">
+            <button class="is-chip" type="button" data-mode="w" aria-pressed="false">أسبوعي</button>
+            <button class="is-chip" type="button" data-mode="m" aria-pressed="true">شهري</button>
+          </span>
+          <span class="is-chips" id="m-chips" role="group" aria-label="المدة" style="margin:0;">
+            <button class="is-chip" type="button" data-n="short" aria-pressed="true"></button>
+            <button class="is-chip" type="button" data-n="long" aria-pressed="false"></button>
+          </span>
         </div>
       </div>
       <div id="m-box"><p class="is-hint">اكتب اسم المادة فوق وبتطلع مقارنتها من شهر لشهر.</p></div>
@@ -180,7 +186,7 @@
     $("ic-total").innerHTML = olvIcon("banknote");
     $("ic-profit").innerHTML = olvIcon("barChart");
     $("log-title").innerHTML = olvIcon("calendar") + " كل بيعة";
-    $("m-title").innerHTML = olvIcon("barChart") + " مقارنة شهرية";
+    $("m-title").innerHTML = olvIcon("barChart") + " مقارنة أسبوعية / شهرية";
     // يوم العمل بيبدأ 3 الفجر بتوقيت عمّان
     function businessToday() {
       const d = new Date(Date.now() - 3 * 3600e3);
@@ -288,7 +294,8 @@
     // ---------------------------------------------------------------
     // مقارنة شهرية: بتجيب بيعات المادة بس (sale_items + طلبها) لآخر 6 أو 12 شهر، مستقلة عن حبوب الفترة
     // ---------------------------------------------------------------
-    let mCount = 6, mSeq = 0, mQuery = "";
+    let mMode = "m", mLong = false, mSeq = 0;
+    const mCount = () => (mMode === "m" ? (mLong ? 12 : 6) : (mLong ? 12 : 8));
     function monthsBack(n) {
       const t = businessToday();
       let y = Number(t.slice(0, 4)), m = Number(t.slice(5, 7));
@@ -296,7 +303,22 @@
       for (let i = 0; i < n; i++) { out.unshift(`${y}-${String(m).padStart(2, "0")}`); m--; if (m === 0) { m = 12; y--; } }
       return out;
     }
+    // الأسبوع سبت ← جمعة؛ الأسبوع الحالي آخر عنصر
+    function weeksBack(n) {
+      const cur = olvWeekStart(businessToday());
+      return Array.from({ length: n }, (_, i) => shift(cur, -7 * (n - 1 - i)));
+    }
     const monthName = (ym) => new Date(ym + "-15T12:00:00Z").toLocaleDateString("ar", { month: "long", year: "numeric", timeZone: "UTC" });
+    const shortD = (ds) => new Date(ds + "T12:00:00Z").toLocaleDateString("ar", { day: "numeric", month: "short", timeZone: "UTC" });
+    const periodName = (k) => mMode === "m" ? monthName(k) : `${shortD(k)} ← ${shortD(shift(k, 6))}`;
+    function syncMChips() {
+      document.querySelectorAll("#m-mode .is-chip").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.mode === mMode)));
+      const [s1, s2] = mMode === "m" ? ["6 أشهر", "12 شهر"] : ["8 أسابيع", "12 أسبوع"];
+      const [bs, bl] = document.querySelectorAll("#m-chips .is-chip");
+      bs.textContent = s1; bl.textContent = s2;
+      bs.setAttribute("aria-pressed", String(!mLong)); bl.setAttribute("aria-pressed", String(mLong));
+    }
+    syncMChips();
     function chgHtml(v) {
       if (v === null || v === undefined) return "";
       const cls = v > 0 ? "up" : v < 0 ? "down" : "";
@@ -305,10 +327,11 @@
     async function loadMonthly() {
       const q = $("q").value.trim();
       mQuery = q;
-      if (!q) { $("m-box").innerHTML = `<p class="is-hint">اكتب اسم المادة فوق وبتطلع مقارنتها من شهر لشهر.</p>`; $("m-note").textContent = ""; return; }
+      if (!q) { $("m-box").innerHTML = `<p class="is-hint">اكتب اسم المادة فوق وبتطلع مقارنتها أسبوعياً أو شهرياً.</p>`; $("m-note").textContent = ""; return; }
       const my = ++mSeq;
-      const months = monthsBack(mCount);
-      const from = months[0] + "-01";
+      const weekly = mMode === "w";
+      const months = weekly ? weeksBack(mCount()) : monthsBack(mCount());
+      const from = weekly ? months[0] : months[0] + "-01";
       $("m-box").innerHTML = `<p class="is-hint">جاري التحميل...</p>`;
       const safe = q.replace(/[%,()*]/g, " ");
       const res = await olvFetchAll(() => window.supabaseClient.from("sale_items")
@@ -325,23 +348,27 @@
       });
       const orders = olvSummarizeSales([...byOrder.values()]).done;
       const lines = olvItemSaleLines(orders, safe.trim(), costById).lines;
-      const m = olvItemMonthly(lines, months);
+      const m = olvItemMonthly(lines, months, weekly ? olvWeekStart : undefined);
       const cur = months[months.length - 1];
       const unknown = lines.filter((l) => l.profit === null).length;
-      $("m-box").innerHTML = lines.length ? `<div class="is-mwrap"><table class="is-mtable"><thead><tr><th>الشهر</th><th>العدد</th><th>المبيعات</th><th>الربح</th><th>متوسط السعر</th></tr></thead><tbody>` +
-        m.slice().reverse().map((r) => `<tr><td>${esc(monthName(r.month))}${r.month === cur ? `<span class="part"> · لسا ما خلص</span>` : ""}</td>
+      $("m-box").innerHTML = lines.length ? `<div class="is-mwrap"><table class="is-mtable"><thead><tr><th>${weekly ? "الأسبوع" : "الشهر"}</th><th>العدد</th><th>المبيعات</th><th>الربح</th><th>متوسط السعر</th></tr></thead><tbody>` +
+        m.slice().reverse().map((r) => `<tr><td>${esc(periodName(r.month))}${r.month === cur ? `<span class="part"> · لسا ما خلص</span>` : ""}</td>
           <td>${r.qty}${chgHtml(r.qtyChg)}</td>
           <td>${money(r.total)}${chgHtml(r.totalChg)}</td>
           <td>${r.knownCount ? money(r.profit) : "—"}${r.marginPct !== null ? `<small>هامش ${r.marginPct}%</small>` : ""}${chgHtml(r.profitChg)}</td>
           <td>${r.avgPrice !== null ? money(r.avgPrice) : "—"}</td></tr>`).join("") + `</tbody></table></div>`
-        : `<p class="is-hint">ما في مبيعات لـ «${esc(q)}» بآخر ${mCount} شهر.</p>`;
-      $("m-note").textContent = lines.length ? "النسبة تحت كل رقم = التغيّر عن الشهر اللي قبله (بتطلع بس إذا الشهر اللي قبله فيه مبيعات). الشهر الحالي ناقص فمقارنته مع شهر كامل مش عادلة." +
+        : `<p class="is-hint">ما في مبيعات لـ «${esc(q)}» بهالمدة.</p>`;
+      $("m-note").textContent = lines.length ? `النسبة تحت كل رقم = التغيّر عن ${weekly ? "الأسبوع" : "الشهر"} اللي قبله (بتطلع بس إذا ${weekly ? "الأسبوع" : "الشهر"} اللي قبله فيه مبيعات). ${weekly ? "الأسبوع" : "الشهر"} الحالي ناقص فمقارنته مع كامل مش عادلة.${weekly ? " الأسبوع من السبت للجمعة." : ""}` +
         (unknown ? ` ${unknown} بيعة بدون وصفة أو تكلفة ما دخلت بالربح.` : "") : "";
     }
+    $("m-mode").addEventListener("click", (e) => {
+      const b = e.target.closest(".is-chip"); if (!b) return;
+      mMode = b.dataset.mode; syncMChips();
+      loadMonthly().catch((er) => olvShowError(errBox, er));
+    });
     $("m-chips").addEventListener("click", (e) => {
       const b = e.target.closest(".is-chip"); if (!b) return;
-      mCount = Number(b.dataset.m);
-      document.querySelectorAll("#m-chips .is-chip").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      mLong = b.dataset.n === "long"; syncMChips();
       loadMonthly().catch((er) => olvShowError(errBox, er));
     });
 
