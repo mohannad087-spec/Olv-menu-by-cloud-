@@ -19,6 +19,7 @@
     "suppliers.html": "suppliers", "dhamam.html": "suppliers", "purchase-invoices.html": "suppliers", "purchase-orders.html": "suppliers",
     "purchases.html": "suppliers", "supplier-report.html": "suppliers", "price-history.html": "suppliers",
     "expenses.html": "expenses", "payroll.html": "expenses", "staff-meals.html": "expenses",
+    "attendance.html": "expenses", "hr.html": "expenses", "hr-profile.html": "expenses", "employees.html": "expenses", "reports.html": "sales",
     "inventory.html": "cost", "item-cards.html": "cost", "item-cards-ai.html": "cost", "recipes.html": "cost", "product-recipes.html": "cost",
     "food-cost.html": "cost", "stock-count.html": "cost", "supplies.html": "cost", "data-health.html": "cost", "menu-stock.html": "cost", "leakage.html": "cost",
   };
@@ -173,6 +174,7 @@
   #olv-bot-panel .bp-plan ol{margin:0;padding-inline-start:20px;font-size:13px;line-height:1.6;}
   #olv-bot-panel .bp-plan li{margin:2px 0;}
   #olv-bot-panel .bp-plan a{color:var(--paper);text-decoration:underline;text-decoration-color:var(--hair);text-underline-offset:3px;}
+  #olv-bot-panel .bp-fc a{color:var(--gold);font-weight:700;}
   #olv-bot-panel .bp-fc{display:flex;align-items:flex-start;gap:8px;font-size:12.5px;color:var(--muted);margin:-2px 2px 10px;line-height:1.55;}
   #olv-bot-panel .bp-fc .icon,#olv-bot-panel .bp-tasks h4 .icon,#olv-bot-panel .bp-week h4 .icon{width:16px;height:16px;flex:none;}
   #olv-bot-panel .bp-tasks{border:1px solid var(--hair);border-radius:16px;padding:10px 12px;margin-bottom:10px;background:var(--ink-2);}
@@ -565,7 +567,7 @@
     if (!force && result && Date.now() - result.at < 10 * 60e3) return result;
     if (!force) {
       try {
-        const c = JSON.parse(sessionStorage.getItem(CACHE) || "null");
+        const c = JSON.parse(localStorage.getItem(CACHE) || "null");
         if (c && Date.now() - c.at < 10 * 60e3 && c.to === today()) { result = c; return c; }
       } catch (_) { /* بنفحص من جديد */ }
     }
@@ -576,7 +578,7 @@
       const from = t.toISOString().slice(0, 10);
       const c = await olvAuditLoad(window.supabaseClient, from, to);
       result = { at: Date.now(), from, to, audit: c.audit, facts: c.facts };
-      try { sessionStorage.setItem(CACHE, JSON.stringify(result)); } catch (_) { /* كبيرة؟ بنكمّل بدون */ }
+      try { localStorage.setItem(CACHE, JSON.stringify(result)); } catch (_) { /* كبيرة؟ بنكمّل بدون */ }
       return result;
     })();
     try { return await loading; } finally { loading = null; }
@@ -625,15 +627,59 @@
     const ign = canFix && r.key ? `<div class="bp-ign"><button type="button" data-bign="${esc(r.key)}" data-t="right">أنا صح، مش غلط</button><button type="button" data-bign="${esc(r.key)}" data-t="ignore">تجاهلها</button></div>` : "";
     return `<div class="bp-r" data-label="${esc(r.label)}"><div class="l"><span>${esc(r.label)}</span><span class="v">${r.amount ? money(r.amount) : ""}</span></div>${r.sub ? `<small>${esc(r.sub)}</small>` : ""}${fix}${ign}</div>`;
   }
-  function render() {
-    const body = panel.querySelector(".bp-b");
-    fixActs.clear();
+  // ---- كل صفحة إلها شغلها: الأزرار والبطاقات والتنبيهات حسب الصفحة اللي الرفيق فيها ----
+  const HOME = !area;
+  const PAGE_CHIPS = {
+    home: ["خطة اليوم", "ليش المبيعات هيك؟", "جرد اليوم", "قديش بعنا اليوم؟", "تقرير الأسبوع"],
+    sales: ["ليش المبيعات هيك؟", "قديش بعنا اليوم؟", "مين بيلغي كتير؟", "هندسة المنيو"],
+    drawer: ["مين بيلغي كتير؟", "قديش بعنا اليوم؟", "ليش المبيعات هيك؟"],
+    suppliers: ["شو رح يخلص؟", "جرد اليوم", "تقرير الأسبوع"],
+    expenses: ["تقرير الأسبوع", "قديش بعنا اليوم؟"],
+    cost: ["جرد اليوم", "شو رح يخلص؟", "هندسة المنيو"],
+  };
+  const PAGE_FIRST = { "item-cards.html": "هندسة المنيو", "food-cost.html": "هندسة المنيو", "recipes.html": "هندسة المنيو", "product-recipes.html": "هندسة المنيو", "purchase-orders.html": "شو رح يخلص؟" };
+  function chipsHtml() {
+    let list = (PAGE_CHIPS[area || "home"] || PAGE_CHIPS.home).slice();
+    const f = PAGE_FIRST[page];
+    if (f) list = [f, ...list.filter((x) => x !== f)];
+    list.push("شو أهم شي لازم أصلّحه هون؟", `اشرحلي أرقام ${area ? AREA_LABEL[area] : "المحل"} ببساطة`);
+    return `<div class="bp-sugg">${list.map((t) => `<button type="button">${esc(t)}</button>`).join("")}</div>`;
+  }
+  // منطقة التنبيه (بعض التنبيهات مكتوبة بأسماء ثانية)
+  const ALERT_AREA = { cash: "drawer", expense: "expenses" };
+  const alertArea = (a) => ALERT_AREA[a.area] || a.area;
+  const forPage = (a) => !area || alertArea(a) === area || (area === "suppliers" && alertArea(a) === "cost");
+  // سطر أول بيحكي شو الرفيق بيعمل بهالصفحة
+  const PAGE_HELLO = {
+    sales: "بهالصفحة براقب المبيعات: الإلغاءات والخصومات ووتيرة اليوم، وبقلّك ليش اليوم أحسن أو أضعف.",
+    drawer: "بهالصفحة براقب الدرج: العجز والزيادة، والإلغاءات اللي بتأثر عليه.",
+    suppliers: "بهالصفحة براقب الموردين والمشتريات: الدفعات المكررة، غلاء الأسعار، والمواد اللي قربت تخلص.",
+    expenses: "بهالصفحة براقب المصروفات والرواتب: المكرر، التواريخ الغلط، والمصروف الأكبر من العادة.",
+    cost: "بهالصفحة براقب المخزون والتكلفة: شو انصرف، شو باقي، وشو لازم ينعدّ اليوم.",
+  };
+  function stockMiniHtml() {
+    const r = brain.stockD;
+    if (!r || !r.items || !r.items.length) return "";
+    const bad = r.items.filter((x) => x.bad).length;
+    return `<div class="bp-fc">${icon("clipboard")}<span>${r.due.length ? `${r.due.length} مواد مهمة لازم تنعدّ اليوم${bad ? ` (${bad} منهم رصيدهم سالب)` : ""}. <a href="${esc(countHref(r))}">جرد هالمواد</a>` : "أهم المواد انعدّت اليوم."}</span></div>`;
+  }
+  function topHtml() {
+    let h = "";
+    if (area && PAGE_HELLO[area]) h += `<div class="bp-fc">${icon("sparkle")}<span>${esc(PAGE_HELLO[area])}</span></div>`;
+    return h + liveHtml();
+  }
+  function refreshTop() {
+    const el = panel && panel.querySelector(".bp-top");
+    if (el) el.innerHTML = topHtml();
+  }
+  // نتيجة فحص آخر 30 يوم (بتوصل بعد ما النافذة تفتح، فما بنستناها)
+  function findHtml() {
     const a = result.audit;
     const mine = a.findings.filter((f) => !area || f.area === area);
     const others = a.findings.filter((f) => area && f.area !== area && f.sev !== "low").length;
     const score = area ? a.areas[area].score : a.score;
     const [g, c] = grade(score);
-    let html = liveHtml() + `<div class="bp-score" style="--sc:${c}"><span class="n">${score}</span><span class="bar"><i style="width:0"></i></span><small>${area ? esc(AREA_LABEL[area]) : "كل الأرقام"}: ${g}</small></div>`;
+    let html = `<div class="bp-score" style="--sc:${c}"><span class="n">${score}</span><span class="bar"><i style="width:0"></i></span><small>${area ? esc(AREA_LABEL[area]) : "كل الأرقام"}: ${g}</small></div>`;
     if (!mine.length) {
       html += `<div class="bp-ok"><b>✓ ما لقيت ولا غلط هون</b><small>راجعت أرقام ${area ? esc(AREA_LABEL[area]) : "البرنامج"} لآخر 30 يوم وكلها مظبوطة.${others ? `<br>بس في ${others} ملاحظات بأقسام ثانية.` : ""}</small></div>`;
     } else {
@@ -646,14 +692,28 @@
       if (mine.length > 6) html += `<a class="bp-more" href="audit.html">+${mine.length - 6} ملاحظات كمان</a>`;
       if (others) html += `<small style="display:block;color:var(--muted);font-size:12.5px;margin:2px 0 8px;">وفي ${others} ملاحظات بأقسام ثانية، بتلاقيهم بالمدقق الكامل.</small>`;
     }
-    html += `<div class="bp-sugg"><button type="button">خطة اليوم</button><button type="button">جرد اليوم</button><button type="button">ليش المبيعات هيك؟</button><button type="button">هندسة المنيو</button><button type="button">شو رح يخلص؟</button><button type="button">مين بيلغي كتير؟</button><button type="button">تقرير الأسبوع</button><button type="button">شو تعلّمت عنا؟</button><button type="button">قديش بعنا اليوم؟</button><button type="button">شو أهم شي لازم أصلّحه هون؟</button><button type="button">اشرحلي أرقام ${area ? esc(AREA_LABEL[area]) : "المحل"} ببساطة</button></div><div class="bp-chat"></div>`;
-    body.innerHTML = html;
-    requestAnimationFrame(() => { const i = body.querySelector(".bp-score i"); if (i) i.style.width = score + "%"; });
+    return { html, score, mine };
+  }
+  function fillFindings(first) {
+    const el = panel && panel.querySelector(".bp-find");
+    if (!el || !result) return;
+    const f = findHtml();
+    el.innerHTML = f.html;
+    requestAnimationFrame(() => { const i = el.querySelector(".bp-score i"); if (i) i.style.width = f.score + "%"; });
     panel.querySelector(".bp-h small").textContent = "فحصت " + pageName() + (area ? " (" + AREA_LABEL[area] + ")" : "") + " · آخر 30 يوم";
-    const high = mine.some((f) => f.sev === "high");
-    setMood(baseFromLive() || (mine.length ? (high ? "worried" : "curious") : "happy"));
-    if (!mine.length) { feel("love", 1600); hearts(6); pulse("hop", 650); } else if (high) pulse("wiggle", 750);
+    if (!first) return;
+    const high = f.mine.some((x) => x.sev === "high");
+    setMood(baseFromLive() || (f.mine.length ? (high ? "worried" : "curious") : "happy"));
+    if (!f.mine.length) { feel("love", 1600); hearts(6); pulse("hop", 650); } else if (high) pulse("wiggle", 750);
     showBadge();
+  }
+  // النافذة بتنفتح فوراً بشغل الصفحة، وفحص الـ 30 يوم بيعبّي مكانه لما يخلص
+  function render() {
+    if (!panel) return;
+    const body = panel.querySelector(".bp-b");
+    fixActs.clear();
+    body.innerHTML = `<div class="bp-top">${topHtml()}</div><div class="bp-find">${result ? "" : `<div class="bp-wait">عم راجع أرقام ${area ? esc(AREA_LABEL[area]) : "المحل"} لآخر 30 يوم…</div>`}</div>${chipsHtml()}<div class="bp-chat"></div>`;
+    if (result) fillFindings(true);
   }
   async function openPanel() {
     if (!panel) buildPanel();
@@ -663,16 +723,16 @@
     if (say) say.classList.remove("on");
     bot.setAttribute("aria-expanded", "true");
     requestAnimationFrame(() => { const pr = panel.getBoundingClientRect(); lookAt(pr.left + pr.width / 2, pr.top + pr.height / 2); });
-    panel.querySelector(".bp-h small").textContent = "عم أفحص " + pageName() + (area ? " (" + AREA_LABEL[area] + ")" : "") + " · آخر 30 يوم";
-    if (result && Date.now() - result.at < 10 * 60e3) { render(); return; }
-    busy("think");
-    panel.querySelector(".bp-b").innerHTML = liveHtml() + `<div class="bp-wait">عم راجع كل أرقام آخر 30 يوم…<br><small>المبيعات، الدرج، الموردين، المصروفات والتكلفة</small></div>`;
+    panel.querySelector(".bp-h small").textContent = pageName() + (area ? " · " + AREA_LABEL[area] : "");
+    render();
+    if (result && Date.now() - result.at < 10 * 60e3) return;
     try {
       await check(false);
-      if (panel.classList.contains("on")) render(); else { show(base); showBadge(); }
+      if (panel.classList.contains("on")) fillFindings(true); else { show(base); showBadge(); }
     } catch (err) {
       setMood("worried"); feel("sad", 1800);
-      panel.querySelector(".bp-b").innerHTML = `<div class="bp-err">ما قدرت أفحص هلأ: ${esc((err && err.message) || err)}</div>`;
+      const el = panel.querySelector(".bp-find");
+      if (el) el.innerHTML = `<div class="bp-err">ما قدرت أفحص هلأ: ${esc((err && err.message) || err)}</div>`;
     }
   }
   function closePanel() {
@@ -761,7 +821,7 @@
       const fb = e.target.closest("[data-bfix]");
       if (fb) {
         ensureAudit().then(() => olvAuditApplyFix(window.supabaseClient, fixActs.get(fb.dataset.bfix), fb, async () => {
-          result = null; try { sessionStorage.removeItem(CACHE); } catch (_) { /* */ }
+          result = null; try { localStorage.removeItem(CACHE); } catch (_) { /* */ }
           busy("think");
           try { await watch(true); await check(true); render(); feel("love", 1800); hearts(); speak("تسلم إيدك! صار أحسن", 2600); } catch (_) { show(base); }
         }));
@@ -796,14 +856,17 @@
   }
   function liveHtml() {
     let h = "";
-    if (dayMood && dayMood.text) h += `<div class="bp-day">${icon("sparkle")}<span>${esc(dayMood.text)}</span></div>`;
-    h += planHtml() + goalsHtml() + forecastHtml() + learnedHtml();
-    const act = liveActive();
+    if (dayMood && dayMood.text && (HOME || area === "sales" || area === "drawer")) h += `<div class="bp-day">${icon("sparkle")}<span>${esc(dayMood.text)}</span></div>`;
+    if (HOME) h += planHtml() + goalsHtml() + forecastHtml() + learnedHtml();
+    else if (area === "sales") h += goalsHtml() + forecastHtml();
+    else if (area === "cost" || area === "suppliers") h += stockMiniHtml();
+    const all = liveActive(), act = all.filter(forPage), rest = all.length - act.length;
     if (act.length) {
-      h += `<div class="bp-live"><h4><i></i>تنبيهات هلأ <small style="color:var(--muted);font-weight:600">(${act.length})</small></h4>${act.slice(0, 5).map((a) =>
+      h += `<div class="bp-live"><h4><i></i>${area ? "تنبيهات هالقسم" : "تنبيهات هلأ"} <small style="color:var(--muted);font-weight:600">(${act.length})</small></h4>${act.slice(0, 5).map((a) =>
         rowHtml({ label: a.title + ": " + a.label, sub: a.sub, amount: a.amount, fix: a.fix }) + `<div class="bp-ign"><button type="button" data-ldis="${esc(a.key)}">تمام، شفته</button>${a.sev === "high" ? "" : `<button type="button" data-lright="${esc(a.key)}" data-t="right">أنا صح، مش غلط</button>`}</div>`).join("")}</div>`;
     }
-    return h + tasksHtml();
+    if (area && rest) h += `<small style="display:block;color:var(--muted);font-size:12.5px;margin:-4px 2px 10px;">وفي ${rest} ${rest === 1 ? "تنبيه" : "تنبيهات"} بأقسام ثانية، بتشوفهم من الرئيسية.</small>`;
+    return h + (HOME ? tasksHtml() : "");
   }
   function dismissLive(key) {
     const dis = readJ(DIS_KEY, {});
@@ -813,7 +876,7 @@
     writeJ(DIS_KEY, dis);
     learnDismiss(key);
     setMood(baseFromLive() || "idle");
-    if (result && panel && panel.classList.contains("on")) render();
+    if (panel && panel.classList.contains("on")) refreshTop();
     showBadge();
     feel("happy", 900); pulse("nod", 700);
   }
@@ -853,9 +916,12 @@
     const badge = showBadge();
     if (!BUSY.includes(mood) && !transientT) setMood(nb || (badge ? "worried" : "idle")); else base = nb || base;
     const open = panel && panel.classList.contains("on");
-    if (open) { if (result) render(); return; }
+    if (open) { refreshTop(); return; }
     const muted = mutedTypes();
-    const loud = fresh.filter((a) => a.sev === "high" || !muted.has(olvBrainType(a.key)));
+    // تنبيهات الصفحة اللي إنت فيها أول (والمهم دايماً أول)
+    const RK = { high: 0, mid: 1, low: 2 };
+    const loud = fresh.filter((a) => a.sev === "high" || !muted.has(olvBrainType(a.key)))
+      .map((a, i) => [a, i]).sort((x, y) => (RK[x[0].sev] === 0 ? 0 : 1) - (RK[y[0].sev] === 0 ? 0 : 1) || (forPage(y[0]) ? 1 : 0) - (forPage(x[0]) ? 1 : 0) || x[1] - y[1]).map(([a]) => a);
     if (loud.length) {
       const top = loud[0];
       fresh = loud;
@@ -873,6 +939,7 @@
       return;
     }
     if (goalCheer(d)) return;
+    if (pageHint(d)) return;
     const bk = "olv_live_brief_" + d.today;
     if (h >= 6 && h < 15 && bl && !localStorage.getItem(bk)) {
       localStorage.setItem(bk, "1");
@@ -1177,7 +1244,7 @@
   }
   const countHref = (r) => "stock-count.html?only=" + encodeURIComponent((r.due.length ? r.due : r.items).map((x) => "ingredient:" + x.id).join(","));
   function stockNudge(d, h) {
-    if (!(h >= 9 && h < 16) || !brain.stockD || !brain.stockD.due.length) return false;
+    if (!(h >= 9 && h < 16) || (area && area !== "cost") || !brain.stockD || !brain.stockD.due.length) return false;
     const k = "olv_stockd_said_" + d.today;
     if (localStorage.getItem(k)) return false;
     localStorage.setItem(k, "1");
@@ -1187,12 +1254,44 @@
     say._fix = async () => { await openPanel(); ask("جرد اليوم"); };
     return true;
   }
+  // أول ما تفتح صفحة: جملة وحدة عن أهم شي بيخصها (مرة باليوم لكل صفحة، وبس إذا في شي فعلاً)
+  function pageHint(d) {
+    if (!area) return false;
+    const k = "olv_bot_hint_" + page + "_" + d.today;
+    if (localStorage.getItem(k)) return false;
+    let text = "", label = "", fn = null;
+    const st = brain.stockD, sm = brain.smart;
+    if (area === "cost" && st && st.due && st.due.length && !(page === "stock-count.html" && location.search.includes("only="))) {
+      text = `${st.due.length} مواد مهمة لازم تنعدّ اليوم${st.due.some((x) => x.bad) ? "، وفي منهم رصيدهم سالب" : ""}.`; label = "افتح جرد هالمواد";
+      fn = () => { location.href = countHref(st); };
+      if (["item-cards.html", "food-cost.html", "recipes.html", "product-recipes.html"].includes(page) && sm && sm.menu && sm.menu.loss && sm.menu.loss[0]) {
+        const lo = sm.menu.loss[0];
+        text = `${lo.name} بتخسر فيها: سعرها ${money(lo.price)} وتكلفتها ${money(lo.cost)}.`; label = "شوف هندسة المنيو";
+        fn = async () => { await openPanel(); ask("هندسة المنيو"); };
+      }
+    } else if (area === "suppliers" && sm && sm.runout && sm.runout.soon.length) {
+      const x = sm.runout.soon[0];
+      text = `${x.name} بيكفي ${x.daysLeft < 1 ? "أقل من يوم" : x.daysLeft + " يوم"} حسب البيع${sm.runout.soon.length > 1 ? `، و${sm.runout.soon.length - 1} مواد كمان قربوا` : ""}.`; label = "جهّز طلبية";
+      fn = () => { location.href = "purchase-orders.html"; };
+    } else if (area === "drawer" && yShort(d) >= 3) {
+      text = `الدرج مبارح كان ناقص ${money(yShort(d))}. عدّه اليوم قدام الكاشير آخر الشفت.`;
+    } else if (area === "sales" && dayMood && dayMood.state === "slow") {
+      text = dayMood.text + " بدك أعرف ليش؟"; label = "اكبس وبقلّك ليش";
+      fn = async () => { await openPanel(); ask("ليش المبيعات هيك اليوم؟"); };
+    } else return false; // التنبيهات العادية انحكت أصلاً: ما بنعيدها
+    localStorage.setItem(k, "1");
+    feel("curious", 1400); pulse("nod", 600);
+    if (fn) { say._fixLabel = label; speak(text, 9000, "fix"); say._fix = fn; } else speak(text, 8000, "must");
+    return true;
+  }
   async function smartAlerts(db, d) {
     await stockData(db, d.today).catch(() => brain.stockD);
     const sm = await smartData(db, d.today).catch(() => brain.smart);
     if (!sm || !sm.runout) return [];
     // بس اللي بيخلص خلال يومين (الباقي بخطة اليوم وبـ«شو رح يخلص؟»). التلاعب ما بيطلع كتنبيه بصوت: بس لما تسأل
-    const urgent = sm.runout.soon.filter((x) => x.daysLeft <= 2);
+    // اللي طالع أصلاً بـ«مواد قربت تخلص» (حد التنبيه) ما بنعيده هون
+    const lowIds = new Set(((brain.low && brain.low.items) || []).map((x) => x.id));
+    const urgent = sm.runout.soon.filter((x) => x.daysLeft <= 2 && !lowIds.has(x.id));
     if (!urgent.length) return [];
     const names = urgent.slice(0, 3).map((x) => x.name).join("، ");
     return [{ key: `runout:${d.today}:${urgent.length}`, sev: "mid", area: "cost", title: "رح تخلص قريب",
@@ -1219,7 +1318,7 @@
       `<li>${x.href ? `<a href="${esc(x.href)}">${esc(planSay(x))}</a>` : esc(planSay(x))}</li>`).join("")}</ol></div>`;
   }
   function planNudge(d, h) {
-    if (!(h >= 6 && h < 15)) return false;
+    if (!(h >= 6 && h < 15) || area) return false; // خطة اليوم بالرئيسية بس
     const k = "olv_smart_plan_" + d.today;
     if (localStorage.getItem(k)) return false;
     const items = planItems();
@@ -1366,9 +1465,9 @@
       if (liveKey) { learnDismiss(liveKey); learnDismiss(liveKey); dismissLive(liveKey); }
       if (result && result.audit) {
         result.audit = olvAuditApplyIgnores(result.audit, next);
-        try { sessionStorage.setItem(CACHE, JSON.stringify(result)); } catch (_) { /* */ }
+        try { localStorage.setItem(CACHE, JSON.stringify(result)); } catch (_) { /* */ }
       }
-      if (remove) { result = null; try { sessionStorage.removeItem(CACHE); } catch (_) { /* */ } }
+      if (remove) { result = null; try { localStorage.removeItem(CACHE); } catch (_) { /* */ } }
       if (panel && panel.classList.contains("on") && result) render();
       if (remove) { const row = btn.closest("div"); if (row) row.remove(); }
       feel("happy", 1100); pulse("nod", 600);
