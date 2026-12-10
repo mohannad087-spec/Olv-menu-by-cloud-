@@ -65,13 +65,31 @@
   .is-cmp .tag{font-size:11.5px; font-weight:700; color:var(--gold-hi);}
   .is-cmp .none{color:var(--muted); font-weight:500;}
   @media (prefers-reduced-motion:reduce){ .is-cmp .fill{transition:none;} }
-  .is-all{margin-top:10px;}
-  .is-all summary{cursor:pointer; min-height:44px; display:flex; align-items:center; font-weight:700; font-size:14px; color:var(--gold-hi);}
-  .is-mtable{width:100%; border-collapse:collapse; font-size:14px;}
-  .is-mtable th{font-size:12.5px; color:var(--muted); font-weight:600; text-align:start; padding:8px 8px 8px 0; border-bottom:1px solid var(--hair); white-space:nowrap;}
-  .is-mtable td{padding:10px 8px 10px 0; border-bottom:1px solid var(--hair-soft); font-variant-numeric:tabular-nums; white-space:nowrap;}
-  .is-mtable td:first-child{font-weight:700;}
-  .is-mwrap{overflow-x:auto;}
+  .is-chips[hidden], .is-tools[hidden]{display:none;}
+  .is-view{display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; margin:8px 0 12px;}
+  .is-view .is-chips{margin:0;}
+  .is-tools{display:flex; gap:8px;}
+  .is-tools .btn{min-height:40px; font-size:13px;}
+  .is-mwrap{overflow:auto; max-height:70vh; border:1px solid var(--hair); border-radius:14px; background:var(--ink-2);}
+  .is-mtable{width:100%; border-collapse:separate; border-spacing:0; font-size:14px; font-variant-numeric:tabular-nums;}
+  .is-mtable th, .is-mtable td{padding:10px 12px; text-align:end; white-space:nowrap; border-bottom:1px solid var(--hair-soft);}
+  .is-mtable thead th{position:sticky; top:0; z-index:2; background:var(--ink-3); color:var(--muted); font-size:12.5px; font-weight:700; border-bottom:1px solid var(--hair);}
+  .is-mtable thead th.grp{text-align:center; color:var(--paper); border-inline-start:1px solid var(--hair);}
+  .is-mtable th:first-child, .is-mtable td:first-child{position:sticky; inset-inline-start:0; z-index:1; text-align:start; background:var(--ink-2); font-weight:700; border-inline-end:1px solid var(--hair);}
+  .is-mtable thead th:first-child{z-index:3; background:var(--ink-3);}
+  .is-mtable tbody tr:nth-child(even) td{background:var(--ink-3);}
+  .is-mtable tbody tr:nth-child(even) td:first-child{background:var(--ink-3);}
+  .is-mtable td.m{font-weight:700;}
+  .is-mtable td.best{background:rgba(var(--gold-rgb), .16) !important; color:var(--paper); font-weight:800;}
+  .is-mtable td.dl{font-size:12.5px; font-weight:700; padding-inline:6px; color:var(--muted);}
+  .is-mtable td.dl.up{color:var(--olive);}
+  .is-mtable td.dl.down{color:var(--danger);}
+  .is-mtable td.sep{border-inline-start:1px solid var(--hair-soft);}
+  .is-mtable tr.cur td{font-style:normal; color:var(--muted);}
+  .is-mtable tr.cur td:first-child small{display:block; font-size:11.5px; font-weight:500;}
+  .is-mtable tfoot td{position:sticky; bottom:0; background:var(--ink-3); font-weight:800; border-top:2px solid var(--hair); border-bottom:0;}
+  .is-mtable tfoot td:first-child{z-index:2;}
+  .is-mtable tfoot tr + tr td{bottom:auto; position:static;}
 </style>
 <script>
 (function(){
@@ -168,7 +186,17 @@
           </span>
         </div>
       </div>
-      <div class="is-chips" id="m-metric" role="group" aria-label="شو تقارن" style="margin:8px 0 12px;">
+      <div class="is-view">
+        <span class="is-chips" id="m-view" role="group" aria-label="طريقة العرض">
+          <button class="is-chip" type="button" data-v="table" aria-pressed="true">جدول كامل</button>
+          <button class="is-chip" type="button" data-v="bars" aria-pressed="false">أعمدة</button>
+        </span>
+        <span class="is-tools" id="m-tools">
+          <button class="btn small" type="button" id="m-copy">نسخ</button>
+          <button class="btn small" type="button" id="m-csv">تنزيل Excel</button>
+        </span>
+      </div>
+      <div class="is-chips" id="m-metric" role="group" aria-label="شو تقارن" style="margin:0 0 12px;" hidden>
         <button class="is-chip" type="button" data-k="qty" aria-pressed="true">العدد</button>
         <button class="is-chip" type="button" data-k="total" aria-pressed="false">المبيعات</button>
         <button class="is-chip" type="button" data-k="profit" aria-pressed="false">الربح</button>
@@ -380,6 +408,9 @@
       const unitW = weekly ? "أسبوع" : "شهر", unitD = weekly ? "الأسبوع" : "الشهر";
       if (!lines.length) { $("m-box").innerHTML = `<p class="is-hint">ما في مبيعات لـ «${esc(q)}» بهالمدة.</p>`; $("m-note").textContent = ""; return; }
       const cur = m[m.length - 1];
+      $("m-metric").hidden = mView !== "bars";
+      $("m-tools").hidden = mView !== "table";
+      if (mView === "table") { renderProTable(); return; }
       const val = (r) => (mMetric === "profit" ? (r.knownCount ? r.profit : null) : r[mMetric]);
       const fmt = (v) => (v === null ? "—" : mMetric === "qty" ? String(v) : money(v));
       const chgOf = (r) => (mMetric === "qty" ? r.qtyChg : mMetric === "total" ? r.totalChg : r.profitChg);
@@ -407,12 +438,95 @@
           <span class="track"><span class="fill" style="width:${w}%"></span></span>
           <span class="val">${v === null ? `<span class="none">—</span>` : fmt(v)}${d}</span></li>`;
       }).join("");
-      const table = `<div class="is-mwrap"><table class="is-mtable"><thead><tr><th>${weekly ? "الأسبوع" : "الشهر"}</th><th>العدد</th><th>المبيعات</th><th>الربح</th><th>الهامش</th><th>متوسط السعر</th></tr></thead><tbody>` +
-        m.slice().reverse().map((r) => `<tr><td>${esc(periodName(r.month))}</td><td>${r.qty}</td><td>${money(r.total)}</td><td>${r.knownCount ? money(r.profit) : "—"}</td><td>${r.marginPct !== null ? r.marginPct + "%" : "—"}</td><td>${r.avgPrice !== null ? money(r.avgPrice) : "—"}</td></tr>`).join("") + `</tbody></table></div>`;
-      $("m-box").innerHTML = `${msg ? `<p class="is-insight">${msg}</p>` : ""}<ul class="is-cmp">${rows}</ul><details class="is-all"><summary>كل الأرقام بجدول</summary>${table}</details>`;
+      $("m-box").innerHTML = `${msg ? `<p class="is-insight">${msg}</p>` : ""}<ul class="is-cmp">${rows}</ul>`;
       $("m-note").textContent = `الأعمدة بتقارن ${metricName}. السهم ▲▼ = التغيّر عن ${unitD} اللي قبله (بيطلع بس إذا اللي قبله فيه مبيعات). المخطّط = ${unitD} لسا ما خلص فمقارنته مع كامل مش عادلة.${weekly ? " الأسبوع من السبت للجمعة." : ""}` +
         (mMetric === "profit" && unknown ? ` ${unknown} بيعة بدون وصفة أو تكلفة ما دخلت بالربح.` : "");
     }
+    // الجدول الكامل: كل المقاييس جنب بعض مع تغيّر % لكل واحد، أعلى قيمة بكل عمود معلّمة، وصفّا المجموع والمعدّل
+    let mView = "table";
+    function proModel() {
+      const { m, weekly } = mData;
+      const done = m.slice(0, -1);
+      const sum = (arr, k) => arr.reduce((t, r) => t + r[k], 0);
+      const known = (arr) => arr.filter((r) => r.knownCount);
+      const tot = (arr) => {
+        const q = sum(arr, "qty"), t = sum(arr, "total"), kn = known(arr);
+        const kt = kn.reduce((x, r) => x + r.total, 0), kp = sum(kn, "profit");
+        return { qty: q, total: olvRound2(t), profit: kn.length ? olvRound2(kp) : null, margin: kt > 0 ? olvRound2((kp / kt) * 100) : null, avg: q > 0 ? olvRound2(t / q) : null, count: sum(arr, "count") };
+      };
+      const avgOf = (arr) => {
+        const n = arr.length || 1, T = tot(arr);
+        return { qty: olvRound2(T.qty / n), total: olvRound2(T.total / n), profit: T.profit === null ? null : olvRound2(T.profit / n), margin: T.margin, avg: T.avg, count: olvRound2(T.count / n) };
+      };
+      return { m, weekly, total: tot(m), average: avgOf(done.length ? done : m), avgLabel: done.length ? `معدّل ${weekly ? "الأسبوع" : "الشهر"} (الكامل)` : "المعدّل" };
+    }
+    const COLS = [
+      { k: "count", h: "الفواتير", f: (v) => String(v), chg: null },
+      { k: "qty", h: "العدد", f: (v) => String(v), chg: "qtyChg" },
+      { k: "total", h: "المبيعات", f: (v) => money(v), chg: "totalChg" },
+      { k: "profit", h: "الربح", f: (v) => money(v), chg: "profitChg" },
+      { k: "marginPct", h: "الهامش %", f: (v) => v + "%", chg: null },
+      { k: "avgPrice", h: "متوسط السعر", f: (v) => money(v), chg: null },
+    ];
+    function cell(r, c) {
+      let v = r[c.k];
+      if (c.k === "profit" && !r.knownCount) v = null;
+      return v === null || v === undefined ? null : v;
+    }
+    function renderProTable() {
+      const { m, weekly, total, average, avgLabel } = proModel();
+      const cur = m[m.length - 1];
+      const best = {};
+      COLS.forEach((c) => {
+        const vs = m.map((r) => cell(r, c)).filter((v) => v !== null && v > 0);
+        best[c.k] = vs.length > 1 && Math.max(...vs) > Math.min(...vs) ? Math.max(...vs) : null;
+      });
+      const dl = (v) => v === null || v === undefined ? `<td class="dl"></td>` : `<td class="dl ${v > 0 ? "up" : v < 0 ? "down" : ""}" dir="ltr">${v > 0 ? "▲ +" : v < 0 ? "▼ " : "■ "}${Math.round(v)}%</td>`;
+      const head = `<tr><th>${weekly ? "الأسبوع" : "الشهر"}</th>` + COLS.map((c) => c.chg ? `<th class="grp" colspan="2">${c.h}</th>` : `<th class="grp">${c.h}</th>`).join("") + `</tr>`;
+      const rows = m.slice().reverse().map((r) => `<tr class="${r === cur ? "cur" : ""}"><td>${esc(periodName(r.month))}${r === cur ? "<small>لسا ما خلص</small>" : ""}</td>` + COLS.map((c) => {
+        const v = cell(r, c);
+        const isBest = v !== null && best[c.k] !== null && v === best[c.k];
+        return `<td class="m sep${isBest ? " best" : ""}">${v === null ? "—" : c.f(v)}</td>` + (c.chg ? dl(r[c.chg]) : "");
+      }).join("") + `</tr>`).join("");
+      const foot = (label, T) => `<tr><td>${label}</td>` + COLS.map((c) => {
+        const v = { count: T.count, qty: T.qty, total: T.total, profit: T.profit, marginPct: T.margin, avgPrice: T.avg }[c.k];
+        return `<td class="sep">${v === null || v === undefined ? "—" : c.f(v)}</td>` + (c.chg ? `<td class="dl"></td>` : "");
+      }).join("") + `</tr>`;
+      $("m-box").innerHTML = `<div class="is-mwrap" tabindex="0" role="region" aria-label="جدول المقارنة"><table class="is-mtable"><thead>${head}</thead><tbody>${rows}</tbody><tfoot>${foot("المجموع", total)}${foot(avgLabel, average)}</tfoot></table></div>`;
+      $("m-note").textContent = `▲▼ = التغيّر عن ${weekly ? "الأسبوع" : "الشهر"} اللي قبله (بيطلع بس إذا اللي قبله فيه مبيعات). الخلية المظلّلة = أعلى قيمة بالعمود. ${weekly ? "الأسبوع" : "الشهر"} الحالي لسا ما خلص فمقارنته مع كامل مش عادلة وما دخل بالمعدّل.${weekly ? " الأسبوع من السبت للجمعة." : ""}` +
+        (mData.unknown ? ` ${mData.unknown} بيعة بدون وصفة أو تكلفة ما دخلت بالربح والهامش.` : "");
+    }
+    function proRowsForExport() {
+      const { m, weekly, total, average, avgLabel } = proModel();
+      const head = [weekly ? "الأسبوع" : "الشهر"];
+      COLS.forEach((c) => { head.push(c.h); if (c.chg) head.push(c.h + " (تغيّر %)"); });
+      const line = (label, get, chgGet) => [label].concat(COLS.flatMap((c) => { const v = get(c); const o = [v === null || v === undefined ? "" : v]; if (c.chg) { const d = chgGet ? chgGet(c) : null; o.push(d === null || d === undefined ? "" : d); } return o; }));
+      const out = [head];
+      m.slice().reverse().forEach((r) => out.push(line(periodName(r.month), (c) => cell(r, c), (c) => r[c.chg])));
+      const T = (x) => (c) => ({ count: x.count, qty: x.qty, total: x.total, profit: x.profit, marginPct: x.margin, avgPrice: x.avg }[c.k]);
+      out.push(line("المجموع", T(total))); out.push(line(avgLabel, T(average)));
+      return out;
+    }
+    $("m-copy").addEventListener("click", async () => {
+      if (!mData) return;
+      const text = [`مبيعات «${mData.q}»`].concat(proRowsForExport().map((r) => r.join("\t"))).join("\n");
+      try { await navigator.clipboard.writeText(text); olvToast("اننسخ الجدول، الصقه بالواتساب أو Excel", { icon: "check" }); }
+      catch (e) { olvToast("ما قدرت أنسخ", { icon: "x" }); }
+    });
+    $("m-csv").addEventListener("click", () => {
+      if (!mData) return;
+      const q = (v) => `"${String(v).replace(/"/g, '""')}"`;
+      const blob = new Blob(["\ufeff" + proRowsForExport().map((r) => r.map(q).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob); a.download = `مبيعات-${mData.q}-${mData.weekly ? "اسبوعي" : "شهري"}.csv`; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    });
+    $("m-view").addEventListener("click", (e) => {
+      const b = e.target.closest(".is-chip"); if (!b) return;
+      mView = b.dataset.v;
+      document.querySelectorAll("#m-view .is-chip").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      renderCmp();
+    });
     $("m-metric").addEventListener("click", (e) => {
       const b = e.target.closest(".is-chip"); if (!b) return;
       mMetric = b.dataset.k;
