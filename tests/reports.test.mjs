@@ -130,3 +130,15 @@ test("مقارنة شهرية لمادة: عدد ومبيعات وربح لكل 
   assert.equal(m[2].avgPrice, 3.25);
   assert.equal(m[2].marginPct, 69.23);
 });
+
+test("مقارنة أسبوعية: الأسبوع سبت ← جمعة", () => {
+  assert.equal(c.olvWeekStart("2026-12-10"), "2026-12-05"); // الخميس ← سبت 5
+  assert.equal(c.olvWeekStart("2026-12-05"), "2026-12-05");
+  assert.equal(c.olvWeekStart("2026-12-11"), "2026-12-05"); // الجمعة
+  assert.equal(c.olvWeekStart("2026-12-12"), "2026-12-12"); // السبت الجاي
+  const mk = (date, qty, id) => ({ id, entry_date: date, created_at: date + "T10:00:00Z", sale_items: [{ product_id: "a", product_name: "لاتيه", qty, unit_price: 3 }] });
+  const lines = c.olvItemSaleLines([mk("2026-11-28", 4, 1), mk("2026-12-04", 2, 2), mk("2026-12-06", 6, 3)], "لاتيه", costs).lines;
+  const w = c.olvItemMonthly(lines, ["2026-11-28", "2026-12-05"], c.olvWeekStart);
+  assert.equal(w[0].qty, 6); // 28/11 و 4/12 بنفس الأسبوع
+  assert.equal(w[1].qty, 6); assert.equal(w[1].qtyChg, 0);
+});
