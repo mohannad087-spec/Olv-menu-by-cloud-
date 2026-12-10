@@ -94,3 +94,26 @@ test("صنف وصفته فيها مادة بدون سعر (complete=false) ما 
   assert.equal(r.itemsTotal, 2);
   assert.equal(r.cogs, 20); // تكلفة المكتمل (10) ÷ 50% — مو تكلفة الناقص (1)
 });
+
+test("مبيعات مادة: سطر لكل بيعة بتاريخ وكمية وسعر وربح، والملغى مستثنى", () => {
+  const rows = [
+    { id: 1, entry_date: "2026-12-01", created_at: "2026-12-01T10:00:00Z", order_no: 5, sale_items: [
+      { product_id: "a", product_name: "ايس كلاود لاتيه", qty: 2, unit_price: 3, addons_total: 0.5 },
+      { product_id: "z", product_name: "شاي", qty: 1, unit_price: 1 }] },
+    { id: 2, entry_date: "2026-12-02", created_at: "2026-12-02T10:00:00Z", sale_items: [
+      { product_id: "a", product_name: "ايس كلاود لاتيه", qty: 1, unit_price: 3 },
+      { product_id: "a", product_name: "ايس كلاود لاتيه", qty: 5, unit_price: 3, status: "voided" }] },
+  ];
+  const r = c.olvItemSaleLines(rows, " كلاود ", costs);
+  assert.equal(r.lines.length, 2);
+  assert.equal(r.qty, 3);
+  assert.equal(r.total, 10);
+  assert.equal(r.lines[0].date, "2026-12-02"); // الأحدث أول
+  assert.equal(r.lines[1].price, 3.5);
+  assert.equal(r.lines[1].profit, 5); // 7 − 1×2
+  assert.equal(r.profit, 7); // 5 + (3 − 1)، تكلفة a = 1 للوحدة
+  assert.equal(c.olvItemSaleLines(rows, "", costs).lines.length, 0);
+  const noCost = c.olvItemSaleLines(rows, "شاي", costs);
+  assert.equal(noCost.lines[0].profit, null);
+  assert.equal(noCost.knownCount, 0);
+});

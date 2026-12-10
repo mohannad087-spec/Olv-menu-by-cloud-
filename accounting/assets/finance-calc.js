@@ -240,9 +240,41 @@ function olvPayrollCarry(p) {
   return Math.round((Number(p.gross_amount) - Number(p.advances_deducted) - Number(p.net_amount)) * 100) / 100;
 }
 
+// مبيعات مادة: كل سطر بيع لصنف اسمه فيه الكلمة المطلوبة (تاريخ، كمية، سعر، ربح) + مجاميع.
+// rows = الطلبات الفعّالة وبكل طلب sale_items. السطر الملغى ما بينحسب. السعر = سعر الوحدة + الإضافات وقت البيع.
+// الربح = مبلغ السطر − (تكلفة الوحدة من وصفة الصنف أو التكلفة اليدوية × الكمية)؛ costById نفس خريطة التقارير (cost, complete).
+// صنف بلا وصفة ولا تكلفة: profit = null (مجهول)، وما بيدخل بمجموع الربح. complete=false = تكلفة ناقصة (مادة بالوصفة بدون سعر شراء).
+function olvItemSaleLines(rows, query, costById) {
+  const q = String(query || "").trim().toLowerCase();
+  const lines = [];
+  if (q) (rows || []).forEach((r) => (r.sale_items || []).forEach((it) => {
+    if (it.status === "voided") return;
+    const name = it.product_name || "—";
+    if (!name.toLowerCase().includes(q)) return;
+    const qty = Number(it.qty);
+    const price = Number(it.unit_price) + Number(it.addons_total || 0);
+    const total = olvRound2(price * qty);
+    const info = costById && it.product_id != null ? costById.get(it.product_id) : null;
+    lines.push({
+      date: r.entry_date, at: r.created_at, orderId: r.id, orderNo: r.order_no, name, qty, price: olvRound2(price), total,
+      profit: info ? olvRound2(total - info.cost * qty) : null, complete: !!info && info.complete !== false,
+    });
+  }));
+  lines.sort((a, b) => String(b.at || b.date).localeCompare(String(a.at || a.date)));
+  const known = lines.filter((l) => l.profit !== null);
+  return {
+    lines,
+    qty: lines.reduce((s, l) => s + l.qty, 0),
+    total: olvRound2(lines.reduce((s, l) => s + l.total, 0)),
+    profit: olvRound2(known.reduce((s, l) => s + l.profit, 0)),
+    knownCount: known.length,
+    knownTotal: olvRound2(known.reduce((s, l) => s + l.total, 0)),
+  };
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
-    olvSaleTotal, olvStaffAcct, olvIsMeal, olvSummarizeSales, olvDayNet, olvDrawerTotal, olvCombineExpensesPaid,
+    olvSaleTotal, olvStaffAcct, olvIsMeal, olvSummarizeSales, olvItemSaleLines, olvDayNet, olvDrawerTotal, olvCombineExpensesPaid,
     OLV_WEEKLY_BONUS, olvCountFridays, olvBonusWeeks, olvWeeklyBonus, olvCapCut, olvCappedHours, olvPayrollRow, olvPayrollCarry, olvRound2, olvReconcileHours, OLV_RECON_FROM,
   };
 }
