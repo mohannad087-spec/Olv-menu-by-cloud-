@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>مبيعات مادة — محاسبة OLV</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@300;400;500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/theme.css">
+<style>
+  /* مبيعات مادة: بحث باسم الصنف ← أرقام (عدد، مبيعات، ربح) ← سجل كل بيعة بتاريخها. القواعد بـ design-system/olv/pages/item-sales.md */
+  .wrap.is-wrap{max-width:var(--page-max);}
+  .is-head{margin:4px 0 14px;}
+  .is-head h1{font-size:clamp(24px,4vw,34px); font-weight:800; line-height:1.15; margin:0;}
+  .is-head .is-sub{color:var(--muted); font-size:13.5px; margin-top:4px; line-height:1.6;}
+  .is-search{position:relative; margin-bottom:12px; max-width:520px;}
+  .is-search .icon{position:absolute; inset-inline-start:12px; top:50%; transform:translateY(-50%); width:17px; height:17px; color:var(--muted); pointer-events:none;}
+  .is-search input, .is-range input{width:100%; box-sizing:border-box; min-height:48px; padding:10px 12px; font-size:16px; font-family:inherit;
+    border-radius:14px; border:1px solid var(--hair); background:var(--ink-3); color:var(--paper);}
+  .is-search input{padding-inline-start:38px;}
+  .is-search input:focus, .is-range input:focus{outline:2px solid var(--gold); outline-offset:1px;}
+  .is-chips{display:flex; flex-wrap:wrap; gap:8px; margin-bottom:14px; align-items:center;}
+  .is-chip{min-height:44px; padding:0 16px; border-radius:999px; border:1px solid var(--hair); background:var(--ink-2);
+    color:var(--paper); font:inherit; font-size:14px; font-weight:500; cursor:pointer;}
+  .is-chip[aria-pressed="true"]{background:var(--gold); border-color:var(--gold); color:var(--on-gold); font-weight:700;}
+  .is-chip:focus-visible{outline:2px solid var(--gold); outline-offset:2px;}
+  .is-chip:active{transform:scale(.97);}
+  .is-range{display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end; margin-bottom:14px;}
+  .is-range[hidden]{display:none;}
+  .is-range label{display:flex; flex-direction:column; gap:4px; font-size:13px; color:var(--muted);}
+  .stats.is-stats{grid-template-columns:repeat(3,1fr); margin-bottom:14px;}
+  @media (max-width:700px){ .stats.is-stats{grid-template-columns:repeat(2,1fr);} }
+  .is-row{display:grid; grid-template-columns:minmax(0,1.6fr) minmax(0,.7fr) minmax(0,1fr) minmax(0,1fr); gap:6px 12px; align-items:center; padding:11px 0; border-bottom:1px solid var(--hair-soft); font-size:14.5px;}
+  .is-row.hd{font-size:12.5px; color:var(--muted); padding:6px 0;}
+  .is-row .dt{font-weight:700;}
+  .is-row .dt small{display:block; color:var(--muted); font-weight:500; font-size:12.5px;}
+  .is-row .nm{grid-column:1 / -1; color:var(--muted); font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .is-row .n{font-variant-numeric:tabular-nums; white-space:nowrap;}
+  .is-row .pf{font-weight:800; color:var(--olive);}
+  .is-row .pf.neg{color:var(--danger);}
+  .is-row .pf.na{color:var(--muted); font-weight:500;}
+  .is-day{font-weight:800; font-size:15px; margin:16px 0 2px; display:flex; justify-content:space-between; gap:10px;}
+  .is-day small{color:var(--muted); font-weight:500;}
+  .is-note{color:var(--muted); font-size:12.5px; line-height:1.7; margin-top:10px;}
+  .is-hint{color:var(--muted); font-size:14px; margin:0;}
+</style>
+<script>
+(function(){
+  function computeTheme(){
+    var mode = localStorage.getItem('olv_theme_mode_v2') || 'light';
+    var hour = new Date().getHours();
+    return mode === 'auto' ? (hour >= 6 && hour < 18 ? 'light' : 'dark') : mode;
+  }
+  function applyCustomTheme(){
+    var root = document.documentElement.style;
+    var props = ['--ink', '--ink-2', '--ink-3', '--paper', '--muted', '--hair', '--hair-soft',
+      '--overlay-bg', '--gold', '--gold-hi', '--gold-dp', '--gold-rgb', '--on-gold'];
+    try {
+      var raw = localStorage.getItem('olv_custom_theme_v2');
+      var t = raw ? JSON.parse(raw) : null;
+      if (!t) {
+        props.forEach(function (p) { root.removeProperty(p); });
+        return false;
+      }
+      document.documentElement.setAttribute('data-theme', t.isDark ? 'dark' : 'light');
+      root.setProperty('--ink', t.ink);
+      root.setProperty('--ink-2', t.ink2);
+      root.setProperty('--ink-3', t.ink3);
+      root.setProperty('--paper', t.paper);
+      root.setProperty('--muted', t.muted);
+      root.setProperty('--hair', t.hair);
+      root.setProperty('--hair-soft', t.hairSoft);
+      root.setProperty('--overlay-bg', t.overlayBg);
+      root.setProperty('--gold', t.gold);
+      root.setProperty('--gold-hi', t.goldHi);
+      root.setProperty('--gold-dp', t.goldDp);
+      root.setProperty('--gold-rgb', t.goldRgb);
+      root.setProperty('--on-gold', t.onGold);
+      return true;
+    } catch (e) {
+      props.forEach(function (p) { root.removeProperty(p); });
+      return false;
+    }
+  }
+  window.olvApplyTheme = function(){
+    var theme = computeTheme();
+    document.documentElement.setAttribute('data-theme', theme);
+    window.olvCustomThemeActive = applyCustomTheme();
+  };
+  window.olvApplyTheme();
+})();
+</script>
+</head>
+<body class="nm-page">
+  <div id="olv-nav"></div>
+  <div class="wrap is-wrap">
+    <div class="err" id="err"></div>
+    <header class="is-head">
+      <h1>مبيعات مادة</h1>
+      <div class="is-sub">اكتب اسم المادة وشوف كل مرة انباعت: التاريخ، العدد، السعر، والربح. اليوم بيبدأ 3 الفجر. للمالك والمدير بس.</div>
+    </header>
+    <label class="is-search" id="q-wrap">
+      <span class="olv-sr">اسم المادة</span>
+      <input type="search" id="q" placeholder="اكتب اسم المادة (مثل: ايس كلاود لاتيه)" autocomplete="off" list="names">
+      <datalist id="names"></datalist>
+    </label>
+    <div class="is-chips" id="chips" role="group" aria-label="الفترة">
+      <button class="is-chip" type="button" data-p="today">اليوم</button>
+      <button class="is-chip" type="button" data-p="yesterday">أمس</button>
+      <button class="is-chip" type="button" data-p="7">آخر 7 أيام</button>
+      <button class="is-chip" type="button" data-p="month">هذا الشهر</button>
+      <button class="is-chip" type="button" data-p="lastmonth">الشهر الماضي</button>
+      <button class="is-chip" type="button" data-p="custom">فترة محددة</button>
+    </div>
+    <div class="is-range" id="range" hidden>
+      <label>من<input type="date" id="from"></label>
+      <label>إلى<input type="date" id="to"></label>
+      <button class="btn gold" type="button" id="apply">عرض</button>
+    </div>
+    <div class="stats is-stats">
+      <div class="stat"><div class="stat-row"><div class="stat-icon" id="ic-n"></div>
+        <div class="stat-body"><div class="label">العدد المباع</div><div class="value" id="k-n">—</div></div></div></div>
+      <div class="stat"><div class="stat-row"><div class="stat-icon" id="ic-total"></div>
+        <div class="stat-body"><div class="label">إجمالي المبيعات</div><div class="value" id="k-total">—</div></div></div></div>
+      <div class="stat"><div class="stat-row"><div class="stat-icon" id="ic-profit"></div>
+        <div class="stat-body"><div class="label">الربح</div><div class="value" id="k-profit">—</div></div></div></div>
+    </div>
+    <section class="group">
+      <h2 id="log-title"></h2>
+      <div id="log"><p class="is-hint">اكتب اسم المادة فوق وبتطلع كل مبيعاتها بالفترة المختارة.</p></div>
+      <p class="is-note" id="note"></p>
+    </section>
+  </div>
+  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3"></script>
+  <script defer src="config.js"></script>
+  <script defer src="assets/offline-queue.js"></script>
+  <script defer src="assets/supabase-client.js"></script>
+  <script defer src="assets/finance-calc.js"></script>
+  <script defer src="assets/auth-guard.js"></script>
+  <script defer src="assets/layout.js"></script>
+  <script defer src="assets/notify-sound.js"></script>
+  <script defer src="assets/connection-status.js"></script>
+  <script defer src="assets/incoming-orders-poll.js"></script>
+  <script defer src="assets/low-stock-poll.js"></script>
+  <script defer src="assets/menu-stock-sync.js"></script>
+  <script defer src="assets/print-health.js"></script>
+  <script>
+    document.addEventListener("DOMContentLoaded", async () => {
+    olvRenderNav("item-sales");
+    const $ = (id) => document.getElementById(id);
+    const money = (n) => olvFormatMoney(n);
+    const esc = (v) => olvEsc(v);
+    const errBox = $("err");
+    $("q-wrap").insertAdjacentHTML("afterbegin", olvIcon("search"));
+    $("ic-n").innerHTML = olvIcon("dish");
+    $("ic-total").innerHTML = olvIcon("banknote");
+    $("ic-profit").innerHTML = olvIcon("barChart");
+    $("log-title").innerHTML = olvIcon("calendar") + " كل بيعة";
+    // يوم العمل بيبدأ 3 الفجر بتوقيت عمّان
+    function businessToday() {
+      const d = new Date(Date.now() - 3 * 3600e3);
+      return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Amman", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+    }
+    function shift(ds, n) { const t = new Date(ds + "T12:00:00Z"); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); }
+    function range(p) {
+      const t = businessToday();
+      if (p === "today") return { from: t, to: t, label: "اليوم" };
+      if (p === "yesterday") { const y = shift(t, -1); return { from: y, to: y, label: "أمس" }; }
+      if (p === "7") return { from: shift(t, -6), to: t, label: "آخر 7 أيام" };
+      if (p === "month") return { from: t.slice(0, 8) + "01", to: t, label: "هذا الشهر" };
+      if (p === "custom") {
+        let f = $("from").value || shift(t, -29), e = $("to").value || t;
+        if (f > e) [f, e] = [e, f];
+        return { from: f, to: e, label: "الفترة المحددة" };
+      }
+      const first = new Date(t.slice(0, 8) + "01T12:00:00Z"); first.setUTCMonth(first.getUTCMonth() - 1);
+      return { from: first.toISOString().slice(0, 10), to: shift(t.slice(0, 8) + "01", -1), label: "الشهر الماضي" };
+    }
+    const fmtD = (ds) => new Date(ds + "T12:00:00Z").toLocaleDateString("ar", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+    const fmtT = (iso) => iso ? new Date(iso).toLocaleTimeString("ar", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Amman" }) : "يدوي";
+
+    // تكلفة كل صنف: وصفة × آخر سعر شراء، والتكلفة اليدوية من «بطاقة المادة» بتغلب (نفس منطق التقارير)
+    let costById = new Map();
+    async function loadCosts() {
+      const db = window.supabaseClient;
+      const [{ data: recipeRows, error: e1 }, { data: ingredients, error: e2 }] = await Promise.all([
+        db.from("product_ingredients").select("product_id, ingredient_id, quantity"),
+        db.from("ingredients").select("id, unit_price"),
+      ]);
+      if (e1) throw e1;
+      if (e2) throw e2;
+      const priceById = new Map((ingredients || []).map((i) => [i.id, Number(i.unit_price || 0)]));
+      const map = new Map();
+      (recipeRows || []).forEach((r) => {
+        if (!map.has(r.product_id)) map.set(r.product_id, { cost: 0, hasRecipe: true, complete: true });
+        const entry = map.get(r.product_id);
+        const price = priceById.get(r.ingredient_id) || 0;
+        if (!(price > 0)) entry.complete = false;
+        entry.cost += Number(r.quantity) * price;
+      });
+      try {
+        const { data: man, error: e3 } = await db.from("products").select("id, cost_manual").gt("cost_manual", 0);
+        if (!e3) (man || []).forEach((m) => map.set(m.id, { cost: Number(m.cost_manual), hasRecipe: true, complete: true }));
+      } catch (_) { /* العمود ممكن ما يكون مضاف بعد */ }
+      costById = map;
+    }
+    async function loadNames() {
+      const { data } = await window.supabaseClient.from("products").select("name").eq("is_active", true).order("name");
+      $("names").innerHTML = (data || []).map((p) => `<option value="${esc(p.name)}"></option>`).join("");
+    }
+
+    let period = "month", cur = range("month"), rows = [], seq = 0;
+    async function load() {
+      document.querySelectorAll(".is-chip").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.p === period)));
+      $("range").hidden = period !== "custom";
+      cur = range(period);
+      const my = ++seq;
+      const res = await olvFetchAll(() => window.supabaseClient.from("sales_entries")
+        .select("*, sale_items(product_id, product_name, qty, unit_price, addons_total, status)")
+        .gte("entry_date", cur.from).lte("entry_date", cur.to).order("id"));
+      if (res.error) throw res.error;
+      if (my !== seq) return;
+      // طلبات فعّالة بس: بدون الملغى ووجبات/حساب الموظفين
+      rows = olvSummarizeSales(res.data || []).done;
+      render();
+    }
+    function render() {
+      const q = $("q").value.trim();
+      const out = $("log");
+      if (!q) {
+        ["k-n", "k-total", "k-profit"].forEach((id) => { $(id).textContent = "—"; });
+        out.innerHTML = `<p class="is-hint">اكتب اسم المادة فوق وبتطلع كل مبيعاتها بالفترة المختارة.</p>`;
+        $("note").textContent = "";
+        return;
+      }
+      const r = olvItemSaleLines(rows, q, costById);
+      $("k-n").textContent = String(r.qty);
+      $("k-total").textContent = money(r.total);
+      $("k-profit").textContent = r.knownCount ? money(r.profit) : "—";
+      if (!r.lines.length) { out.innerHTML = `<p class="is-hint">ما في مبيعات لـ «${esc(q)}» ${esc(cur.label)} (${esc(cur.from)} ← ${esc(cur.to)}).</p>`; $("note").textContent = ""; return; }
+      const days = {};
+      r.lines.forEach((l) => { (days[l.date] = days[l.date] || []).push(l); });
+      const profitCell = (l) => l.profit === null ? `<span class="n pf na">—</span>`
+        : `<span class="n pf${l.profit < 0 ? " neg" : ""}">${money(l.profit)}${l.complete ? "" : " ~"}</span>`;
+      out.innerHTML = `<div class="is-row hd"><span>التاريخ</span><span>العدد</span><span>السعر</span><span>الربح</span></div>` +
+        Object.keys(days).sort().reverse().map((d) => {
+          const list = days[d];
+          const dq = list.reduce((s, l) => s + l.qty, 0), dt = list.reduce((s, l) => s + l.total, 0);
+          return `<div class="is-day"><span>${esc(fmtD(d))}</span><small>${dq} · ${money(dt)}</small></div>` +
+            list.map((l) => `<div class="is-row"><span class="dt">${esc(fmtT(l.at))}${l.orderNo ? `<small>طلب ${esc(l.orderNo)}</small>` : ""}</span>
+              <span class="n">${l.qty}×</span><span class="n">${money(l.price)}</span>${profitCell(l)}
+              ${new Set(r.lines.map((x) => x.name)).size > 1 ? `<span class="nm" title="${esc(l.name)}">${esc(l.name)}</span>` : ""}</div>`).join("");
+        }).join("");
+      const unknown = r.lines.length - r.knownCount;
+      const approx = r.lines.some((l) => l.profit !== null && !l.complete);
+      $("note").textContent = `${esc_note(cur)} الربح = سعر البيع − تكلفة المواد (الوصفة × آخر سعر شراء، أو التكلفة اليدوية)، وما بيحسب تكلفة الإضافات.` +
+        (unknown ? ` ${unknown} بيعة بدون وصفة أو تكلفة ما إلها ربح ولا دخلت بمجموعه.` : "") +
+        (approx ? " علامة ~ = تكلفة ناقصة (مادة بالوصفة بدون سعر شراء)." : "");
+    }
+    function esc_note(c) { return `${c.label} (${c.from} ← ${c.to}).`; }
+
+    let timer = null;
+    $("q").addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(render, 150); });
+    document.querySelectorAll(".is-chip").forEach((b) => b.addEventListener("click", () => {
+      period = b.dataset.p;
+      if (period === "custom") {
+        if (!$("from").value) $("from").value = shift(businessToday(), -29);
+        if (!$("to").value) $("to").value = businessToday();
+      }
+      load().catch((e) => olvShowError(errBox, e));
+    }));
+    $("apply").addEventListener("click", () => load().catch((e) => olvShowError(errBox, e)));
+
+    const session = await olvRequireAuth();
+    if (!session) return;
+    if (!window.olvRole || window.olvRole === "staff") { window.location.replace("pos.html"); return; }
+    try { await Promise.all([loadCosts(), loadNames()]); } catch (e) { olvShowError(errBox, e); }
+    try { await load(); } catch (e) { olvShowError(errBox, e); }
+    });
+  </script>
+  <footer class="olv-footer">© 2026 مهند — جميع الحقوق محفوظة</footer>
+</body>
+</html>

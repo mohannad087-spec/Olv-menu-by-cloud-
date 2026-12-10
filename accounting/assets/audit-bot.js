@@ -19,7 +19,7 @@
     "suppliers.html": "suppliers", "dhamam.html": "suppliers", "purchase-invoices.html": "suppliers", "purchase-orders.html": "suppliers",
     "purchases.html": "suppliers", "supplier-report.html": "suppliers", "price-history.html": "suppliers",
     "expenses.html": "expenses", "payroll.html": "expenses", "staff-meals.html": "expenses",
-    "attendance.html": "expenses", "hr.html": "expenses", "hr-profile.html": "expenses", "employees.html": "expenses", "reports.html": "sales",
+    "attendance.html": "expenses", "hr.html": "expenses", "hr-profile.html": "expenses", "employees.html": "expenses", "reports.html": "sales", "item-sales.html": "sales",
     "inventory.html": "cost", "item-cards.html": "cost", "item-cards-ai.html": "cost", "recipes.html": "cost", "product-recipes.html": "cost",
     "food-cost.html": "cost", "stock-count.html": "cost", "supplies.html": "cost", "data-health.html": "cost", "menu-stock.html": "cost", "leakage.html": "cost",
   };

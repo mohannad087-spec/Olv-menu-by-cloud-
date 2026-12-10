@@ -204,19 +204,6 @@
   .s-more-link{display:inline-flex; align-items:center; gap:6px; font-size:13px; color:var(--gold-hi); text-decoration:none; margin-top:2px;}
   .s-more-link .icon{width:14px; height:14px;}
 
-  /* مبيعات مادة: بحث باسم الصنف ضمن الفترة المختارة */
-  .item-q .s-search{max-width:none; margin-bottom:10px;}
-  .item-q-sum{display:flex; gap:10px; flex-wrap:wrap; margin-bottom:10px;}
-  .item-q-sum > div{flex:1 1 140px; padding:12px 14px; border-radius:14px; background:var(--ink-3); border:1px solid var(--hair);}
-  .item-q-sum .l{font-size:12.5px; color:var(--muted);}
-  .item-q-sum .v{font-size:22px; font-weight:800; font-variant-numeric:tabular-nums; margin-top:2px;}
-  .item-q-list{list-style:none; margin:0; padding:0;}
-  .item-q-list li{display:flex; align-items:center; gap:10px; padding:10px 2px; border-bottom:1px solid var(--hair-soft); font-size:14px;}
-  .item-q-list .nm{flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600;}
-  .item-q-list .q, .item-q-list .amt{flex:none; font-variant-numeric:tabular-nums;}
-  .item-q-list .amt{font-weight:700;}
-  .item-q-hint{margin:0; font-size:13px; color:var(--muted);}
-
   /* قائمة الطلبات: سطر واحد لكل طلب بيفتح تفاصيله، مجمّعة حسب اليوم */
   .s-orders-head{display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:12px;}
   .s-orders-head h2{margin:0;}
@@ -507,16 +494,6 @@
       </section>
     </div>
 
-    <section class="group item-q" id="item-q-sec">
-      <h2>مبيعات مادة <small id="item-q-per" style="font-weight:500;color:var(--muted)"></small></h2>
-      <label class="s-search" id="item-search-wrap">
-        <span class="olv-sr">بحث عن مبيعات مادة</span>
-        <input type="search" id="item-search" placeholder="اكتب اسم المادة (مثل: ايس كلاود لاتيه)" autocomplete="off" list="item-names">
-        <datalist id="item-names"></datalist>
-      </label>
-      <div id="item-q-out"><p class="item-q-hint">اكتب اسم المادة وبتشوف كمية مبيعها ومجموعها بالفترة المختارة فوق (اليوم، هالشهر، أو فترة تحددها).</p></div>
-    </section>
-
     <section class="group s-orders">
       <div class="s-orders-head">
         <h2 id="orders-title"></h2>
@@ -586,7 +563,6 @@
     $("reports-more").innerHTML = "تحليل أعمق بالتقارير " + olvIcon("externalLink");
     $("orders-title").innerHTML = olvIcon("receipt") + ' الطلبات <span class="n" id="orders-count"></span>';
     $("search-wrap").insertAdjacentHTML("afterbegin", olvIcon("search"));
-    $("item-search-wrap").insertAdjacentHTML("afterbegin", olvIcon("search"));
 
     // ---------------------------------------------------------------
     // التواريخ بتوقيت الجهاز (toISOString بيرجع UTC وبالليل بيزيح يوم)
@@ -737,8 +713,6 @@
       renderChart(done, single);
       renderPaySplit(done, total);
       renderTopItems(done);
-      itemDone = done;
-      renderItemSearch();
       renderOrders(true);
     }
 
@@ -1002,24 +976,6 @@
         <div class="tr" aria-hidden="true"><i style="width:${Math.max(4, (o.qty / max) * 100)}%"></i></div>
       </li>`).join("");
     }
-
-    // مبيعات مادة: بتشتغل على طلبات الفترة المختارة (الفعّالة بس، بدون الملغى ووجبات/حساب الموظفين)
-    let itemDone = [];
-    function renderItemSearch() {
-      const names = [...new Set(itemDone.flatMap((r) => (r.sale_items || []).filter((it) => it.status !== "voided").map((it) => it.product_name).filter(Boolean)))].sort((a, b) => a.localeCompare(b, "ar"));
-      $("item-names").innerHTML = names.map((n) => `<option value="${olvEsc(n)}"></option>`).join("");
-      $("item-q-per").textContent = "· " + $("s-sub").textContent;
-      const q = $("item-search").value.trim();
-      const out = $("item-q-out");
-      if (!q) { out.innerHTML = `<p class="item-q-hint">اكتب اسم المادة وبتشوف كمية مبيعها ومجموعها بالفترة المختارة فوق (اليوم، هالشهر، أو فترة تحددها).</p>`; return; }
-      const res = olvItemSales(itemDone, q);
-      if (!res.list.length) { out.innerHTML = `<p class="item-q-hint">ما في مبيعات لـ «${olvEsc(q)}» بهالفترة.</p>`; return; }
-      out.innerHTML = `<div class="item-q-sum"><div><div class="l">الكمية المباعة</div><div class="v">${res.qty}</div></div>
-        <div><div class="l">إجمالي المبيعات</div><div class="v">${olvFormatMoney(res.amt)}</div></div></div>
-        ${res.list.length > 1 ? `<ul class="item-q-list">${res.list.map((o) => `<li><span class="nm" title="${olvEsc(o.name)}">${olvEsc(o.name)}</span><span class="q">${o.qty}×</span><span class="amt">${olvFormatMoney(o.amt)}</span></li>`).join("")}</ul>` : ""}`;
-    }
-    let itemTimer = null;
-    $("item-search").addEventListener("input", () => { clearTimeout(itemTimer); itemTimer = setTimeout(renderItemSearch, 150); });
 
     // ---------------------------------------------------------------
     // قائمة الطلبات
