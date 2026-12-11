@@ -225,7 +225,7 @@
 
     <section class="group">
       <h2 id="mv-title"></h2>
-      <p class="hint" style="margin:0 0 12px;">الجرد والتعديل والهدر بآخر 30 يوم. القيمة = الفرق × آخر سعر شراء. (البيع وفواتير الشراء بصفحاتهم.)</p>
+      <p class="hint" style="margin:0 0 12px;">الجرد والتعديل والهدر وفواتير الشراء بآخر 30 يوم. القيمة = الفرق × آخر سعر شراء. (الفواتير بتنكتب هون من 11/12/2026، والبيع بصفحته.)</p>
       <ul class="mv-chart" id="mv-chart"></ul>
       <ul class="mv-list" id="mv-list"><li><span class="hint">جاري التحميل...</span></li></ul>
       <div class="mv-more" id="mv-more" hidden><button class="btn small" type="button" id="mv-more-btn">عرض أكتر</button></div>
@@ -253,12 +253,12 @@
     const $ = (id) => document.getElementById(id);
     $("search-ic").outerHTML = olvIcon("search");
     $("sc-clear").innerHTML = olvIcon("refresh") + "<span>تفريغ الأعداد</span>";
-    $("mv-title").innerHTML = olvIcon("clipboard") + "<span>آخر الحركات اليدوية</span>";
+    $("mv-title").innerHTML = olvIcon("clipboard") + "<span>آخر الحركات</span>";
     const DRAFT_KEY = "olv_stock_count_draft_v1";
     const UNITS_KEY = "olv_stock_count_units_v1";
     const PRIO_CAT = "الأهم للجرد";
     const PRIO_N = 20;
-    const REASONS = { count: "جرد", adjust: "تعديل", waste: "هدر/تالف" };
+    const REASONS = { count: "جرد", adjust: "تعديل", waste: "هدر/تالف", purchase: "فاتورة شراء" };
     let items = [];           // { key, kind, id, name, unit, cat, stock, cost }
     let counts = {};          // key -> النص المكتوب بالخانة
     let itemByKey = new Map();
