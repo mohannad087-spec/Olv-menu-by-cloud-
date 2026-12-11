@@ -258,7 +258,7 @@
     const UNITS_KEY = "olv_stock_count_units_v1";
     const PRIO_CAT = "الأهم للجرد";
     const PRIO_N = 20;
-    const REASONS = { count: "جرد", adjust: "تعديل", waste: "هدر/تالف", purchase: "فاتورة شراء" };
+    const REASONS = { count: "جرد", adjust: "تعديل", waste: "هدر/تالف", purchase: "فاتورة شراء", sale: "بيع" };
     let items = [];           // { key, kind, id, name, unit, cat, stock, cost }
     let counts = {};          // key -> النص المكتوب بالخانة
     let itemByKey = new Map();
@@ -541,7 +541,7 @@
     async function loadMovements() {
       const since = new Date(Date.now() - 30 * 864e5).toISOString();
       const { data, error } = await window.supabaseClient
-        .from("stock_movements").select("*").gte("created_at", since).order("created_at", { ascending: false }).limit(300);
+        .from("stock_movements").select("*").gte("created_at", since).neq("reason", "sale").order("created_at", { ascending: false }).limit(300);
       if (error) { $("mv-list").innerHTML = `<li><span class="hint">تعذّر تحميل السجل: ${olvEsc(error.message)}</span></li>`; return; }
       mvRows = data || [];
       const ids = [...new Set(mvRows.map((m) => m.created_by).filter(Boolean))];
