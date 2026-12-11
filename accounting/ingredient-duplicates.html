@@ -83,6 +83,14 @@
   @media (max-width:560px){ .dp-pick{grid-template-columns:1fr;} }
   .dp-pick select, .dp-pick input[type=search]{width:100%; box-sizing:border-box; min-height:44px; border-radius:12px; border:1px solid var(--hair); background:var(--ink-3); color:var(--paper); padding:8px 10px; font-size:16px; font-family:'Tajawal',sans-serif;}
   .dp-pick select{margin-top:6px;}
+  .dp-edit{margin-top:6px; background:none; border:0; color:var(--gold-hi); font:inherit; font-size:13px; cursor:pointer; padding:6px 2px; min-height:36px;}
+  .dp-form{display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px; padding:10px; border-radius:12px; background:var(--ink-3); border:1px solid var(--hair);}
+  .dp-form[hidden]{display:none;}
+  .dp-form label{display:block; font-size:12px; color:var(--muted);}
+  .dp-form label.w{grid-column:1/-1;}
+  .dp-form input{width:100%; box-sizing:border-box; min-height:42px; margin-top:3px; border-radius:10px; border:1px solid var(--hair); background:var(--ink-2); color:var(--paper); padding:6px 8px; font-size:16px; font-family:'Tajawal',sans-serif;}
+  .dp-form .row{grid-column:1/-1; display:flex; gap:8px; align-items:center; flex-wrap:wrap;}
+  .dp-form .row .btn{min-height:42px;}
   .dp-empty{padding:26px 8px; text-align:center; color:var(--muted);}
   .dp-done{color:var(--olive); font-weight:700; font-size:13.5px;}
   @media (prefers-reduced-motion: reduce){ .dp-opt{transition:none;} }
@@ -146,10 +154,18 @@
       const sub = inter === Math.min(A.size, B.size) && Math.min(A.size, B.size) >= 2 ? 0.8 : 0;
       return Math.max(jac, sub);
     }
-    const optHtml = (it, name, checked) => `<label class="dp-opt"><input type="radio" name="${name}" value="${olvEsc(it.id)}"${checked ? " checked" : ""}>
+    const fmtCost = (n) => Number(n || 0).toLocaleString("en-US", { maximumFractionDigits: 5 });
+    const optHtml = (it, name, checked) => `<div class="dp-optwrap" data-id="${olvEsc(it.id)}"><label class="dp-opt"><input type="radio" name="${name}" value="${olvEsc(it.id)}"${checked ? " checked" : ""}>
       <b>${olvEsc(it.name)}</b>
-      <small>الرصيد: <bdi dir="ltr">${olvEsc(fmtQty(it.current_stock))}</bdi> ${olvEsc(it.unit || "")} · بـ${recipeCount.get(it.id) || 0} وصفة${Number(it.unit_price) ? " · آخر سعر " + olvEsc(olvFormatMoney(it.unit_price)) : " · بدون سعر"}</small>
-      <span class="keep">✓ هاي اللي رح تضل</span></label>`;
+      <small>الرصيد: <bdi dir="ltr">${olvEsc(fmtQty(it.current_stock))}</bdi> ${olvEsc(it.unit || "")} · بـ${recipeCount.get(it.id) || 0} وصفة${Number(it.unit_price) ? " · الكلفة <bdi dir=\"ltr\">" + olvEsc(fmtCost(it.unit_price)) + "</bdi>" : " · بدون كلفة"}</small>
+      <span class="keep">✓ هاي اللي رح تضل</span></label>
+      <button type="button" class="dp-edit" data-edit>تعديل الاسم والوحدة والكلفة</button>
+      <div class="dp-form" data-form hidden>
+        <label class="w">الاسم<input type="text" data-f="name" maxlength="120" value="${olvEsc(it.name)}"></label>
+        <label>الوحدة<input type="text" data-f="unit" maxlength="30" value="${olvEsc(it.unit || "")}"></label>
+        <label>كلفة الوحدة (مثال: 0.5)<input type="number" data-f="cost" min="0" step="any" inputmode="decimal" dir="ltr" value="${Number(it.unit_price) ? olvEsc(String(Number(it.unit_price))) : ""}" placeholder="0.5"></label>
+        <div class="row"><button type="button" class="btn gold small" data-save>حفظ</button><button type="button" class="btn small" data-cancel>إلغاء</button><span class="dp-done" data-emsg></span></div>
+      </div></div>`;
     function cardHtml(a, b, key) {
       // الأفضل نبقي اللي إلها وصفات أكتر، وبعدين اللي إلها سعر
       const score = (x) => (recipeCount.get(x.id) || 0) * 10 + (Number(x.unit_price) ? 1 : 0);
@@ -171,6 +187,26 @@
         if (diff) rateBox.innerHTML = `<span>الوحدات مختلفة: 1 ${olvEsc(drop.unit || "")} (المدموجة) = </span><input type="number" min="0" step="any" inputmode="decimal" dir="ltr" value="1" data-rate-in aria-label="معامل التحويل"><span>${olvEsc(keep.unit || "")}</span>`;
       };
       card.addEventListener("change", (e) => { if (e.target.type === "radio") refresh(); });
+      card.addEventListener("click", async (e) => {
+        const wrap = e.target.closest(".dp-optwrap"); if (!wrap) return;
+        const form = wrap.querySelector("[data-form]");
+        if (e.target.closest("[data-edit]")) { form.hidden = !form.hidden; return; }
+        if (e.target.closest("[data-cancel]")) { form.hidden = true; return; }
+        const sv = e.target.closest("[data-save]"); if (!sv) return;
+        const name = form.querySelector('[data-f="name"]').value.trim();
+        const unit = form.querySelector('[data-f="unit"]').value.trim();
+        const rawCost = form.querySelector('[data-f="cost"]').value.trim();
+        const cost = rawCost === "" ? 0 : Number(rawCost);
+        if (!name) { olvShowError($("err"), new Error("الاسم مطلوب")); return; }
+        if (!Number.isFinite(cost) || cost < 0 || cost > 1000000) { olvShowError($("err"), new Error("الكلفة لازم تكون رقم من 0 وطالع (مثال: 0.5)")); return; }
+        sv.disabled = true; $("err").style.display = "none";
+        try {
+          const { error } = await window.supabaseClient.from("ingredients").update({ name, unit: unit || null, unit_price: cost }).eq("id", wrap.dataset.id);
+          if (error) throw error;
+          if (typeof OlvSound !== "undefined") OlvSound.playSuccess();
+          await load(true, card.dataset.key, [card.dataset.a, card.dataset.b]);
+        } catch (err) { sv.disabled = false; olvShowError($("err"), err); }
+      });
       refresh();
       card.querySelector("[data-merge]").addEventListener("click", async (e) => {
         const keep = keepId() === a.id ? a : b, drop = keep === a ? b : a;
@@ -222,7 +258,7 @@
       $("s-" + k).addEventListener("change", renderManual);
     });
 
-    async function load(keepManual) {
+    async function load(keepManual, editedKey, pair) {
       const db = window.supabaseClient;
       const [ing, rec] = await Promise.all([
         db.from("ingredients").select("id, name, unit, current_stock, unit_price").order("name"),
@@ -234,7 +270,8 @@
       ((rec && rec.data) || []).forEach((r) => recipeCount.set(r.ingredient_id, (recipeCount.get(r.ingredient_id) || 0) + 1));
       renderAuto();
       ["a", "b"].forEach((k) => fillSelect($("s-" + k), $("q-" + k).value, $("s-" + k).value));
-      if (!keepManual) renderManual(); else $("manual-card").innerHTML = "";
+      if (editedKey === "m") renderManual();          // تعديل من الدمج اليدوي: خلّي البطاقة مفتوحة
+      else if (!keepManual) renderManual(); else $("manual-card").innerHTML = "";
     }
 
     (async () => {
