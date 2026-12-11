@@ -126,13 +126,19 @@
   .ln input{width:100%; box-sizing:border-box; min-height:46px; background:var(--ink-2); border:1px solid var(--hair); color:var(--paper);
     padding:8px 10px; border-radius:12px; font-size:17px; font-weight:700; font-family:'Tajawal',sans-serif; text-align:center;}
   .ln input:focus{outline:2px solid var(--gold); outline-offset:1px; border-color:var(--gold);}
+  .ln .qin{display:flex; gap:4px; align-items:stretch; min-width:0;}
+  .ln .qin input{min-width:0; flex:1 1 auto;}
+  .ln .qin select{flex:0 0 auto; max-width:74px; min-height:46px; border-radius:12px; border:1px solid var(--hair); background:var(--ink-3); color:var(--paper); font:inherit; font-size:12.5px; padding:0 4px;}
+  .ln.hasu{grid-template-columns:minmax(0,1fr) 164px 80px;}
+  .ln .conv{display:block; color:var(--muted); font-size:11.5px; margin-top:2px; text-align:center; font-variant-numeric:tabular-nums;}
+  .ln .why{display:inline-block; font-size:11.5px; font-weight:700; padding:1px 8px; border-radius:999px; margin-inline-start:6px; background:color-mix(in srgb, var(--danger-hi) 14%, transparent); color:var(--danger-hi);}
   .ln.counted input{border-color:var(--olive); background:rgba(91,71,230,.08);}
   .ln .df{text-align:left; font-size:13px; font-variant-numeric:tabular-nums; line-height:1.35;}
   .ln .df small{display:block; font-size:11.5px; font-weight:500;}
   .sc-diff.neg{color:var(--danger-hi); font-weight:700;}
   .sc-diff.pos{color:var(--ok); font-weight:700;}
   .sc-diff.eq{color:var(--muted);}
-  @media (max-width:640px){ .ln{grid-template-columns:minmax(0,1fr) 92px 70px; gap:8px;} }
+  @media (max-width:640px){ .ln{grid-template-columns:minmax(0,1fr) 92px 70px; gap:8px;} .ln.hasu{grid-template-columns:minmax(0,1fr) 150px 64px;} }
   .sc-empty{padding:28px 8px; text-align:center; color:var(--muted);}
 
   /* شريط الحفظ تحت */
@@ -180,7 +186,7 @@
     <header class="sc-head">
       <div>
         <h1>الجرد</h1>
-        <div class="sc-sub">افتح قسم، عِدّ اللي على الرف واكتب العدد. اللي بتتركه فاضي ما بيتغيّر. الأعداد بتنحفظ على الجهاز لحد ما تكبس «حفظ الجرد».</div>
+        <div class="sc-sub">بنبدأ بـ«الأهم للجرد»: المواد برصيد سالب والأكتر استهلاكًا. عِدّ اللي على الرف واكتب العدد (وفي مواد بتقدر تعدّها بالكرتونة أو العلبة). اللي بتتركه فاضي ما بيتغيّر. الأعداد بتنحفظ على الجهاز لحد ما تكبس «حفظ الجرد».</div>
       </div>
       <button type="button" class="btn small" id="sc-clear"></button>
     </header>
@@ -249,10 +255,17 @@
     $("sc-clear").innerHTML = olvIcon("refresh") + "<span>تفريغ الأعداد</span>";
     $("mv-title").innerHTML = olvIcon("clipboard") + "<span>آخر الحركات اليدوية</span>";
     const DRAFT_KEY = "olv_stock_count_draft_v1";
+    const UNITS_KEY = "olv_stock_count_units_v1";
+    const PRIO_CAT = "الأهم للجرد";
+    const PRIO_N = 20;
     const REASONS = { count: "جرد", adjust: "تعديل", waste: "هدر/تالف" };
     let items = [];           // { key, kind, id, name, unit, cat, stock, cost }
     let counts = {};          // key -> النص المكتوب بالخانة
-    let kindFilter = "all", onlyLeft = false;
+    let itemByKey = new Map();
+    let units = {};           // key -> "pu" (العدّ بوحدة الشراء) أو فاضي = وحدة المخزون
+    let prioSet = new Set();  // مفاتيح أهم المواد للعدّ
+    const qs = new URLSearchParams(location.search);
+    let kindFilter = qs.get("neg") ? "neg" : "all", onlyLeft = false;
     // ?only=ingredient:id,... : «جرد اليوم» من الرفيق، بيعرض أهم المواد بس
     const onlyKeys = new Set((new URLSearchParams(location.search).get("only") || "").split(",").map((x) => x.trim()).filter(Boolean));
     const openCats = new Set();
@@ -262,30 +275,46 @@
       const v = counts[key];
       if (v === undefined || v === null || String(v).trim() === "") return null;
       const n = Number(v);
-      return Number.isFinite(n) && n >= 0 ? n : NaN;
+      if (!Number.isFinite(n) || n < 0) return NaN;
+      const it = itemByKey.get(key);
+      return units[key] === "pu" && it && it.puf > 1 ? Math.round(n * it.puf * 1000) / 1000 : n;
     };
 
     // مسودة الجرد بتنحفظ على هالجهاز، حتى لو انقطع النت أو سكّرت الصفحة بنص العدّ ما بتضيع
-    function saveDraft() { try { localStorage.setItem(DRAFT_KEY, JSON.stringify(counts)); } catch (_) {} }
-    function loadDraft() { try { counts = JSON.parse(localStorage.getItem(DRAFT_KEY) || "{}") || {}; } catch (_) { counts = {}; } }
+    function saveDraft() { try { localStorage.setItem(DRAFT_KEY, JSON.stringify(counts)); localStorage.setItem(UNITS_KEY, JSON.stringify(units)); } catch (_) {} }
+    function loadDraft() {
+      try { counts = JSON.parse(localStorage.getItem(DRAFT_KEY) || "{}") || {}; } catch (_) { counts = {}; }
+      try { units = JSON.parse(localStorage.getItem(UNITS_KEY) || "{}") || {}; } catch (_) { units = {}; }
+    }
 
     async function loadItems() {
-      const [ing, sup] = await Promise.all([
-        window.supabaseClient.from("ingredients").select("id, name, unit, current_stock, unit_price, category").order("name"),
+      const [ing, sup, cons] = await Promise.all([
+        window.supabaseClient.from("ingredients").select("id, name, unit, current_stock, unit_price, category, purchase_unit, purchase_unit_factor").order("name"),
         window.supabaseClient.from("supplies").select("id, name, unit, category, current_stock, unit_price").order("category").order("name"),
+        window.supabaseClient.from("ingredient_consumption").select("ingredient_id, daily_rate"),
       ]);
+      // معدل الاستهلاك اليومي (آخر 14 يوم من المبيعات): إذا تعذّر تحميله ما بيوقف الجرد
+      const rate = new Map(((cons && cons.data) || []).map((r) => [r.ingredient_id, Number(r.daily_rate) || 0]));
       if (ing.error) throw ing.error;
       if (sup.error) throw sup.error;
       // المواد الخام بأقسامها (نفس صفحة المخزون)، والمستلزمات بتصنيفها
       items = [
-        ...(ing.data || []).map((r) => ({ key: "ingredient:" + r.id, kind: "ingredient", id: r.id, name: r.name, unit: r.unit, cat: olvIngCategory(r), icon: olvIngCatIcon(olvIngCategory(r)), stock: Number(r.current_stock) || 0, cost: Number(r.unit_price) || 0 })),
+        ...(ing.data || []).map((r) => ({ key: "ingredient:" + r.id, kind: "ingredient", id: r.id, name: r.name, unit: r.unit, cat: olvIngCategory(r), icon: olvIngCatIcon(olvIngCategory(r)), stock: Number(r.current_stock) || 0, cost: Number(r.unit_price) || 0, pu: r.purchase_unit || "", puf: Number(r.purchase_unit_factor) || 0, rate: rate.get(r.id) || 0 })),
         ...(sup.data || []).map((r) => ({ key: "supply:" + r.id, kind: "supply", id: r.id, name: r.name, unit: r.unit, cat: "مستلزمات: " + (r.category || "عام"), icon: "archive", stock: Number(r.current_stock) || 0, cost: Number(r.unit_price) || 0 })),
       ];
+      itemByKey = new Map(items.map((i) => [i.key, i]));
+      // الأولوية: الرصيد السالب أول (النظام أكيد غلطان فيها)، وبعدها الأكتر استهلاكًا بالقيمة
+      items.forEach((i) => { i.score = (i.stock < 0 ? 1e6 : 0) + (i.rate > 0 ? i.rate * (i.cost || 1) : 0); });
+      prioSet = new Set(items.filter((i) => i.kind === "ingredient" && i.score > 0).sort((a, b) => b.score - a.score).slice(0, PRIO_N).map((i) => i.key));
       // نشيل من المسودة أي صنف انحذف
-      const keys = new Set(items.map((i) => i.key));
-      Object.keys(counts).forEach((k) => { if (!keys.has(k)) delete counts[k]; });
+      Object.keys(counts).forEach((k) => { if (!itemByKey.has(k)) { delete counts[k]; delete units[k]; } });
     }
 
+    function convHtml(it) {
+      const c = parsedCount(it.key);
+      if (units[it.key] !== "pu" || c === null || Number.isNaN(c)) return "";
+      return `= <bdi dir="ltr">${olvEsc(fmtQty(c))}</bdi> ${olvEsc(it.unit || "")}`;
+    }
     function diffHtml(it) {
       const c = parsedCount(it.key);
       if (c === null) return "";
@@ -296,14 +325,18 @@
       return `<span class="sc-diff ${cls}"><bdi dir="ltr">${d > 0 ? "+" : ""}${fmtQty(d)}</bdi><small>${it.cost ? `<bdi dir="ltr">${olvFormatMoney(d * it.cost)}</bdi>` : "بلا سعر"}</small></span>`;
     }
 
-    const kindOk = (i) => kindFilter === "all" || i.kind === kindFilter;
+    const catOf = (i) => kindFilter === "prio" ? PRIO_CAT : i.cat;
+    const kindOk = (i) => kindFilter === "all" || (kindFilter === "prio" ? prioSet.has(i.key) : kindFilter === "neg" ? i.stock < 0 : i.kind === kindFilter);
     function visibleItems() {
       const q = $("sc-q").value;
       // بحث بالكلمات (معس بطيخ = معسل مزايا بطيخ)، وبيشمل اسم القسم
-      return items.filter((i) => (!onlyKeys.size || onlyKeys.has(i.key)) && kindOk(i) && olvSearchMatch(i.name + " " + i.cat, q) && (!onlyLeft || parsedCount(i.key) === null));
+      const rows = items.filter((i) => (!onlyKeys.size || onlyKeys.has(i.key)) && kindOk(i) && olvSearchMatch(i.name + " " + i.cat, q) && (!onlyLeft || parsedCount(i.key) === null));
+      if (kindFilter === "prio") rows.sort((a, b) => b.score - a.score);
+      return rows;
     }
     const catOrder = () => [...OLV_ING_CATS.map((c) => c.name)];
     function sortCats(cats) {
+      if (kindFilter === "prio") return cats;
       const order = catOrder();
       return cats.sort((a, b) => {
         const sa = a.startsWith("مستلزمات") ? 1 : 0, sb = b.startsWith("مستلزمات") ? 1 : 0;
@@ -314,8 +347,12 @@
     }
 
     function renderChips() {
-      const n = (k) => items.filter((i) => k === "all" || i.kind === k).length;
-      $("kind-chips").innerHTML = [["all", "الكل"], ["ingredient", "المواد الخام"], ["supply", "المستلزمات"]].map(([k, l]) =>
+      const n = (k) => items.filter((i) => k === "all" || (k === "prio" ? prioSet.has(i.key) : k === "neg" ? i.stock < 0 : i.kind === k)).length;
+      const negN = n("neg");
+      const chips = [["prio", "الأهم للجرد"], ["all", "الكل"]];
+      if (negN) chips.push(["neg", "رصيد سالب"]);
+      chips.push(["ingredient", "المواد الخام"], ["supply", "المستلزمات"]);
+      $("kind-chips").innerHTML = chips.map(([k, l]) =>
         `<button class="sc-chip" type="button" data-kind="${k}" aria-pressed="${kindFilter === k}">${l} <span class="n">${n(k)}</span></button>`).join("");
       $("only-left").setAttribute("aria-pressed", String(onlyLeft));
       $("kind-chips").hidden = onlyKeys.size > 0; // «جرد اليوم»: قائمة قصيرة، ما في داعي للتصنيف
@@ -323,15 +360,18 @@
 
     function lineHtml(it) {
       const c = counts[it.key];
-      return `<div class="ln${parsedCount(it.key) !== null ? " counted" : ""}" data-key="${olvEsc(it.key)}">
-        <div class="nm"><b title="${olvEsc(it.name)}">${olvEsc(it.name)}</b><small>بالنظام: ${olvEsc(fmtQty(it.stock))} ${olvEsc(it.unit || "")}</small></div>
-        <input type="number" class="sc-count" min="0" step="any" inputmode="decimal" dir="ltr" value="${olvEsc(c ?? "")}" placeholder="العدد" aria-label="العدد الفعلي لـ ${olvEsc(it.name)}">
+      const hasU = it.pu && it.puf > 1;
+      const unitSel = hasU ? `<select class="sc-unit" aria-label="وحدة العدّ لـ ${olvEsc(it.name)}"><option value="">${olvEsc(it.unit || "وحدة")}</option><option value="pu"${units[it.key] === "pu" ? " selected" : ""}>${olvEsc(it.pu)}</option></select>` : "";
+      const why = it.stock < 0 ? `<span class="why">رصيد سالب</span>` : "";
+      return `<div class="ln${parsedCount(it.key) !== null ? " counted" : ""}${hasU ? " hasu" : ""}" data-key="${olvEsc(it.key)}">
+        <div class="nm"><b title="${olvEsc(it.name)}">${olvEsc(it.name)}${why}</b><small>بالنظام: ${olvEsc(fmtQty(it.stock))} ${olvEsc(it.unit || "")}${hasU ? ` · 1 ${olvEsc(it.pu)} = ${olvEsc(fmtQty(it.puf))} ${olvEsc(it.unit || "")}` : ""}</small></div>
+        <div><div class="qin"><input type="number" class="sc-count" min="0" step="any" inputmode="decimal" dir="ltr" value="${olvEsc(c ?? "")}" placeholder="العدد" aria-label="العدد الفعلي لـ ${olvEsc(it.name)}">${unitSel}</div><span class="conv" data-conv>${convHtml(it)}</span></div>
         <div class="df" data-diff>${diffHtml(it)}</div>
       </div>`;
     }
 
     function catStats(cat) {
-      const all = items.filter((i) => i.cat === cat && kindOk(i));
+      const all = items.filter((i) => catOf(i) === cat && kindOk(i));
       let done = 0, nd = 0;
       all.forEach((i) => { const c = parsedCount(i.key); if (c === null || Number.isNaN(c)) return; done++; if (Math.abs(c - i.stock) > 0.0005) nd++; });
       return { total: all.length, done, nd };
@@ -340,7 +380,7 @@
       const s = catStats(cat);
       const pc = s.total ? Math.round((s.done / s.total) * 100) : 0;
       return { done: s.total > 0 && s.done === s.total, html: `
-        <span class="ci">${olvIcon(s.total > 0 && s.done === s.total ? "check" : (items.find((i) => i.cat === cat) || {}).icon || "tag")}</span>
+        <span class="ci">${olvIcon(s.total > 0 && s.done === s.total ? "check" : (items.find((i) => catOf(i) === cat) || {}).icon || "tag")}</span>
         <span class="t"><b>${olvEsc(cat)}</b><span class="pbar" aria-hidden="true"><i style="width:${pc}%"></i></span></span>
         <span class="m"><b>${s.done} من ${s.total}</b>${s.nd ? `<span class="neg">${s.nd} فيها فرق</span>` : s.done ? "انعدّ" : "ما انعدّ"}</span>
         ${olvIcon("chevronDown", "chev")}` };
@@ -357,9 +397,9 @@
         $("toggle-all").hidden = true; updateSummary(); return;
       }
       const groups = new Map();
-      rows.forEach((i) => { if (!groups.has(i.cat)) groups.set(i.cat, []); groups.get(i.cat).push(i); });
+      rows.forEach((i) => { const g = catOf(i); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(i); });
       const cats = sortCats([...groups.keys()]);
-      const autoOpen = !!q || rows.length <= 12;
+      const autoOpen = !!q || rows.length <= 12 || kindFilter === "prio";
       $("toggle-all").hidden = autoOpen || cats.length < 2;
       $("toggle-all").textContent = cats.every((c) => openCats.has(c)) ? "سكّر كل الأقسام" : "افتح كل الأقسام";
       box.innerHTML = cats.map((cat) => {
@@ -403,7 +443,7 @@
       const head = e.target.closest(".cat-h"); if (!head) return;
       const wrap = head.closest(".cat"), cat = wrap.dataset.cat, body = wrap.querySelector(".cat-body");
       const willOpen = body.hidden;
-      if (willOpen) { body.innerHTML = visibleItems().filter((i) => i.cat === cat).map(lineHtml).join(""); openCats.add(cat); }
+      if (willOpen) { body.innerHTML = visibleItems().filter((i) => catOf(i) === cat).map(lineHtml).join(""); openCats.add(cat); }
       else openCats.delete(cat);
       body.hidden = !willOpen;
       wrap.classList.toggle("open", willOpen);
@@ -420,7 +460,21 @@
       saveDraft();
       ln.querySelector("[data-diff]").innerHTML = diffHtml(it);
       ln.classList.toggle("counted", parsedCount(it.key) !== null);
-      refreshCatHead(it.cat);
+      ln.querySelector("[data-conv]").innerHTML = convHtml(it);
+      refreshCatHead(catOf(it));
+      updateSummary();
+    });
+    $("sc-list").addEventListener("change", (e) => {
+      if (!e.target.classList.contains("sc-unit")) return;
+      const ln = e.target.closest(".ln");
+      const it = itemByKey.get(ln.dataset.key);
+      if (!it) return;
+      if (e.target.value === "pu") units[it.key] = "pu"; else delete units[it.key];
+      saveDraft();
+      ln.querySelector("[data-conv]").innerHTML = convHtml(it);
+      ln.querySelector("[data-diff]").innerHTML = diffHtml(it);
+      ln.classList.toggle("counted", parsedCount(it.key) !== null);
+      refreshCatHead(catOf(it));
       updateSummary();
     });
     // Enter = انزل للخانة اللي بعدها (أسرع وإنت بتعدّ)
@@ -434,7 +488,7 @@
     $("kind-chips").addEventListener("click", (e) => { const b = e.target.closest("[data-kind]"); if (!b) return; kindFilter = b.dataset.kind; render(); });
     $("only-left").addEventListener("click", () => { onlyLeft = !onlyLeft; render(); });
     $("toggle-all").addEventListener("click", () => {
-      const cats = [...new Set(visibleItems().map((i) => i.cat))];
+      const cats = [...new Set(visibleItems().map(catOf))];
       const allOpen = cats.every((c) => openCats.has(c));
       cats.forEach((c) => allOpen ? openCats.delete(c) : openCats.add(c));
       render();
@@ -443,7 +497,7 @@
     $("sc-q").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.target.value = ""; render(); } });
     $("sc-clear").addEventListener("click", () => {
       if (Object.keys(counts).length && !confirm("تفريغ كل الأعداد المكتوبة؟")) return;
-      counts = {}; saveDraft(); render();
+      counts = {}; units = {}; saveDraft(); render();
     });
 
     $("sc-save").addEventListener("click", async () => {
@@ -455,8 +509,11 @@
         .filter((it) => parsedCount(it.key) !== null)
         .map((it) => ({ kind: it.kind, id: it.id, counted: parsedCount(it.key) }));
       if (!payload.length) { olvShowError(errBox, new Error("ما كتبت ولا عدد")); return; }
-      const nd = payload.filter((p) => { const it = items.find((i) => i.id === p.id && i.kind === p.kind); return Math.abs(p.counted - it.stock) > 0.0005; }).length;
-      if (!confirm(`حفظ جرد ${payload.length} صنف؟ (${nd} منهم فيهم فرق، كمياتهم رح تتعدّل للعدد الفعلي)`)) return;
+      const diffs = payload.map((p) => { const it = items.find((i) => i.id === p.id && i.kind === p.kind); return { it, d: p.counted - it.stock }; }).filter((x) => Math.abs(x.d) > 0.0005);
+      const nd = diffs.length;
+      const top = diffs.sort((a, b) => Math.abs(b.d * (b.it.cost || 1)) - Math.abs(a.d * (a.it.cost || 1))).slice(0, 5)
+        .map((x) => `• ${x.it.name}: النظام ${fmtQty(x.it.stock)} ← الفعلي ${fmtQty(x.it.stock + x.d)} ${x.it.unit || ""}`).join("\n");
+      if (!confirm(`حفظ جرد ${payload.length} صنف؟ (${nd} منهم فيهم فرق، كمياتهم رح تتعدّل للعدد الفعلي)` + (top ? `\n\nأكبر الفروقات:\n${top}` : ""))) return;
       if (!navigator.onLine) { olvShowError(errBox, new Error("حفظ الجرد بيحتاج نت — الأعداد محفوظة على الجهاز، احفظ لما يرجع")); return; }
       const btn = $("sc-save");
       btn.disabled = true;
@@ -465,7 +522,7 @@
           p_counts: payload, p_note: $("sc-note").value.trim() || null,
         });
         if (error) throw error;
-        counts = {}; saveDraft();
+        counts = {}; units = {}; saveDraft();
         $("sc-note").value = "";
         await Promise.all([loadItems(), loadMovements()]);
         render();
@@ -531,6 +588,7 @@
       loadDraft();
       try {
         await loadItems();
+        if (!onlyKeys.size && !qs.get("neg") && !qs.get("all") && prioSet.size) kindFilter = "prio";
         if (onlyKeys.size) {
           const n = items.filter((i) => onlyKeys.has(i.key)).length;
           $("sc-daily").hidden = false;
