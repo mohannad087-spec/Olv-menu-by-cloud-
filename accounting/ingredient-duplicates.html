@@ -214,7 +214,9 @@
         const rate = rin && !rateBox.hidden ? Number(rin.value) : 1;
         if (!(rate > 0)) { olvShowError($("err"), new Error("معامل التحويل لازم يكون أكبر من صفر")); return; }
         const moved = Math.round(Number(drop.current_stock || 0) * rate * 1000) / 1000;
-        if (!confirm(`دمج «${drop.name}» جوّا «${keep.name}»؟\n\n• رصيد ${fmtQty(moved)} ${keep.unit || ""} بينضاف للباقية\n• الوصفات والمشتريات بتنتقل\n• «${drop.name}» بتنحذف\n\nما في تراجع.`)) return;
+        const warns = mergeWarnings(a, b);
+        const warnTxt = warns.length ? "⚠ انتبه:\n" + warns.map((x) => "• " + x).join("\n") + "\n\n" : "";
+        if (!confirm(`${warnTxt}دمج «${drop.name}» جوّا «${keep.name}»؟\n\n• رصيد ${fmtQty(moved)} ${keep.unit || ""} بينضاف للباقية\n• الوصفات والمشتريات بتنتقل\n• «${drop.name}» بتنحذف\n\nما في تراجع.`)) return;
         const btn = e.currentTarget; btn.disabled = true;
         $("err").style.display = "none";
         try {
@@ -226,6 +228,19 @@
           await load(true);
         } catch (err) { btn.disabled = false; olvShowError($("err"), err); }
       });
+    }
+
+    // تحذيرات قبل الدمج: أرقام/أحجام مختلفة بالاسم، أو كلمة مميّزة مختلفة، أو وحدات مختلفة
+    function mergeWarnings(a, b) {
+      const w = [];
+      const nums = (n) => (String(n || "").replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).match(/\d+(?:\.\d+)?/g) || []).sort().join(",");
+      if (nums(a.name) !== nums(b.name)) w.push("الأرقام/الأحجام باسم المادتين مختلفة (مثلاً 1 لتر و2 لتر) — ممكن يكونوا صنفين فعلاً");
+      const marks = ["زيرو", "دايت", "لايت", "بدون", "سكر", "zero", "diet", "light"];
+      const has = (n, m) => String(n || "").toLowerCase().includes(m);
+      const diffMark = marks.find((m) => has(a.name, m) !== has(b.name, m));
+      if (diffMark) w.push("وحدة منهم فيها «" + diffMark + "» والتانية لا — غالباً منتجين مختلفين");
+      if (String(a.unit || "").trim() !== String(b.unit || "").trim()) w.push("الوحدات مختلفة — تأكد من معامل التحويل");
+      return w;
     }
 
     function renderAuto() {
