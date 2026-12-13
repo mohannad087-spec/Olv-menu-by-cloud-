@@ -564,8 +564,11 @@
       });
       bd.querySelector("#f-price").addEventListener("input", paintResult);
       const nm = bd.querySelector("#f-name"); if (editable) nm.focus();
+      let saving = false; // حفظ وحدة بس بنفس الوقت: الضغط المتكرر (أو Enter) كان يعمل بطاقة جديدة كل مرة (زنجر بوكس انعمل 18 مرة)
       bd.querySelector("#ic-form").addEventListener("submit", async (e) => {
         e.preventDefault();
+        if (saving) return;
+        saving = true;
         const btn = bd.querySelector("#f-save"); btn.disabled = true;
         try {
           await saveCard(p, {
@@ -584,6 +587,7 @@
           olvShowError(errBox, err);
           errBox.scrollIntoView({ block: "nearest" });
           btn.disabled = false;
+          saving = false;
         }
       });
     }
@@ -629,6 +633,10 @@
         const { error } = await db.from("products").update(row).eq("id", id);
         if (error) throw new Error(/flavors/.test(error.message || "") ? "لازم تشغّل ملف accounting/schema-item-flavors.sql بـ Supabase مرة وحدة قبل ما تنحفظ النكهات" : error.message);
       } else {
+        // بطاقة جديدة بنفس اسم صنف موجود = تكرار بالمنيو ونقطة البيع، فبنوقف ومنطلب تعديل الموجودة
+        const key = (t) => String(t || "").replace(/\s+/g, "").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").toLowerCase();
+        const twin = products.find((x) => key(x.name) === key(f.name));
+        if (twin) throw new Error(`في صنف موجود بنفس الاسم «${twin.name}»${twin.is_active === false ? " (مخفي)" : ""}. عدّل البطاقة الموجودة بدل ما تعمل وحدة جديدة`);
         row.external_id = "card-" + Date.now().toString(36);
         row.sort_order = products.length + 1;
         const { data, error } = await db.from("products").insert(row).select("id, external_id").single();
