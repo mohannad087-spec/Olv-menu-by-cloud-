@@ -566,7 +566,10 @@
       const nm = bd.querySelector("#f-name"); if (editable) nm.focus();
       bd.querySelector("#ic-form").addEventListener("submit", async (e) => {
         e.preventDefault();
-        const btn = bd.querySelector("#f-save"); btn.disabled = true;
+        const btn = bd.querySelector("#f-save");
+        // ضغط Enter متكرر كان يرسل النموذج أكثر من مرة قبل ما تنحفظ البطاقة (فتنكرر البطاقة الجديدة)؛ نتجاهل أي إرسال أثناء الحفظ
+        if (btn.disabled) return;
+        btn.disabled = true;
         try {
           await saveCard(p, {
             name: nm.value.trim(), en: bd.querySelector("#f-en").value.trim(),
