@@ -127,7 +127,7 @@ test("مجموع الفاتورة = السطور + الضريبة (شاملة أ
     invoices: [
       { id: "i1", supplier_id: "s", status: "active", total_amount: 148, tax_amount: 20.41, invoice_date: "2026-12-05", created_at: "2026-12-05T10:00:00Z" },
       { id: "i2", supplier_id: "s", status: "active", total_amount: 171.3, tax_amount: 23.63, invoice_date: "2026-11-23", created_at: "2026-11-23T10:00:00Z" },
-      { id: "i3", supplier_id: "s", status: "active", total_amount: 166, tax_amount: 4.16, invoice_date: "2026-10-31", created_at: "2026-10-31T10:00:00Z" },
+      { id: "i3", supplier_id: "s", status: "active", total_amount: 160, tax_amount: 4.16, invoice_date: "2026-10-31", created_at: "2026-10-31T10:00:00Z" },
       { id: "i4", supplier_id: "s", status: "voided", total_amount: 10, tax_amount: 0, invoice_date: "2026-10-31", created_at: "2026-10-31T10:00:00Z" },
       { id: "i5", supplier_id: "s", status: "active", total_amount: 30, tax_amount: 0, invoice_date: "2026-10-31", created_at: "2026-10-31T10:00:00Z" },
     ],
@@ -139,7 +139,7 @@ test("مجموع الفاتورة = السطور + الضريبة (شاملة أ
   const f = find(res, "invoice_totals");
   assert.equal(f.count, 1);
   assert.equal(f.rows[0].ref, "i3");
-  assert.equal(f.amount, 4.1);
+  assert.equal(f.amount, 10.1);
 });
 
 test("تاريخ فاتورة بعيد عن يوم تسجيلها (شهر 2 بدل 12) بيطلع مرة وحدة، مش كمان كمصروف", () => {

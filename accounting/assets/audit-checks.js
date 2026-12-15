@@ -238,7 +238,9 @@ function olvAuditInvoiceTotals({ invoices, lines, supplierNames, tolerance = 0.1
     if (inv.status === "voided" || !n.get(inv.id)) return;
     const expect = (sum.get(inv.id) || 0) + olvANum(inv.tax_amount);
     const gap = olvA2(olvANum(inv.total_amount) - expect);
-    if (Math.abs(gap) > tolerance) rows.push({ label: `${olvASup(supplierNames, inv.supplier_id)}${inv.invoice_no ? " #" + inv.invoice_no : ""}`, sub: `مجموع الفاتورة ${olvA2(inv.total_amount)} · السطور مع الضريبة ${olvA2(expect)}`, amount: Math.abs(gap), date: olvADay(inv.invoice_date), ref: inv.id });
+    // الضريبة ممكن تكون داخلة بسعر السطور أو مضافة عليها: الاثنين صح، ما نقترح تعديل
+    const gapNoTax = olvA2(olvANum(inv.total_amount) - (sum.get(inv.id) || 0));
+    if (Math.abs(gap) > tolerance && Math.abs(gapNoTax) > tolerance) rows.push({ label: `${olvASup(supplierNames, inv.supplier_id)}${inv.invoice_no ? " #" + inv.invoice_no : ""}`, sub: `مجموع الفاتورة ${olvA2(inv.total_amount)} · السطور مع الضريبة ${olvA2(expect)}`, amount: Math.abs(gap), date: olvADay(inv.invoice_date), ref: inv.id });
   });
   if (!rows.length) return null;
   rows.sort(olvAByAmount);
