@@ -105,6 +105,11 @@
       <p class="sub">إذا نفس المادة مسجّلة مرتين بأسماء مختلفة (مثلًا مرة من فاتورة ومرة من الكتالوج)، الرصيد والوصفات بيتوزعوا بينهم وما بيتطابقوا. اختار النسخة اللي بدك تبقيها وبندمج الثانية فيها: بينتقل الرصيد والوصفات والمشتريات، وبتنحذف النسخة المدموجة.</p>
     </header>
 
+    <div class="dp-tools" id="kind-tabs" role="tablist" aria-label="نوع المادة">
+      <button class="btn gold" type="button" role="tab" data-kind="ingredient" aria-selected="true">المواد الخام</button>
+      <button class="btn" type="button" role="tab" data-kind="supply" aria-selected="false">المستلزمات</button>
+    </div>
+
     <section class="group" id="auto-box">
       <h2>اقتراحات تلقائية</h2>
       <div id="auto-list"><p class="dp-empty">جاري التحميل...</p></div>
@@ -118,6 +123,12 @@
         <div><input type="search" id="q-b" placeholder="ابحث عن المادة الثانية" autocomplete="off"><select id="s-b" size="1" aria-label="المادة الثانية"></select></div>
       </div>
       <div id="manual-card"></div>
+    </section>
+
+    <section class="group" id="ign-box" hidden>
+      <h2>مكررات تجاهلتها</h2>
+      <p class="hint" style="margin:0 0 10px;">هدول مادتين عندك فعلاً، فما بيطلعوا بالاقتراحات.</p>
+      <div id="ign-list"></div>
     </section>
   </div>
 
@@ -142,6 +153,22 @@
     const $ = (id) => document.getElementById(id);
     const fmtQty = (n) => Number(n || 0).toLocaleString("en-US", { maximumFractionDigits: 3 });
     let items = [], recipeCount = new Map();
+    // المواد الخام والمستلزمات جدولين منفصلين، كل واحد إله مكرراته ودمجه
+    let kind = "ingredient", ignores = [];
+    const TBL = () => (kind === "supply" ? "supplies" : "ingredients");
+    const pairKey = (a, b) => kind + "|" + [a, b].sort().join("|");
+    const IGN_KEY = "dup_ignores";
+    async function loadIgnores() {
+      try {
+        const { data } = await window.supabaseClient.from("app_settings").select("value").eq("key", IGN_KEY).maybeSingle();
+        const v = data && data.value;
+        ignores = Array.isArray(v) ? v : (typeof v === "string" ? JSON.parse(v || "[]") : []);
+      } catch (_) { ignores = []; }
+    }
+    async function saveIgnores() {
+      const { error } = await window.supabaseClient.from("app_settings").upsert({ key: IGN_KEY, value: JSON.stringify(ignores.slice(-500)) }, { onConflict: "key" });
+      if (error) throw error;
+    }
     // الكلمات اللي ما بتميّز مادة عن مادة (وحدات وحشو الأسماء)
     const NOISE = new Set(["قطعه", "مادة", "ماده", "خام", "كيلوغرام", "كغم", "كغ", "كج", "غرام", "غم", "لتر", "حبه", "احبه", "علبه", "جمله", "من", "في", "مع", "kg", "g", "l", "ml", "pcs", "pc"]);
     const tokens = (name) => new Set(olvSearchNorm(name).replace(/[^\p{L}\p{N}]+/gu, " ").split(" ").filter((w) => w && !NOISE.has(w) && w.length > 1));
@@ -157,7 +184,7 @@
     const fmtCost = (n) => Number(n || 0).toLocaleString("en-US", { maximumFractionDigits: 5 });
     const optHtml = (it, name, checked) => `<div class="dp-optwrap" data-id="${olvEsc(it.id)}"><label class="dp-opt"><input type="radio" name="${name}" value="${olvEsc(it.id)}"${checked ? " checked" : ""}>
       <b>${olvEsc(it.name)}</b>
-      <small>الرصيد: <bdi dir="ltr">${olvEsc(fmtQty(it.current_stock))}</bdi> ${olvEsc(it.unit || "")} · بـ${recipeCount.get(it.id) || 0} وصفة${Number(it.unit_price) ? " · الكلفة <bdi dir=\"ltr\">" + olvEsc(fmtCost(it.unit_price)) + "</bdi>" : " · بدون كلفة"}</small>
+      <small>الرصيد: <bdi dir="ltr">${olvEsc(fmtQty(it.current_stock))}</bdi> ${olvEsc(it.unit || "")} · بـ${recipeCount.get(it.id) || 0} ${kind === "supply" ? "صنف" : "وصفة"}${Number(it.unit_price) ? " · الكلفة <bdi dir=\"ltr\">" + olvEsc(fmtCost(it.unit_price)) + "</bdi>" : " · بدون كلفة"}</small>
       <span class="keep">✓ هاي اللي رح تضل</span></label>
       <button type="button" class="dp-edit" data-edit>تعديل الاسم والوحدة والكلفة</button>
       <div class="dp-form" data-form hidden>
@@ -173,7 +200,7 @@
       return `<div class="dp-card" data-key="${olvEsc(key)}" data-a="${olvEsc(a.id)}" data-b="${olvEsc(b.id)}">
         <div class="dp-pair" role="radiogroup" aria-label="اختر النسخة اللي بدك تبقيها">${optHtml(a, "k" + key, keepA)}${optHtml(b, "k" + key, !keepA)}</div>
         <div class="dp-rate" data-rate hidden></div>
-        <div class="dp-act"><button class="btn gold" type="button" data-merge>ادمج</button><span class="dp-done" data-msg></span></div>
+        <div class="dp-act"><button class="btn gold" type="button" data-merge>ادمج</button><button class="btn" type="button" data-ignore title="هدول مادتين مختلفتين عندي فعلاً">تجاهل، مادتين مختلفتين</button><span class="dp-done" data-msg></span></div>
       </div>`;
     }
     function bindCard(card) {
@@ -201,13 +228,23 @@
         if (!Number.isFinite(cost) || cost < 0 || cost > 1000000) { olvShowError($("err"), new Error("الكلفة لازم تكون رقم من 0 وطالع (مثال: 0.5)")); return; }
         sv.disabled = true; $("err").style.display = "none";
         try {
-          const { error } = await window.supabaseClient.from("ingredients").update({ name, unit: unit || null, unit_price: cost }).eq("id", wrap.dataset.id);
+          const { error } = await window.supabaseClient.from(TBL()).update({ name, unit: unit || null, unit_price: cost }).eq("id", wrap.dataset.id);
           if (error) throw error;
           if (typeof OlvSound !== "undefined") OlvSound.playSuccess();
           await load(true, card.dataset.key, [card.dataset.a, card.dataset.b]);
         } catch (err) { sv.disabled = false; olvShowError($("err"), err); }
       });
       refresh();
+      card.querySelector("[data-ignore]").addEventListener("click", async (e) => {
+        const btn = e.currentTarget; btn.disabled = true;
+        try {
+          ignores = ignores.filter((x) => x.k !== pairKey(a.id, b.id));
+          ignores.push({ k: pairKey(a.id, b.id), a: a.id, b: b.id, label: a.name + " ≠ " + b.name, kind, at: new Date().toISOString() });
+          await saveIgnores();
+          renderAuto(); renderIgnored();
+          if ($("manual-card").contains(card)) $("manual-card").innerHTML = "";
+        } catch (err) { btn.disabled = false; olvShowError($("err"), err); }
+      });
       card.querySelector("[data-merge]").addEventListener("click", async (e) => {
         const keep = keepId() === a.id ? a : b, drop = keep === a ? b : a;
         const rin = card.querySelector("[data-rate-in]");
@@ -220,7 +257,7 @@
         const btn = e.currentTarget; btn.disabled = true;
         $("err").style.display = "none";
         try {
-          const { data, error } = await window.supabaseClient.rpc("merge_ingredients", { p_from: drop.id, p_into: keep.id, p_rate: rate });
+          const { data, error } = await window.supabaseClient.rpc(kind === "supply" ? "merge_supplies" : "merge_ingredients", { p_from: drop.id, p_into: keep.id, p_rate: rate });
           if (error) throw error;
           if (typeof OlvSound !== "undefined") OlvSound.playSuccess();
           card.querySelector("[data-msg]").textContent = `تم الدمج: انتقل ${fmtQty(data.stock_moved)} ورصيد، و${data.recipes} وصفة`;
@@ -248,7 +285,7 @@
       const pairs = [];
       for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
         const s = sim(list[i], list[j]);
-        if (s >= 0.6) pairs.push({ a: list[i], b: list[j], s });
+        if (s >= 0.6 && !ignores.some((x) => x.k === pairKey(list[i].id, list[j].id))) pairs.push({ a: list[i], b: list[j], s });
       }
       pairs.sort((x, y) => y.s - x.s);
       const shown = pairs.slice(0, 30);
@@ -257,6 +294,25 @@
         : `<p class="dp-empty">ما لقيت مواد متشابهة بالاسم. استخدم الدمج اليدوي تحت.</p>`;
       $("auto-list").querySelectorAll(".dp-card").forEach(bindCard);
     }
+
+    function renderIgnored() {
+      const mine = ignores.filter((x) => x.kind === kind);
+      $("ign-box").hidden = !mine.length;
+      $("ign-list").innerHTML = mine.map((x) => `<div class="dp-card" style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span>${olvEsc(x.label)}</span><button class="btn small" type="button" data-unign="${olvEsc(x.k)}">رجّعها للاقتراحات</button></div>`).join("");
+    }
+    $("ign-list").addEventListener("click", async (e) => {
+      const b = e.target.closest("[data-unign]"); if (!b) return;
+      b.disabled = true;
+      try { ignores = ignores.filter((x) => x.k !== b.dataset.unign); await saveIgnores(); renderAuto(); renderIgnored(); } catch (err) { b.disabled = false; olvShowError($("err"), err); }
+    });
+    $("kind-tabs").addEventListener("click", async (e) => {
+      const b = e.target.closest("[data-kind]"); if (!b || b.dataset.kind === kind) return;
+      kind = b.dataset.kind;
+      $("kind-tabs").querySelectorAll("[data-kind]").forEach((x) => { const on = x.dataset.kind === kind; x.classList.toggle("gold", on); x.setAttribute("aria-selected", on ? "true" : "false"); });
+      $("q-a").value = ""; $("q-b").value = ""; $("manual-card").innerHTML = "";
+      $("auto-list").innerHTML = '<p class="dp-empty">جاري التحميل...</p>';
+      try { await load(false); } catch (err) { olvShowError($("err"), err); $("auto-list").innerHTML = ""; }
+    });
 
     function fillSelect(sel, q, keepVal) {
       const rows = items.filter((i) => olvSearchMatch(i.name, q)).slice(0, 60);
@@ -275,15 +331,17 @@
 
     async function load(keepManual, editedKey, pair) {
       const db = window.supabaseClient;
+      const isSup = kind === "supply";
       const [ing, rec] = await Promise.all([
-        db.from("ingredients").select("id, name, unit, current_stock, unit_price").order("name"),
-        db.from("product_ingredients").select("ingredient_id").limit(5000),
+        db.from(TBL()).select("id, name, unit, current_stock, unit_price").order("name").limit(3000),
+        isSup ? db.from("products").select("cup_supply_id").not("cup_supply_id", "is", null).limit(5000)
+              : db.from("product_ingredients").select("ingredient_id").limit(5000),
       ]);
       if (ing.error) throw ing.error;
       items = ing.data || [];
       recipeCount = new Map();
-      ((rec && rec.data) || []).forEach((r) => recipeCount.set(r.ingredient_id, (recipeCount.get(r.ingredient_id) || 0) + 1));
-      renderAuto();
+      ((rec && rec.data) || []).forEach((r) => { const id = isSup ? r.cup_supply_id : r.ingredient_id; recipeCount.set(id, (recipeCount.get(id) || 0) + 1); });
+      renderAuto(); renderIgnored();
       ["a", "b"].forEach((k) => fillSelect($("s-" + k), $("q-" + k).value, $("s-" + k).value));
       if (editedKey === "m") renderManual();          // تعديل من الدمج اليدوي: خلّي البطاقة مفتوحة
       else if (!keepManual) renderManual(); else $("manual-card").innerHTML = "";
@@ -292,7 +350,7 @@
     (async () => {
       const session = await olvRequireAuth();
       if (!session) return;
-      try { await load(false); } catch (err) { olvShowError($("err"), err); $("auto-list").innerHTML = ""; }
+      try { await loadIgnores(); await load(false); } catch (err) { olvShowError($("err"), err); $("auto-list").innerHTML = ""; }
     })();
     });
   </script>
