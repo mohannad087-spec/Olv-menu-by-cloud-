@@ -148,6 +148,8 @@
   #olv-bot-panel .bp-msg.me{align-self:flex-start;background:var(--gold);color:var(--on-gold,#fff);}
   #olv-bot-panel .bp-msg.ai{align-self:flex-end;background:var(--ink-3);}
   #olv-bot-panel .bp-msg.err{color:var(--danger);}
+  #olv-bot-panel .bp-links{display:flex;gap:6px 12px;flex-wrap:wrap;margin-top:6px;}
+  #olv-bot-panel .bp-links a{color:var(--gold-hi);text-decoration:underline;text-underline-offset:3px;}
   #olv-bot-panel .bp-sugg{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 2px;}
   #olv-bot-panel .bp-sugg button{min-height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--hair);background:var(--ink-3);color:var(--paper);font:600 12.5px Tajawal,sans-serif;cursor:pointer;}
   #olv-bot-panel .bp-ask{display:flex;gap:8px;padding:10px 16px 12px;border-top:1px solid var(--hair-soft);}
@@ -389,6 +391,7 @@
     <span class="nb-zzz">z z</span><span class="nb-hearts"></span><span class="bdg"></span>`;
 
   let bot, say, panel, mood = "idle", base = "idle", result = null, loading = null, history = [], fixActs = new Map(), canFix = false;
+  let asking = false, lastMetric = null;
   let lastAct = Date.now(), transientT = 0;
 
 
@@ -561,7 +564,7 @@
 
   // ---------------- الفحص ----------------
   const today = () => (typeof olvToday === "function" ? olvToday() : new Date().toISOString().slice(0, 10));
-  const CACHE = "olv_audit_bot_cache_v1";
+  const CACHE = "olv_audit_bot_cache_v2";
   async function check(force) {
     if (loading) return loading;
     if (!force && result && Date.now() - result.at < 10 * 60e3) return result;
@@ -630,11 +633,11 @@
   // ---- كل صفحة إلها شغلها: الأزرار والبطاقات والتنبيهات حسب الصفحة اللي الرفيق فيها ----
   const HOME = !area;
   const PAGE_CHIPS = {
-    home: ["خطة اليوم", "ليش المبيعات هيك؟", "جرد اليوم", "قديش بعنا اليوم؟", "تقرير الأسبوع"],
-    sales: ["ليش المبيعات هيك؟", "قديش بعنا اليوم؟", "مين بيلغي كتير؟", "هندسة المنيو"],
+    home: ["قديش بعنا اليوم؟", "قديش دفعنا اليوم؟", "خطة اليوم", "جرد اليوم", "تقرير الأسبوع"],
+    sales: ["قديش بعنا اليوم؟", "متوسط الفاتورة مبارح", "طرق الدفع اليوم", "ليش المبيعات هيك؟", "هندسة المنيو"],
     drawer: ["مين بيلغي كتير؟", "قديش بعنا اليوم؟", "ليش المبيعات هيك؟"],
     suppliers: ["شو رح يخلص؟", "جرد اليوم", "تقرير الأسبوع"],
-    expenses: ["تقرير الأسبوع", "قديش بعنا اليوم؟"],
+    expenses: ["قديش دفعنا اليوم؟", "المصروفات آخر 7 أيام", "تقرير الأسبوع"],
     cost: ["جرد اليوم", "شو رح يخلص؟", "هندسة المنيو"],
   };
   const PAGE_FIRST = { "item-cards.html": "هندسة المنيو", "food-cost.html": "هندسة المنيو", "recipes.html": "هندسة المنيو", "product-recipes.html": "هندسة المنيو", "purchase-orders.html": "شو رح يخلص؟" };
@@ -711,8 +714,10 @@
   function render() {
     if (!panel) return;
     const body = panel.querySelector(".bp-b");
+    const chat = body.querySelector(".bp-chat");
     fixActs.clear();
-    body.innerHTML = `<div class="bp-top">${topHtml()}</div><div class="bp-find">${result ? "" : `<div class="bp-wait">عم راجع أرقام ${area ? esc(AREA_LABEL[area]) : "المحل"} لآخر 30 يوم…</div>`}</div>${chipsHtml()}<div class="bp-chat"></div>`;
+    body.innerHTML = `<div class="bp-top">${topHtml()}</div><div class="bp-find">${result ? "" : `<div class="bp-wait">عم راجع أرقام ${area ? esc(AREA_LABEL[area]) : "المحل"} لآخر 30 يوم…</div>`}</div>${chipsHtml()}<div class="bp-chat" role="log" aria-label="محادثة الرفيق"></div>`;
+    if (chat) body.querySelector(".bp-chat").replaceWith(chat);
     if (result) fillFindings(true);
   }
   async function openPanel() {
@@ -744,7 +749,13 @@
   }
   function bubble(kind, text) {
     let chat = panel.querySelector(".bp-chat");
-    if (!chat) { chat = document.createElement("div"); chat.className = "bp-chat"; panel.querySelector(".bp-b").appendChild(chat); }
+    if (!chat) {
+      chat = document.createElement("div");
+      chat.className = "bp-chat";
+      chat.setAttribute("role", "log");
+      chat.setAttribute("aria-label", "محادثة الرفيق");
+      panel.querySelector(".bp-b").appendChild(chat);
+    }
     const el = document.createElement("div");
     el.className = "bp-msg " + kind;
     el.textContent = text;
@@ -752,28 +763,62 @@
     el.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
     return el;
   }
+  const TOOL_REPORTS = new Map([
+    ["sales_summary", { href: "sales.html", label: "المبيعات" }],
+    ["item_sales", { href: "item-sales.html", label: "مبيعات الأصناف" }],
+    ["expenses", { href: "reports.html", label: "التقارير المالية" }],
+    ["suppliers", { href: "suppliers.html", label: "المورّدين" }],
+    ["purchases", { href: "purchase-invoices.html", label: "فواتير المشتريات" }],
+    ["stock", { href: "inventory.html", label: "المخزون" }],
+    ["staff", { href: "attendance.html", label: "الحضور" }],
+    ["cash_closings", { href: "cash-register.html", label: "الخزينة" }],
+    ["products", { href: "item-cards.html", label: "بطاقات الأصناف" }],
+  ]);
+  function answerLinks(message, sources) {
+    if (!sources.length) return;
+    const wrap = document.createElement("div");
+    wrap.className = "bp-links";
+    for (const { href, label } of sources) {
+      const link = document.createElement("a");
+      link.href = href;
+      link.textContent = label;
+      wrap.appendChild(link);
+    }
+    message.appendChild(wrap);
+    message.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
+  }
   async function ask(q, opts = {}) {
     q = String(q || "").trim();
-    if (!q) return;
+    if (!q || asking) return;
     const input = panel.querySelector(".bp-ask input[type=text]");
+    const submit = panel.querySelector(".bp-ask button[type=submit]");
     input.value = "";
-    if (await runCommand(q, opts)) return;
-    if (!result) { try { await check(false); render(); } catch (e) { return; } }
-    bubble("me", q);
-    const wait = bubble("ai", "عم فكّر…");
-    busy("think");
+    submit.disabled = asking = true;
+    let pending = null;
     try {
+      if (await runCommand(q, opts)) return;
+      lastMetric = null;
+      bubble("me", q);
+      pending = bubble("ai", "عم فكّر…");
+      busy("think");
+      if (!result) { await check(false); render(); }
       await ensureAudit();
       const ctx = `(المالك فاتح صفحة «${pageName()}»${area ? "، قسم " + AREA_LABEL[area] : ""}، وبيسأل عنها) `;
       const r = await olvAuditCallAI(window.supabaseClient, { mode: "ask", facts: result.facts, question: (ctx + q).slice(0, 400), history: history.slice(-6) });
-      wait.textContent = r.answer || "ما طلع جواب، جرّب صياغة ثانية.";
+      pending.textContent = r.answer || "ما طلع جواب، جرّب صياغة ثانية.";
+      const tools = Array.isArray(r.tools) ? r.tools : [];
+      answerLinks(pending, [...new Set(tools)].map((key) => TOOL_REPORTS.get(key)).filter(Boolean));
       if (opts.voice || prefs().voice === "always") speakAloud(r.answer || "");
       history.push({ role: "user", text: q }, { role: "assistant", text: r.answer || "" });
       show(base); feel("happy", 1400); pulse("nod", 700);
     } catch (err) {
-      wait.classList.add("err");
-      wait.textContent = (err && err.message) || String(err);
+      const message = (err && err.message) || String(err);
+      if (pending) pending.textContent = message;
+      else pending = bubble("ai", message);
+      pending.classList.add("err");
       show(base); feel("sad", 1600);
+    } finally {
+      submit.disabled = asking = false;
     }
   }
   function buildPanel() {
@@ -813,7 +858,7 @@
       const bi = e.target.closest("[data-bign]");
       if (bi) { const f = bi.closest(".bp-f"); markIgnore(bi, { k: bi.dataset.bign, t: bi.dataset.t, label: ((f && f.dataset.ftitle) ? f.dataset.ftitle + ": " : "") + (bi.closest(".bp-r").dataset.label || "") }); return; }
       const lr = e.target.closest("[data-lright]");
-      if (lr) { const a = liveAlerts.find((x) => x.key === lr.dataset.lright); markIgnore(lr, { k: "live:" + olvLiveStable(lr.dataset.lright), t: "right", label: a ? a.title + ": " + a.label : lr.dataset.lright }, null, lr.dataset.lright); return; }
+      if (lr) { const a = liveAlerts.find((x) => x.key === lr.dataset.lright); markIgnore(lr, { k: a?.auditKey || ("live:" + olvLiveStable(lr.dataset.lright)), t: "right", label: a ? a.title + ": " + a.label : lr.dataset.lright }, null, lr.dataset.lright); return; }
       const tk = e.target.closest("[data-task]");
       if (tk) { toggleTask(tk.dataset.task); return; }
       const td = e.target.closest("[data-tdel]");
@@ -846,7 +891,7 @@
     const now = Date.now();
     return liveAlerts.filter((a) => {
       const st = olvLiveStable(a.key), at = dis[st] || dis[a.key];
-      return !(at && now - at < Math.max(olvLiveHold(a.key, a.sev), 20 * 3600e3)) && !ign.has("live:" + a.key) && !ign.has("live:" + st);
+      return !(at && now - at < Math.max(olvLiveHold(a.key, a.sev), 20 * 3600e3)) && !ign.has(a.auditKey) && !ign.has("live:" + a.key) && !ign.has("live:" + st);
     });
   }
   function baseFromLive() {
@@ -1465,6 +1510,7 @@
       if (liveKey) { learnDismiss(liveKey); learnDismiss(liveKey); dismissLive(liveKey); }
       if (result && result.audit) {
         result.audit = olvAuditApplyIgnores(result.audit, next);
+        result.facts.audit = { score: result.audit.score, findings: olvAuditBrief(result.audit.findings) };
         try { localStorage.setItem(CACHE, JSON.stringify(result)); } catch (_) { /* */ }
       }
       if (remove) { result = null; try { localStorage.removeItem(CACHE); } catch (_) { /* */ } }
@@ -1622,6 +1668,26 @@
   const METHOD_LABEL = { cash: "كاش", bank: "بنك", click: "كليك" };
   async function brainCommand(q, opts) {
     const reply = (m) => { bubble("ai", m); if (opts.voice || prefs().voice === "always") speakAloud(m); };
+    const date = today();
+    const metric = olvBrainMetricQuestion(q, date, lastMetric);
+    lastMetric = null;
+    if (metric) {
+      bubble("me", q);
+      const message = bubble("ai", "عم أجيب الرقم من التقرير…");
+      try {
+        const answer = await olvBrainLoadMetric(window.supabaseClient, metric, date);
+        message.textContent = answer.text;
+        answerLinks(message, [answer]);
+        history.push({ role: "user", text: q }, { role: "assistant", text: answer.text });
+        lastMetric = metric.kind;
+        if (opts.voice || prefs().voice === "always") speakAloud(answer.text);
+        feel("happy", 1200); pulse("nod", 600);
+      } catch (_) {
+        message.classList.add("err");
+        message.textContent = "تعذّر جلب الرقم من التقرير. جرّب كمان مرة.";
+      }
+      return true;
+    }
     if (/(نلعب|العب|إلعب|غميض|غمّيض)/.test(q) && window.__olvBotAlive) {
       bubble("me", q); reply("يلا! سكّر النافذة ودوّر عليّ");
       setTimeout(() => { closePanel(); window.__olvBotAlive.game(); }, 900);

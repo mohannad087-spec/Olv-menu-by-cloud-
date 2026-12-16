@@ -29,8 +29,14 @@ function olvLiveAlerts(d) {
   const now = d.now || Date.now();
   const from = olvLShift(today, -(OLV_LIVE_DAYS - 1));
   const safe = (fn, args) => { try { return fn(args); } catch (e) { return null; } };
+  const latest = new Map();
+  for (const closing of d.closings || []) {
+    const day = String(closing.closing_date);
+    const previous = latest.get(day);
+    if (day >= olvLShift(today, -1) && (!previous || Date.parse(closing.created_at) > Date.parse(previous.created_at))) latest.set(day, closing);
+  }
   const findings = [
-    safe(olvAuditDrawerDiffs, { closings: (d.closings || []).filter((c) => String(c.closing_date) >= olvLShift(today, -1)), minDiff: 3 }),
+    safe(olvAuditDrawerDiffs, { closings: [...latest.values()], minDiff: 3 }),
     safe(olvAuditUnclosedDays, { sales: d.salesYesterday || [], closings: d.closings || [], today, minCash: 5 }),
     safe(olvAuditDupSupplierPayments, { payments: d.payments || [], supplierNames: d.supplierNames }),
     safe(olvAuditDupInvoices, { invoices: d.invoices || [], supplierNames: d.supplierNames }),
@@ -39,16 +45,15 @@ function olvLiveAlerts(d) {
     safe(olvAuditDupExpenses, { expenses: (d.expenses || []).filter((e) => String(e.expense_date) >= from), linkedExpenseIds: d.linkedExpenseIds, categoryNames: d.categoryNames }),
   ].filter(Boolean);
   olvAuditAttachFixes(findings);
-  const keyOf = (f, r) => f.id + ":" + (r.dupIds && r.dupIds.length ? r.dupIds.join(",") : (r.ref || r.supplierId || "") + "|" + (r.date || "") + "|" + olvL2(r.amount));
   const out = [];
   findings.forEach((f) => f.rows.forEach((r) => {
-    out.push({ key: keyOf(f, r), sev: f.sev, area: f.area, title: f.title, text: `${f.title}: ${r.label}${r.sub ? " (" + r.sub + ")" : ""}`, label: r.label, sub: r.sub, amount: r.amount, href: (r.fix && r.fix.href) || (f.fix && f.fix.href) || "audit.html", fix: r.fix || null });
+    out.push({ key: olvAuditLegacyLiveKey(f.id, r), auditKey: olvAuditRowKey(f.id, r), sev: f.sev, area: f.area, title: f.title, text: `${f.title}: ${r.label}${r.sub ? " (" + r.sub + ")" : ""}`, label: r.label, sub: r.sub, amount: r.amount, href: (r.fix && r.fix.href) || (f.fix && f.fix.href) || "audit.html", fix: r.fix || null });
   }));
 
   // طاولات مفتوحة من أيام سابقة
   (d.openTabs || []).filter((s) => String(s.entry_date) < today && s.status !== "voided").forEach((s) => {
     const label = (s.order_no ? `طلب #${s.order_no}` : "طلب") + (s.table_number ? ` · طاولة ${s.table_number}` : "");
-    out.push({ key: "open_tab:" + s.id, sev: "high", area: "sales", title: "طاولة مفتوحة من يوم سابق", text: `طاولة مفتوحة من ${s.entry_date}: ${label}. يمكن الأكل انطلع وما انقبض حقه`, label, sub: "مفتوحة من " + s.entry_date, amount: 0, href: "tables.html", fix: { text: "افتح الطاولة واقبض حقها، أو الغيها إذا الطلب ما انطلع", href: "tables.html" } });
+    out.push({ key: "open_tab:" + s.id, auditKey: "open_tabs:" + s.id, sev: "high", area: "sales", title: "طاولة مفتوحة من يوم سابق", text: `طاولة مفتوحة من ${s.entry_date}: ${label}. يمكن الأكل انطلع وما انقبض حقه`, label, sub: "مفتوحة من " + s.entry_date, amount: 0, href: "tables.html", fix: { text: "افتح الطاولة واقبض حقها، أو الغيها إذا الطلب ما انطلع", href: "tables.html" } });
   });
 
   // دين مورّد عدّى الحد (المفتاح بيتغيّر كل ما الدين زاد 100 كمان، فبننبّه مرة ثانية)
@@ -182,7 +187,7 @@ async function olvLiveLoad(db, opts = {}) {
     all(() => db.from("sales_entries").select(OLV_LIVE_SALE).eq("entry_date", today).order("id")),
     all(() => db.from("sales_entries").select(OLV_LIVE_SALE).eq("entry_date", yday).order("id")),
     db.from("cash_closings").select("closing_date, created_at, expected_closing, actual_closing, difference").gte("closing_date", yday).limit(200).then(ok),
-    db.from("supplier_transactions").select("id, supplier_id, amount, transaction_date").eq("type", "payment").gte("transaction_date", from).limit(1000).then(ok),
+    db.from("supplier_transactions").select("id, supplier_id, amount, transaction_date, payment_method, invoice_id").eq("type", "payment").gte("transaction_date", from).limit(1000).then(ok),
     db.from("purchase_invoices").select(INV).gte("created_at", from + "T00:00:00Z").limit(1000).then(ok),
     db.from("expenses").select(EXP).gte("created_at", from + "T00:00:00Z").limit(1000).then(ok),
     db.from("supplier_balances").select("supplier_id, balance").limit(1000).then(ok),

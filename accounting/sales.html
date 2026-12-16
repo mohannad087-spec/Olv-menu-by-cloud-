@@ -1634,6 +1634,14 @@
         $("reports-link").hidden = false;
         $("reports-more").hidden = false;
       }
+      const linkedRange = olvAccountingRange(new URLSearchParams(location.search));
+      if (linkedRange) {
+        period = "custom";
+        $("from-date").value = linkedRange.from;
+        $("to-date").value = linkedRange.to;
+        $("custom-range").hidden = false;
+        setPressed("period-chips", "period", period);
+      }
       await load();
     })();
     });

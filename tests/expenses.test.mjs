@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { loadBrowserScripts, fakeDb } from "./helpers.mjs";
+import { runTool } from "../supabase/functions/ai-auditor/tools.ts";
 
 const c = loadBrowserScripts("finance-calc.js");
 const sum = (rows) => rows.reduce((s, r) => s + Number(r.amount), 0);
@@ -140,4 +141,53 @@ test("نسبة العمالة و Prime cost", () => {
   assert.equal(r.primePct, 60);
   assert.equal(r.prime, 600);
   assert.equal(c.olvPrimeCost({ sales: 0, cogs: 5, labor: 5 }).primePct, null);
+});
+
+test("الرفيق بيحسب المصروف المدفوع مثل التقرير وبيفصل عنه المصروف المسجّل", async () => {
+  const from = "2026-11-10", to = "2026-11-16";
+  const category = { name: "مواد" };
+  const cash = [
+    { id: 1, amount: 20, expense_date: to, payment_type: "cash", expense_categories: category },
+    { id: 2, amount: 100, expense_date: to, payment_type: "cash", expense_categories: category },
+  ];
+  const settled = [{ id: 3, amount: 75, expense_date: "2026-11-01", settled_at: to + "T08:00:00Z", payment_type: "credit" }];
+  const unpaid = { id: 4, amount: 200, expense_date: to, payment_type: "credit" };
+  const db = fakeDb({
+    expenses: ({ filters }) => {
+      if (filters.some(([name]) => name === "not")) {
+        assert.deepEqual(filters.find((f) => f[0] === "gte"), ["gte", "settled_at", from + "T00:00:00Z"]);
+        assert.deepEqual(filters.find((f) => f[0] === "lt"), ["lt", "settled_at", "2026-11-17T00:00:00Z"]);
+        return { data: settled };
+      }
+      return { data: filters.some(([name]) => name === "is") ? cash : [...cash, unpaid] };
+    },
+    purchase_invoices: { data: [{ expense_id: 2, status: "open", payment_type: "partial", paid_amount: 40 }] },
+    supplier_transactions: ({ filters }) => {
+      assert.ok(filters.some(([name, col, val]) => name === "is" && col === "invoice_id" && val === null));
+      return { data: [{ id: 8, amount: 30, transaction_date: to, description: "دفعة" }] };
+    },
+  });
+  const ctx = loadBrowserScripts("finance-calc.js", "auth-guard.js", "bot-brain.js");
+  const report = await ctx.olvExpensesPaid(db, "amount, expense_categories(name)", from, to);
+  const tool = await runTool(db, "expenses", { from, to });
+  assert.equal(tool.basis, "paid");
+  assert.equal(tool.total, sum(report.data));
+  assert.equal(tool.total, 165);
+  assert.equal(tool.unpaid_credit_included, 0);
+  assert.ok(tool.rows.every((row) => row.date === to));
+  assert.deepEqual(tool.by_category, [
+    { name: "بدون تصنيف", amount: 75 }, { name: "مواد", amount: 60 }, { name: "مشتريات ومخزون", amount: 30 },
+  ]);
+  const week = await ctx.olvBrainLoadWeek(db, "2026-11-17");
+  assert.deepEqual(Object.fromEntries(Object.entries(week.expenseByCat)), Object.fromEntries(tool.by_category.map((row) => [row.name, row.amount])));
+  const registered = await runTool(db, "expenses", { from, to, basis: "registered" });
+  assert.equal(registered.total, 320);
+  assert.equal(registered.unpaid_credit_included, 200);
+  assert.equal((await runTool(db, "expenses", { from, to, search: "مشتريات" })).total, 30);
+});
+
+test("تعذّر قراءة الدفعات بيوقف حساب المدفوع حتى ما يطلع رقم ناقص", async () => {
+  const db = fakeDb({ supplier_transactions: { error: { message: "تعذّر جلب الدفعات" } } });
+  const result = await runTool(db, "expenses", { from: "2026-11-14", to: "2026-11-16" });
+  assert.deepEqual(result, { error: "تعذّر جلب الدفعات" });
 });

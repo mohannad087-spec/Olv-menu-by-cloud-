@@ -51,8 +51,8 @@ export const DECLS = [
     parameters: { type: "OBJECT", properties: { from: { type: "STRING", description: "YYYY-MM-DD" }, to: { type: "STRING", description: "YYYY-MM-DD" } } } },
   { name: "item_sales", description: "الأصناف المباعة بفترة: الكمية والدخل لكل صنف (الأكتر أول). مع name بتجيب صنف معيّن أو أصناف فيها هالكلمة.",
     parameters: { type: "OBJECT", properties: { from: { type: "STRING" }, to: { type: "STRING" }, name: { type: "STRING", description: "جزء من اسم الصنف (اختياري)" } } } },
-  { name: "expenses", description: "المصروفات بفترة: المجموع وحسب التصنيف وقائمة المصروفات (تاريخ، مبلغ، وصف، تصنيف، طريقة الدفع). search بيدوّر بالوصف أو التصنيف. ملاحظة: payment_type=credit يعني ذمة لمورّد (ما بتنحسب مصروف إلا لما تندفع).",
-    parameters: { type: "OBJECT", properties: { from: { type: "STRING" }, to: { type: "STRING" }, search: { type: "STRING" } } } },
+  { name: "expenses", description: "المصروفات حسب التقرير. استخدم paid للمدفوع فعليًا بتاريخ الدفع (الافتراضي)، واستخدم registered للمصروفات المسجّلة حسب تاريخ القيد، بما فيها ذمم لسا ما اندفعت. search بيدوّر بالوصف أو التصنيف.",
+    parameters: { type: "OBJECT", properties: { from: { type: "STRING" }, to: { type: "STRING" }, search: { type: "STRING" }, basis: { type: "STRING", enum: ["paid", "registered"] } } } },
   { name: "suppliers", description: "الموردين: بدون name بترجّع رصيد كل المورّدين (كم علينا لكل واحد). مع name بترجّع المورّد: رصيده، آخر الدفعات والحركات، وآخر الفواتير.",
     parameters: { type: "OBJECT", properties: { name: { type: "STRING", description: "جزء من اسم المورّد (اختياري)" } } } },
   { name: "purchases", description: "سطور المشتريات (فواتير الموردين): المادة، الكمية، الوحدة، سعر الوحدة، المورّد، التاريخ، وأقل/أعلى/آخر سعر لكل مادة. للسؤال عن أسعار المواد وتغيّرها ومن وين منجيبها.",
@@ -70,8 +70,14 @@ export const DECLS = [
 // ---------------------------------------------------------------
 async function salesSummary(db: Db, a: any) {
   const { from, to } = range(a, 1);
-  const rows = await all(() => db.from("sales_entries").select("id, entry_date, created_at, status, cash_amount, card_amount, delivery_amount, discount_amount, order_type").gte("entry_date", from).lte("entry_date", to).order("id"));
-  const ok = rows.filter((s) => s.status !== "voided"), vo = rows.filter((s) => s.status === "voided");
+  const rows = await all(() => db.from("sales_entries").select("id, entry_date, created_at, status, cash_amount, card_amount, delivery_amount, discount_amount, order_type, notes").gte("entry_date", from).lte("entry_date", to).order("id"));
+  // نفس قاعدة تقرير المبيعات بـ finance-calc.js: وجبة الموظف وطلبه على الحساب مبلغهم صفر.
+  const staffAccount = /على حساب الموظف\s+(.+?)\s+—\s+([\d.]+)/;
+  const ok = rows.filter((s) => {
+    if (s.status === "voided") return false;
+    return saleTotal(s) !== 0 || (s.order_type !== "وجبة موظف" && !staffAccount.test(s.notes || ""));
+  });
+  const vo = rows.filter((s) => s.status === "voided");
   const total = ok.reduce((t, s) => t + saleTotal(s), 0);
   const byDay = new Map<string, { sales: number; orders: number }>();
   ok.forEach((s) => { const e = byDay.get(s.entry_date) || { sales: 0, orders: 0 }; e.sales += saleTotal(s); e.orders++; byDay.set(s.entry_date, e); });
@@ -104,21 +110,55 @@ async function itemSales(db: Db, a: any) {
   return { from, to, items_count: list.length, items: list.slice(0, 40), least_sold: has(a?.name) ? undefined : list.slice(-8) };
 }
 
+// نفس قاعدة التقرير (olvExpensesPaid): الكاش بتاريخ القيد، الذمم بتاريخ التسديد، والدفعات بتاريخ الدفعة.
+async function paidExpenseRows(db: Db, from: string, to: string, columns: string) {
+  const [cash, settled, payments] = await Promise.all([
+    all(() => db.from("expenses").select(columns).eq("payment_type", "cash").is("settled_at", null).gte("expense_date", from).lte("expense_date", to).order("id")),
+    all(() => db.from("expenses").select(columns).not("settled_at", "is", null).gte("settled_at", from + "T00:00:00Z").lt("settled_at", shift(to, 1) + "T00:00:00Z").order("id")),
+    all(() => db.from("supplier_transactions").select("id, amount, transaction_date, description").eq("type", "payment").is("invoice_id", null).gte("transaction_date", from).lte("transaction_date", to).order("id")),
+  ]);
+  const paidByExpense = new Map();
+  for (let i = 0; i < cash.length; i += 150) {
+    const ids = cash.slice(i, i + 150).map((row) => row.id);
+    const { data, error } = await db.from("purchase_invoices").select("expense_id, status, paid_amount").in("expense_id", ids).neq("payment_type", "cash").limit(150);
+    if (error) throw new Error(error.message);
+    for (const invoice of data || []) {
+      paidByExpense.set(invoice.expense_id, invoice.status === "voided" ? null : num(invoice.paid_amount));
+    }
+  }
+  return [
+    ...cash.map((row) => {
+      const paid = paidByExpense.get(row.id);
+      return paid == null ? row : { ...row, amount: Math.min(num(row.amount), paid) };
+    }),
+    ...settled.map((row) => ({ ...row, expense_date: String(row.settled_at).slice(0, 10) })),
+    ...payments.map((row) => ({
+      expense_date: row.transaction_date, amount: row.amount, description: row.description || "دفعة مورّد",
+      expense_categories: { name: "مشتريات ومخزون" }, payment_type: "supplier_payment",
+    })),
+  ];
+}
+
 async function expenses(db: Db, a: any) {
   const { from, to } = range(a, 30);
-  const [rows, cats] = await Promise.all([
-    all(() => db.from("expenses").select("expense_date, amount, description, category_id, payment_type, settled_at, from_drawer").gte("expense_date", from).lte("expense_date", to).order("expense_date")),
-    db.from("expense_categories").select("id, name").limit(500),
-  ]);
-  const cn = new Map<string, string>((cats.data || []).map((c: any) => [c.id, String(c.name)]));
-  let list = rows.map((e) => ({ date: e.expense_date, amount: r2(num(e.amount)), description: String(e.description || "").slice(0, 80), category: cn.get(e.category_id) || "بدون تصنيف", payment: e.payment_type === "credit" ? (e.settled_at ? "ذمة (اندفعت)" : "ذمة (لسا)") : e.from_drawer ? "من الدرج" : "كاش/برّا الدرج" }));
-  if (has(a?.search)) { const s = String(a.search).trim(); list = list.filter((e) => e.description.includes(s) || e.category.includes(s)); }
+  const basis = a?.basis === "registered" ? "registered" : "paid";
+  const columns = "id, expense_date, amount, description, payment_type, settled_at, from_drawer, expense_categories(name)";
+  const rows = basis === "paid" ? await paidExpenseRows(db, from, to, columns)
+    : await all(() => db.from("expenses").select(columns).gte("expense_date", from).lte("expense_date", to).order("id"));
+  const search = String(a?.search || "").trim();
+  const list = rows.map((row) => {
+    const payment = row.payment_type === "supplier_payment" ? "دفعة مورّد"
+      : row.payment_type === "credit" ? (row.settled_at ? "ذمة (اندفعت)" : "ذمة (لسا)")
+      : row.from_drawer ? "من الدرج" : "كاش/برّا الدرج";
+    return { date: row.expense_date, amount: num(row.amount), description: String(row.description || ""), category: row.expense_categories?.name || "بدون تصنيف", payment };
+  }).filter((row) => !search || row.description.includes(search) || row.category.includes(search))
+    .sort((a, b) => a.date.localeCompare(b.date));
   const byCat = new Map<string, number>();
-  list.forEach((e) => byCat.set(e.category, (byCat.get(e.category) || 0) + e.amount));
-  const credit = list.filter((e) => e.payment.startsWith("ذمة (لسا)")).reduce((t, e) => t + e.amount, 0);
-  return { from, to, count: list.length, total: r2(list.reduce((t, e) => t + e.amount, 0)), unpaid_credit_included: r2(credit),
-    by_category: [...byCat.entries()].map(([name, v]) => ({ name, amount: r2(v) })).sort((x, y) => y.amount - x.amount),
-    rows: list.slice(-50) };
+  for (const row of list) byCat.set(row.category, (byCat.get(row.category) || 0) + row.amount);
+  const credit = list.filter((row) => row.payment === "ذمة (لسا)").reduce((total, row) => total + row.amount, 0);
+  return { from, to, basis, count: list.length, total: r2(list.reduce((total, row) => total + row.amount, 0)), unpaid_credit_included: r2(credit),
+    by_category: [...byCat.entries()].map(([name, amount]) => ({ name, amount: r2(amount) })).sort((a, b) => b.amount - a.amount),
+    rows: list.slice(-50).map((row) => ({ ...row, description: row.description.slice(0, 80), amount: r2(row.amount) })) };
 }
 
 async function suppliers(db: Db, a: any) {
