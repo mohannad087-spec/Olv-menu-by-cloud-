@@ -306,17 +306,19 @@ async function olvBrainLoadStock(db) {
 // لتقرير الأسبوع: أكتر الأصناف دخل + المصروفات حسب التصنيف (آخر 7 أيام)
 async function olvBrainLoadWeek(db, today) {
   const from = olvBShift(today, -7), to = olvBShift(today, -1);
-  const [items, exps, cats] = await Promise.all([
+  const [items, exps] = await Promise.all([
     olvFetchAll(() => db.from("sale_items").select("product_name, qty, unit_price, addons_total, status").gte("created_at", from + "T00:00:00Z").lt("created_at", today + "T00:00:00Z").order("id")),
-    olvFetchAll(() => db.from("expenses").select("amount, category_id, payment_type").gte("expense_date", from).lte("expense_date", to).order("id")),
-    db.from("expense_categories").select("id, name").limit(500),
+    olvExpensesPaid(db, "amount, expense_categories(name)", from, to),
   ]);
-  for (const r of [items, exps, cats]) if (r.error) throw r.error;
+  for (const r of [items, exps]) if (r.error) throw r.error;
   const byName = new Map();
   (items.data || []).forEach((i) => { if (i.status === "voided" || i.status === "void") return; const v = (Number(i.qty) || 0) * ((Number(i.unit_price) || 0) + (Number(i.addons_total) || 0)); byName.set(i.product_name || "صنف", (byName.get(i.product_name || "صنف") || 0) + v); });
   const topItems = [...byName.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([name, amount]) => ({ name, amount: olvB2(amount) }));
-  const cn = new Map((cats.data || []).map((c) => [c.id, c.name]));
   const expenseByCat = {};
-  (exps.data || []).forEach((e) => { if (e.payment_type === "credit") return; const k = cn.get(e.category_id) || "بدون تصنيف"; expenseByCat[k] = olvB2((expenseByCat[k] || 0) + (Number(e.amount) || 0)); });
+  for (const expense of exps.data || []) {
+    const category = expense.expense_categories?.name || "بدون تصنيف";
+    expenseByCat[category] = (expenseByCat[category] || 0) + (Number(expense.amount) || 0);
+  }
+  for (const category of Object.keys(expenseByCat)) expenseByCat[category] = olvB2(expenseByCat[category]);
   return { topItems, expenseByCat };
 }
