@@ -486,7 +486,7 @@
         (data || []).forEach((r) => { if (r.product_id) salesQty.set(r.product_id, (salesQty.get(r.product_id) || 0) + Number(r.qty || 0)); });
       } catch (e) { /* ترتيب اختياري */ }
     }
-    const approvable = (c) => !c.saved && c.confidence === "high" && c.lines.some((l) => l.on) &&
+    const approvable = (c) => !c.saved && c.confidence === "high" && !c.missing.length && c.lines.some((l) => l.on) &&
       c.lines.filter((l) => l.on).every((l) => Number(l.quantity) > 0 && !l.unsure);
     function renderAiButton() {
       const n = aiPending().length;
@@ -503,7 +503,7 @@
       all.disabled = n === 0 || aiBusy;
       all.innerHTML = olvIcon("star") + `<span>اقترح للكل (${n} صنف)</span>`;
       ok.disabled = k === 0 || aiBusy;
-      ok.innerHTML = olvIcon("check") + `<span>اعتمد كل الواثق (${k})</span>`;
+      ok.innerHTML = olvIcon("check") + `<span>اعتمد الوصفات المكتملة (${k})</span>`;
     }
 
     function renderAiCards() {
@@ -521,7 +521,7 @@
               <input type="number" data-f="quantity" step="0.001" min="0" inputmode="decimal" value="${l.quantity}" aria-label="الكمية">
               <span class="u">${olvEsc(unitOf(l.ingredient_id))}</span>
             </div>`).join("") || `<div class="hint">ما لقى مواد مناسبة بالمخزون لهالصنف.</div>`}
-          ${c.missing.length ? `<div class="ai-miss">${olvIcon("warning")} مواد ناقصة بالمخزون: ${c.missing.map(olvEsc).join("، ")}</div>` : ""}
+          ${c.missing.length ? `<div class="ai-miss">${olvIcon("warning")} مواد ناقصة بالمخزون: ${c.missing.map(olvEsc).join("، ")}. راجع الوصفة لحالها.</div>` : ""}
           <div class="ai-actions">
             <button type="button" class="btn small gold" data-act="save"${c.lines.some((l) => l.on) ? "" : " disabled"}>${olvIcon("check")}<span>اعتماد الوصفة</span></button>
             <button type="button" class="btn small" data-act="add">${olvIcon("plus")}<span>سطر</span></button>
@@ -540,6 +540,7 @@
       if (f === "on") { l.on = e.target.checked; lineEl.classList.toggle("off", !l.on); cardEl.querySelector('[data-act="save"]').disabled = !c.lines.some((x) => x.on); }
       else if (f === "quantity") { l.quantity = e.target.value; l.unsure = false; lineEl.classList.remove("unsure"); }
       else if (f === "ingredient_id") { l.ingredient_id = e.target.value; lineEl.querySelector(".u").textContent = unitOf(l.ingredient_id); }
+      renderBulkButtons();
     });
 
     document.getElementById("ai-list").addEventListener("click", async (e) => {
@@ -547,6 +548,7 @@
       const ci = Number(btn.closest("[data-card]").dataset.card), c = aiCards[ci];
       if (btn.dataset.act === "skip") { aiSkipped.add(c.product.id); aiCards.splice(ci, 1); renderAiCards(); return; }
       if (btn.dataset.act === "add") { c.lines.push({ on: true, ingredient_id: ingredients[0] && ingredients[0].id, quantity: "", unsure: true }); renderAiCards(); return; }
+      if (c.missing.length && !confirm(`الاقتراح فيه مواد ناقصة: ${c.missing.join("، ")}. راجعت المكونات وبدك تعتمد السطور المحدّدة؟`)) return;
       // اعتماد: نفس الحفظ اليدوي (upsert على product_id + ingredient_id)
       const rows = new Map();
       for (const l of c.lines.filter((x) => x.on)) {
