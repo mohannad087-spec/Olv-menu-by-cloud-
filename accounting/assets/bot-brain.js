@@ -243,15 +243,63 @@ function olvBrainParsePayment(text, suppliers) {
   const method = /بنك|تحويل/.test(t) ? "bank" : /كليك|click/.test(t) ? "click" : "cash";
   return { supplierId: best.s.id, supplierName: best.s.name, amount: olvB2(Number(m[1])), method };
 }
+// الصياغات الواضحة إلها جواب مباشر من دوال التقارير. السؤال المفتوح بيكمّل للمحادثة.
+function olvBrainMetricQuestion(question, today, previousKind = null) {
+  const text = olvANorm(question)
+    .replace(/[٠-٩۰-۹]/g, (digit) => String(digit.charCodeAt(0) & 15))
+    .replace(/[؟?!.,،؛]+/g, " ").replace(/\s+/g, " ").trim()
+    .replace(/^و\s*(?=اليوم|مبارح|امس|البارح|هلا|لهلا|لهلق|اخر|هال|هذا|\d)/, "");
+  const period = /(?:^|\s)(?:(?:في|عن|يوم)\s+)?(اليوم|هلا|لهلا|لهلق|مبارح|امس|البارح|اخر 7 ايام|هالاسبوع|هذا الاسبوع|هالشهر|هذا الشهر|\d{4}-\d{2}-\d{2})$/.exec(text);
+  const phrase = (period ? text.slice(0, period.index) : text).replace(/^(?:قديش|كم|شو|ايش)(?:\s+|$)/, "").trim();
+  let kind = null;
+  if (/^(?:بعنا|المبيعات|مبيعات|اجمالي المبيعات|مجموع المبيعات|كانت المبيعات)$/.test(phrase)) kind = "sales";
+  else if (/^(?:دفعنا|صرفنا|المصاريف|مصاريف|المصروفات|مصروفات|المصروف المدفوع|اجمالي المصروفات)$/.test(phrase)) kind = "expenses";
+  else if (/^(?:عدد )?(?:الطلبات|طلبات|طلب|طلب انباع)$/.test(phrase)) kind = "orders";
+  else if (/^(?:متوسط الفاتوره|معدل الفاتوره|متوسط الطلب)$/.test(phrase)) kind = "average";
+  else if (/^(?:طرق الدفع|المبيعات حسب الدفع|تفصيل الدفع)$/.test(phrase)) kind = "payments";
+  else if (!phrase && period) kind = previousKind;
+  if (!kind) return null;
+  let from = today, to = today;
+  const value = period?.[1] || "";
+  if (/^(مبارح|امس|البارح)$/.test(value)) from = to = olvBShift(today, -1);
+  else if (/^(اخر 7 ايام|هالاسبوع|هذا الاسبوع)$/.test(value)) from = olvBShift(today, -6);
+  else if (/^(هالشهر|هذا الشهر)$/.test(value)) from = today.slice(0, 8) + "01";
+  else if (/^\d/.test(value)) {
+    const date = olvAccountingDate(value);
+    if (!date || date > today) return null;
+    from = to = date;
+  }
+  return { kind, from, to };
+}
+
+async function olvBrainLoadMetric(db, { kind, from, to }, date) {
+  const period = from === to ? from + (to === date ? " · لحد هلأ" : "") : `من ${from} إلى ${to}`;
+  const jd = (n) => olvFormatMoney(n) + " د.أ";
+  const query = `?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
+  if (kind === "expenses") {
+    const { data, error } = await olvExpensesPaid(db, "amount", from, to, { strict: true });
+    if (error) throw error;
+    const total = data.reduce((sum, row) => sum + Number(row.amount), 0);
+    return { text: `المصروف المدفوع ${jd(total)}\n${period}`, href: "reports.html" + query, label: "افتح تقرير المصروفات" };
+  }
+  const { data, error } = await olvFetchAll(() => db.from("sales_entries")
+    .select("status, cash_amount, card_amount, delivery_amount, order_type, notes")
+    .gte("entry_date", from).lte("entry_date", to).order("id"));
+  if (error) throw error;
+  const { total, count, avg, done } = olvSummarizeSales(data || []);
+  let answer = `المبيعات ${jd(total)} · ${count} طلب`;
+  if (kind === "orders") answer = `عدد الطلبات ${count}`;
+  if (kind === "average") answer = count ? `متوسط الفاتورة ${jd(avg)} من ${count} طلب` : "ما في طلبات مسجّلة لحساب المتوسط";
+  if (kind === "payments") {
+    const sum = (key) => done.reduce((n, sale) => n + Number(sale[key] || 0), 0);
+    answer = `كاش ${jd(sum("cash_amount"))}\nبطاقة ${jd(sum("card_amount"))}\nتوصيل ${jd(sum("delivery_amount"))}`;
+  }
+  return { text: answer + "\n" + period, href: "sales.html" + query, label: "افتح المبيعات لنفس الفترة" };
+}
+
 // أسئلة جوابها جاهز بالأرقام اللي عند الرفيق: بيرجّع نص الجواب أو null
 function olvBrainQuickAnswer(text, d) {
   const t = olvANorm(text);
-  if (/(قديش|كم|شو) .*(بعنا|المبيعات|مبيعات|دخل)/.test(t) && /اليوم|لهلا|لهلق|هلا/.test(t + " اليوم")) {
-    const sales = (d.todaySales || []).filter((s) => s.status !== "voided");
-    const total = olvB2(sales.reduce((a, s) => a + olvBTotal(s), 0));
-    const cash = olvB2(sales.reduce((a, s) => a + (Number(s.cash_amount) || 0), 0));
-    return `بعنا اليوم لهلأ ${olvBMoney(total)} (${sales.length} طلب)، منهم ${olvBMoney(cash)} كاش.${d.dayMood && d.dayMood.usual ? ` العادة لهالوقت ${olvBMoney(d.dayMood.usual)}.` : ""}`;
-  }
   if (/مين (داخل|موجود|بالدوام|شغال|بيشتغل)|مين بصم/.test(t)) {
     const open = (d.openShifts || []).filter((s) => (Date.now() - Date.parse(s.since)) / 3600e3 < 16);
     if (!open.length) return "ما في حدا بصم دخول هلأ.";

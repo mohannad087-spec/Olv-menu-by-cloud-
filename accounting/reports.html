@@ -957,10 +957,10 @@
       const session = await olvRequireAuth();
       if (!session) return;
       if (window.olvRole !== "staff") { try { await window.supabaseClient.rpc("generate_recurring_expenses"); } catch (_) {} } // تنزيل المصروفات المتكررة المستحقة
-      const today = new Date();
-      const t0 = olvToday(); // يوم العمل (UTC = عمّان ناقص 3 ساعات، فبيتبدّل الساعة 3 الفجر)
-      document.getElementById("from_date").value = t0.slice(0, 8) + "01";
-      document.getElementById("to_date").value = olvToday();
+      const t0 = olvToday(); // يوم العمل بيتبدّل الساعة 3 الفجر بعمّان
+      const linkedRange = olvAccountingRange(new URLSearchParams(location.search));
+      document.getElementById("from_date").value = linkedRange?.from || t0.slice(0, 8) + "01";
+      document.getElementById("to_date").value = linkedRange?.to || t0;
       document.getElementById("run-btn").addEventListener("click", runReport);
       document.getElementById("pdf-btn").addEventListener("click", exportPdf);
       document.getElementById("csv-btn").addEventListener("click", exportCsv);

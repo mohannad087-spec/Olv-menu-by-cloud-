@@ -159,7 +159,7 @@ function olvToday() {
 
 // المصروفات اللي انحسبت فعلياً بين تاريخين (شامل): الكاش بتاريخ المصروف، والذمة بتاريخ ما انسدّدت (settled_at).
 // الذمة اللي لسا ما اندفعت ما بتنحسب لا بالمبيعات ولا بالأرباح. بترجع {data, error} وكل صف عنده expense_date = اليوم اللي انحسب فيه.
-async function olvExpensesPaid(db, select, from, to) {
+async function olvExpensesPaid(db, select, from, to, { strict = false } = {}) {
   const cols = select + ", id, expense_date, settled_at";
   const nextDay = new Date(new Date(to + "T00:00:00Z").getTime() + 864e5).toISOString().slice(0, 10);
   const [cashR, settledR] = await Promise.all([
@@ -178,12 +178,17 @@ async function olvExpensesPaid(db, select, from, to) {
     const ids = cash.map((r) => r.id);
     for (let i = 0; i < ids.length; i += 150) {
       const inv = await db.from("purchase_invoices").select("expense_id, status, payment_type, paid_amount").in("expense_id", ids.slice(i, i + 150)).neq("payment_type", "cash").limit(150);
+      if (strict && inv.error) return { data: null, error: inv.error };
       invoices.push(...(inv.data || []));
     }
     const pay = await olvFetchAll(() => db.from("supplier_transactions").select("id, amount, transaction_date, description")
       .eq("type", "payment").is("invoice_id", null).gte("transaction_date", from).lte("transaction_date", to).order("id"));
+    if (strict && pay.error) return { data: null, error: pay.error };
     payments = pay.data || [];
-  } catch (e) { invoices = []; payments = []; /* بدون تعديل */ }
+  } catch (error) {
+    if (strict) return { data: null, error };
+    invoices = []; payments = [];
+  }
   return { data: olvCombineExpensesPaid({ cash, settled: settledR.data, invoices, payments }), error: null };
 }
 

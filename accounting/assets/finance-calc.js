@@ -32,6 +32,20 @@ async function olvFetchAll(build, pageSize = 1000, batch = 6) {
 // المبيعات
 // ---------------------------------------------------------------
 
+// تاريخ صالح لرابط الفترة، مع التحقق من الأيام اللي التقويم برفضها.
+function olvAccountingDate(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const date = new Date(value + "T00:00:00Z");
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : null;
+}
+
+function olvAccountingRange(params) {
+  const from = olvAccountingDate(params.get("from"));
+  const to = olvAccountingDate(params.get("to"));
+  if (!from || !to || from > to || Date.parse(to) - Date.parse(from) > 366 * 864e5) return null;
+  return { from, to };
+}
+
 // مجموع البيعة = كاش + بطاقة + توصيل
 function olvSaleTotal(r) {
   return Number(r.cash_amount) + Number(r.card_amount) + Number(r.delivery_amount);

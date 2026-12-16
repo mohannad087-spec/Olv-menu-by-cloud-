@@ -1,9 +1,9 @@
 // اختبارات «عقل الرفيق» (accounting/assets/bot-brain.js): الكاشير، الأسعار، المخزون، المهام، تقرير الأسبوع، التوقّع، الأهداف، التعلّم، المناسبات، الأوامر.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { loadBrowserScripts } from "./helpers.mjs";
+import { fakeDb, loadBrowserScripts } from "./helpers.mjs";
 
-const B = loadBrowserScripts("finance-calc.js", "audit-checks.js", "live-watch.js", "bot-brain.js");
+const B = loadBrowserScripts("finance-calc.js", "auth-guard.js", "audit-checks.js", "live-watch.js", "bot-brain.js");
 const plain = (v) => JSON.parse(JSON.stringify(v));
 const today = "2026-12-06"; // أحد
 const shift = (n) => { const t = new Date(today + "T12:00:00Z"); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
@@ -143,15 +143,56 @@ test("أمر دفعة مورّد: المبلغ والمورّد والطريقة
   assert.equal(B.olvBrainParsePayment("دفعة 20 لفلان", sups), null);
 });
 
-test("أجوبة سريعة: قديش بعنا، مين داخل، قديش علينا للموردين", () => {
+test("أجوبة سريعة للحضور وذمم الموردين", () => {
   const d = {
-    todaySales: [{ status: "paid", cash_amount: 10, card_amount: 5 }, { status: "voided", cash_amount: 99 }],
     openShifts: [{ name: "زيد", since: new Date(Date.now() - 3600e3).toISOString() }],
     balances: [{ supplier_id: "s1", balance: 120 }, { supplier_id: "s2", balance: -5 }],
     supplierNames: new Map([["s1", "نستليه"]]),
   };
-  assert.match(B.olvBrainQuickAnswer("قديش بعنا اليوم؟", d), /15\.00 \(1 طلب\)/);
   assert.match(B.olvBrainQuickAnswer("مين داخل هلأ", d), /زيد/);
   assert.match(B.olvBrainQuickAnswer("قديش علينا للموردين", d), /120\.00/);
   assert.equal(B.olvBrainQuickAnswer("شو أحسن صنف؟", d), null);
+});
+
+test("أسئلة الأرقام بتفهم اليوم ومبارح والفترة والمتابعة، وبتترك الأسئلة المفتوحة للمدقق", () => {
+  assert.deepEqual(plain(B.olvBrainMetricQuestion("قديش بعنا اليوم؟", today)), { kind: "sales", from: today, to: today });
+  assert.deepEqual(plain(B.olvBrainMetricQuestion("قديش بعنا أمس؟", today)), { kind: "sales", from: shift(-1), to: shift(-1) });
+  assert.deepEqual(plain(B.olvBrainMetricQuestion("ومبارح؟", today, "expenses")), { kind: "expenses", from: shift(-1), to: shift(-1) });
+  assert.deepEqual(plain(B.olvBrainMetricQuestion("قديش مبارح؟", today, "average")), { kind: "average", from: shift(-1), to: shift(-1) });
+  assert.deepEqual(plain(B.olvBrainMetricQuestion("المصروفات آخر ٧ أيام", today)), { kind: "expenses", from: shift(-6), to: today });
+  assert.deepEqual(plain(B.olvBrainMetricQuestion("طرق الدفع يوم ۲۰۲۶-۱۲-۰۲", today)), { kind: "payments", from: "2026-12-02", to: "2026-12-02" });
+  assert.deepEqual(plain(B.olvBrainMetricQuestion("عدد الطلبات هالشهر", today)), { kind: "orders", from: "2026-12-01", to: today });
+  for (const q of ["شو أحسن صنف؟", "قديش دفعنا لنستليه مبارح", "بعنا أكتر من الأسبوع الماضي؟", "مبيعات يوم 2026-11-31", "مبيعات يوم 2026-12-30", "ومبارح؟"]) {
+    assert.equal(B.olvBrainMetricQuestion(q, today), null, q);
+  }
+});
+
+test("جواب المبيعات بياخد نفس عدد التقرير وبيربط على نفس الفترة", async () => {
+  const past = shift(-1);
+  const row = (cash_amount, extra = {}) => ({ status: "completed", cash_amount, card_amount: 0, delivery_amount: 0, ...extra });
+  const queries = [];
+  const db = fakeDb({ sales_entries: (query) => {
+    queries.push(query);
+    return { data: [
+      row(10, { card_amount: 5 }), row(0, { order_type: "وجبة موظف" }), row(0, { notes: "على حساب الموظف زيد — 2" }),
+      row(19, { status: "voided" }), row(0, { delivery_amount: 5 }),
+    ] };
+  } });
+  const answer = await B.olvBrainLoadMetric(db, B.olvBrainMetricQuestion("قديش بعنا مبارح", today), today);
+  assert.match(answer.text, /20\.00.*2 طلب/);
+  const link = new URL(answer.href, "https://test.invalid/");
+  assert.equal(link.pathname, "/sales.html");
+  assert.deepEqual(plain(B.olvAccountingRange(link.searchParams)), { from: past, to: past });
+  assert.ok(queries[0].filters.some((f) => f[0] === "gte" && f[1] === "entry_date" && f[2] === past));
+  const method = await B.olvBrainLoadMetric(db, B.olvBrainMetricQuestion("طرق الدفع", today), today);
+  assert.match(method.text, /كاش 10\.00.*\nبطاقة 5\.00.*\nتوصيل 5\.00/);
+});
+
+test("الرفيق ما بعرض مصروف ناقص إذا استعلام الدفعات تعذّر", async () => {
+  const err = new Error("تعذّر تحميل الدفعات");
+  const db = fakeDb({ supplier_transactions: { error: err, data: null } });
+  const q = B.olvBrainMetricQuestion("قديش دفعنا اليوم", today);
+  await assert.rejects(() => B.olvBrainLoadMetric(db, q, today), err);
+  assert.equal(B.olvAccountingRange(new URLSearchParams("from=2026-02-30&to=2026-03-02")), null);
+  assert.equal(B.olvAccountingRange(new URLSearchParams("from=2024-01-01&to=2026-01-01")), null);
 });

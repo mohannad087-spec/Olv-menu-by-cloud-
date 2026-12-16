@@ -15,17 +15,17 @@ test("ولا شي غلط: ولا تنبيه", () => {
   assert.deepEqual(alerts({ balances: [{ supplier_id: "s1", balance: 120 }] }), []);
 });
 
-test("دفعة مورّد مكررة اليوم: تنبيه مهم مع زر حذف الزايدة ومفتاح ثابت", () => {
+test("دفعات مورّد متشابهة: تنبيه للمراجعة ومفتاح ثابت", () => {
   const payments = [
     { id: "p1", supplier_id: "s1", amount: 50, transaction_date: today },
     { id: "p2", supplier_id: "s1", amount: 50, transaction_date: today },
   ];
   const a = alerts({ payments });
   assert.equal(a.length, 1);
-  assert.equal(a[0].sev, "high");
+  assert.equal(a[0].sev, "mid");
   assert.match(a[0].text, /حلويات العزامي/);
-  assert.equal(a[0].fix.act.kind, "del_supplier_tx");
-  assert.deepEqual(a[0].fix.act.ids, ["p2"]);
+  assert.equal(a[0].fix.act, undefined);
+  assert.equal(a[0].fix.href, "suppliers.html");
   assert.equal(a[0].key, alerts({ payments })[0].key);
 });
 
@@ -36,6 +36,23 @@ test("عجز بالدرج اليوم بيطلع، وعجز قبل 3 أيام م�
   ] });
   assert.equal(a.length, 1);
   assert.match(a[0].text, /عجز يوم 2026-12-06/);
+});
+
+test("التنبيه الحي للدرج بياخد آخر تقفيل، والمدقق بيحتفظ بكل التقفيلات", () => {
+  const previous = { closing_date: today, created_at: today + "T20:00:00Z", expected_closing: 100, actual_closing: 92, difference: -8 };
+  const newer = { closing_date: today, created_at: today + "T21:00:00Z", expected_closing: 92, actual_closing: 92, difference: 0 };
+  assert.equal(alerts({ closings: [newer, previous] }).length, 0);
+  assert.equal(L.olvRunAudit({ ...base, closings: [newer, previous] }).findings[0].count, 1);
+});
+
+test("تصنيف نفس التنبيه بين الرفيق والمدقق بيمشي مع التجاهل الحالي والقديم", () => {
+  const invoices = [{ id: "i1", supplier_id: "s2", invoice_no: "88", invoice_date: "2026-06-12", created_at: today + "T09:00:00Z", total_amount: 40, status: "active" }];
+  const live = alerts({ invoices })[0];
+  const audit = L.olvRunAudit({ ...base, invoices });
+  assert.equal(live.auditKey, "date_typos:i1");
+  for (const k of [live.auditKey, "live:" + live.key]) {
+    assert.equal(L.olvAuditApplyIgnores(audit, [{ k, t: "right" }]).findings.length, 0);
+  }
 });
 
 test("فاتورة انكتب تاريخها غلط وقت الإدخال: تنبيه مع تصحيح التاريخ", () => {

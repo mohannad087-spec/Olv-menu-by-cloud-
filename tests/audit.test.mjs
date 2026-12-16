@@ -168,7 +168,8 @@ test("راتب منحسب مرتين (يدوي + من الرواتب بنفس ا
     categories: [{ id: "sal", name: "رواتب وأجور" }, { id: "oth", name: "مصاريف أخرى" }],
     expenses: [
       { id: "m1", expense_date: "2026-11-03", amount: 116.55, category_id: "sal", description: "احمد نزال" },
-      { id: "p1", expense_date: "2026-11-03", amount: 116.55, category_id: "sal", description: "راتب محمد نزال", payroll_payment_id: "pp1" },
+      { id: "p1", expense_date: "2026-11-03", amount: 116.55, category_id: "sal", description: "راتب احمد نزال (2026-11-01 لـ 2026-11-03)", payroll_payment_id: "pp1" },
+      { id: "distinct", expense_date: "2026-11-03", amount: 116.55, category_id: "sal", description: "محمد نزال" },
       { id: "m2", expense_date: "2026-11-20", amount: 2.6, category_id: "sal", description: "كردي" },
       { id: "p2", expense_date: "2026-11-20", amount: 2.6, category_id: "sal", description: "راتب", payroll_payment_id: "pp2" },
       { id: "m3", expense_date: "2026-11-01", amount: 50, category_id: "oth", description: "صيانة" },
@@ -251,7 +252,7 @@ test("التاريخ المقترح: قلب اليوم والشهر (12/02 بد�
   assert.equal(A.olvASuggestDate("2026-03-25", "2026-11-20"), "2026-11-20"); // ما في قلب منطقي → يوم الإدخال
 });
 
-test("كل حالة بتطلع معها التصحيح، والأزرار بتحذف الزايد بس (بتضل نسخة وحدة)", () => {
+test("الاشتباه بدفعة مورّد أو راتب بيفتح المراجعة، والتصحيحات المحدّدة بتضل متاحة", () => {
   const res = run({
     suppliers: [{ id: "sp1", name: "العزامي" }],
     payments: [{ id: "t1", supplier_id: "sp1", amount: 316.55, transaction_date: "2026-11-22" }, { id: "t2", supplier_id: "sp1", amount: 316.55, transaction_date: "2026-11-22" }],
@@ -260,18 +261,18 @@ test("كل حالة بتطلع معها التصحيح، والأزرار بتح
     categories: [{ id: "c1", name: "رواتب وأجور" }, { id: "c2", name: "غاز" }],
     expenses: [
       { id: "m", expense_date: "2026-11-03", created_at: "2026-11-03T10:00:00Z", amount: 116.55, category_id: "c1", description: "احمد" },
-      { id: "p", expense_date: "2026-11-03", created_at: "2026-11-03T10:00:00Z", amount: 116.55, category_id: "c1", description: "راتب", payroll_payment_id: "pp" },
+      { id: "p", expense_date: "2026-11-03", created_at: "2026-11-03T10:00:00Z", amount: 116.55, category_id: "c1", description: "راتب احمد", payroll_payment_id: "pp" },
       { id: "g1", expense_date: "2026-11-05", created_at: "2026-11-05T10:00:00Z", amount: 7, category_id: "c2", description: "غاز" },
       { id: "g2", expense_date: "2026-11-05", created_at: "2026-11-05T10:00:00Z", amount: 7, category_id: "c2", description: "غاز" },
     ],
   });
   const dup = find(res, "dup_supplier_payments").rows[0].fix;
-  assert.equal(dup.act.kind, "del_supplier_tx");
-  assert.deepEqual(dup.act.ids, ["t2"]);
-  assert.match(find(res, "negative_balances").rows[0].fix.text, /الدفعة المكررة/);
+  assert.equal(dup.act, undefined);
+  assert.equal(dup.href, "suppliers.html");
+  assert.match(find(res, "negative_balances").rows[0].fix.text, /راجع كشف المورّد/);
   const dt = find(res, "date_typos").rows[0].fix;
   assert.deepEqual(dt.act, { kind: "invoice_date", id: "i1", to: "2026-12-02", label: "صحّح التاريخ لـ 2026-12-02" });
-  assert.deepEqual(find(res, "salary_double").rows[0].fix.act.ids, ["m"]); // اليدوي بس، مش اللي من الرواتب
+  assert.equal(find(res, "salary_double").rows[0].fix.act, undefined);
   assert.deepEqual(find(res, "dup_expenses").rows[0].fix.act.ids, ["g2"]);
   // كل حالة بكل ملاحظة إلها نص تصحيح
   res.findings.forEach((f) => f.rows.forEach((r) => assert.ok(r.fix && r.fix.text, f.id)));
@@ -304,6 +305,26 @@ test("أنا صح، مش غلط: 3 مرات لنفس الفحص = أهميته �
   const out = plain(A.olvAuditApplyIgnores({ findings: [f] }, right));
   assert.equal(out.findings[0].sev, "mid");
   assert.equal(out.findings[0].learned, 3);
+  assert.equal(A.olvAuditApplyIgnores(out, right).findings[0].sev, "mid");
+});
+
+test("رقم فاتورة أو طريقة دفع مختلفة بتمنع تجميع قيود منفصلة كمكرّرة", () => {
+  const leg = { supplier_id: "s1", amount: 50, transaction_date: "2026-12-05" };
+  const invoice = { supplier_id: "s1", total_amount: 50, invoice_date: "2026-12-05", status: "active" };
+  const res = run({
+    payments: [
+      { ...leg, id: "p1", invoice_id: "i1", payment_method: "cash" },
+      { ...leg, id: "p2", invoice_id: "i2", payment_method: "cash" },
+      { ...leg, id: "p3", invoice_id: "i1", payment_method: "bank" },
+    ],
+    invoices: [{ ...invoice, id: "i1", invoice_no: "A1" }, { ...invoice, id: "i2", invoice_no: "A2" }],
+  });
+  assert.equal(find(res, "dup_supplier_payments"), undefined);
+  assert.equal(find(res, "dup_invoices"), undefined);
+  const check = run({ invoices: [
+    { ...invoice, id: "i1", invoice_no: "A1" }, { ...invoice, id: "i2", invoice_no: "A2" }, { ...invoice, id: "i3", invoice_no: "" },
+  ] });
+  assert.equal(find(check, "dup_invoices").amount, 50);
 });
 
 test("مفتاح الحالة: بدون سجل بيعتمد على المبلغ، فإذا تغيّر المبلغ بترجع تطلع", () => {

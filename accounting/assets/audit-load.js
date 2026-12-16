@@ -31,7 +31,7 @@ async function olvAuditLoad(db, from, to) {
     all(() => db.from("sales_entries").select(SALE).eq("tab_open", true).neq("status", "voided").order("id")),
     all(() => db.from("sale_items").select("sale_id, product_id, product_name, qty, unit_price, addons_total, status").gte("created_at", shift(from, -1) + "T00:00:00Z").lt("created_at", shift(to, 2) + "T00:00:00Z").order("id")),
     all(() => db.from("cash_closings").select("closing_date, created_at, opening_balance, expected_closing, actual_closing, difference").gte("closing_date", from).lte("closing_date", to).order("id")),
-    all(() => db.from("supplier_transactions").select("id, supplier_id, amount, transaction_date, payment_method").eq("type", "payment").gte("transaction_date", from).lte("transaction_date", to).order("id")),
+    all(() => db.from("supplier_transactions").select("id, supplier_id, amount, transaction_date, payment_method, invoice_id").eq("type", "payment").gte("transaction_date", from).lte("transaction_date", to).order("id")),
     all(() => db.from("supplier_balances").select("supplier_id, total_invoiced, total_paid, balance").order("supplier_id")),
     all(() => db.from("suppliers").select("id, name").order("id")),
     all(() => db.from("purchase_invoices").select(INV).gte("invoice_date", from).lte("invoice_date", to).order("id")),
