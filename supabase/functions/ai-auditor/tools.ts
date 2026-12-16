@@ -70,8 +70,14 @@ export const DECLS = [
 // ---------------------------------------------------------------
 async function salesSummary(db: Db, a: any) {
   const { from, to } = range(a, 1);
-  const rows = await all(() => db.from("sales_entries").select("id, entry_date, created_at, status, cash_amount, card_amount, delivery_amount, discount_amount, order_type").gte("entry_date", from).lte("entry_date", to).order("id"));
-  const ok = rows.filter((s) => s.status !== "voided"), vo = rows.filter((s) => s.status === "voided");
+  const rows = await all(() => db.from("sales_entries").select("id, entry_date, created_at, status, cash_amount, card_amount, delivery_amount, discount_amount, order_type, notes").gte("entry_date", from).lte("entry_date", to).order("id"));
+  // نفس قاعدة تقرير المبيعات بـ finance-calc.js: وجبة الموظف وطلبه على الحساب مبلغهم صفر.
+  const staffAccount = /على حساب الموظف\s+(.+?)\s+—\s+([\d.]+)/;
+  const ok = rows.filter((s) => {
+    if (s.status === "voided") return false;
+    return saleTotal(s) !== 0 || (s.order_type !== "وجبة موظف" && !staffAccount.test(s.notes || ""));
+  });
+  const vo = rows.filter((s) => s.status === "voided");
   const total = ok.reduce((t, s) => t + saleTotal(s), 0);
   const byDay = new Map<string, { sales: number; orders: number }>();
   ok.forEach((s) => { const e = byDay.get(s.entry_date) || { sales: 0, orders: 0 }; e.sales += saleTotal(s); e.orders++; byDay.set(s.entry_date, e); });
