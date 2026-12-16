@@ -445,6 +445,7 @@ function olvRenderNav(active) {
           <button type="button" class="olv-acct-item" id="theme-toggle-btn"></button>
           <button type="button" class="olv-acct-item" id="olv-saver-btn" data-staff-hide title="تشغيل السكرين سيفر هلأ (اختصار: Ctrl+Alt+M)">${olvIcon("check")}<span>تشغيل السكرين سيفر</span></button>
           <button type="button" class="olv-acct-item" id="olv-admin-link-btn" data-staff-hide>${olvIcon("link")}<span>إدارة المنيو</span></button>
+          <button type="button" class="olv-acct-item" id="olv-tv-control-btn" data-staff-hide>${olvIcon("externalLink")}<span>التحكم بالشاشات</span></button>
           <button type="button" class="olv-acct-item" id="olv-staff-link-btn" data-staff-hide title="نسخ رابط شاشة الموظفين (صالح 14 يوم)">${olvIcon("link")}<span>رابط الموظفين</span></button>
           <a class="olv-acct-item" href="printer-check.html">${olvIcon("printer")}<span>فحص الطابعات</span></a>
           <a class="olv-acct-item" href="monitor.html">${olvIcon("check")}<span>غرفة المراقبة</span></a>
@@ -458,6 +459,8 @@ function olvRenderNav(active) {
   `;
   const adminLinkBtn = document.getElementById("olv-admin-link-btn");
   if (adminLinkBtn) adminLinkBtn.addEventListener("click", () => olvOpenMenuLink("/admin.html"));
+  const tvControlBtn = document.getElementById("olv-tv-control-btn");
+  if (tvControlBtn) tvControlBtn.addEventListener("click", () => olvOpenMenuLink("/tv-control.html"));
   const saverBtn = document.getElementById("olv-saver-btn");
   if (saverBtn) saverBtn.addEventListener("click", () => { if (document.getElementById("olv-acct")?.classList.contains("open")) document.getElementById("olv-user-badge")?.click(); if (window.OlvSaver) OlvSaver.show(); else olvToast("السكرين سيفر مو متاح بهالصفحة", { type: "info" }); });
   const staffLinkBtn = document.getElementById("olv-staff-link-btn");
