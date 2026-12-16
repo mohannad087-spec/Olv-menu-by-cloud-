@@ -25,7 +25,9 @@
         box-shadow:0 24px 60px rgba(0,0,0,.5); color:var(--paper); font-family:'Tajawal',sans-serif;}
       .olv-mb-modal h2{font-size:18px; margin:0;}
       .olv-mb-sub{color:var(--muted); font-size:13px; line-height:1.6;}
-      .olv-mb-text{flex:1; min-height:0; overflow-y:auto; white-space:pre-wrap; line-height:1.9; font-size:14.5px;
+      .olv-mb-scroll{flex:1;min-height:0;overflow-y:auto;}
+      .olv-mb-att{margin-top:12px;}
+      .olv-mb-text{white-space:pre-wrap; line-height:1.9; font-size:14.5px;
         padding:14px; border-radius:14px; border:1px solid var(--hair-soft); background:var(--ink-3);}
       .olv-mb-err{color:var(--danger-hi); font-size:13px;}
       .olv-mb-actions{display:grid; grid-template-columns:1fr 1fr; gap:8px;}
@@ -103,7 +105,14 @@
     backdrop.innerHTML = `<div class="olv-mb-modal" role="dialog" aria-modal="true" aria-labelledby="olv-mb-t">
       <h2 id="olv-mb-t">ملخص الصباح</h2>
       <div class="olv-mb-sub">أرقام أمس واللي لازم تنتبه له اليوم. ابعته عالواتساب أو انسخه.</div>
-      <div class="olv-mb-text" id="olv-mb-body">عم نجهّز الملخص…</div>
+      <div class="olv-mb-scroll">
+        <div class="olv-mb-text" id="olv-mb-body">عم نجهّز الملخص…</div>
+        <section class="olv-mb-att" aria-labelledby="olv-mb-att-title" hidden>
+          <h3 id="olv-mb-att-title">بصمة اليوم</h3>
+          <div class="olv-mb-text" role="status">عم نجيب بصمات اليوم…</div>
+          <a class="btn small" href="attendance.html">افتح سجل الحضور</a>
+        </section>
+      </div>
       <div class="olv-mb-err" hidden></div>
       <div class="olv-mb-actions">
         <button type="button" class="btn gold main" data-a="wa" disabled>${olvIcon("message")}<span>ابعت عالواتساب</span></button>
@@ -119,6 +128,15 @@
     backdrop.addEventListener("click", (e) => { if (e.target === backdrop) close(); });
     $('[data-a="close"]').addEventListener("click", close);
 
+    const role = window.olvRole;
+    if ((role === "owner" || role === "manager") && typeof olvLoadMorningAttendance === "function") {
+      const section = $(".olv-mb-att");
+      section.hidden = false;
+      const output = section.querySelector("[role=status]");
+      olvLoadMorningAttendance(window.supabaseClient, role)
+        .then((report) => { output.textContent = olvMorningAttendanceText(report); })
+        .catch(() => { output.textContent = "تعذّر جلب بصمات اليوم."; });
+    }
     let txt = "";
     try {
       txt = asText(await load());
