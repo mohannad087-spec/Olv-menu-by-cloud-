@@ -633,11 +633,11 @@
   // ---- كل صفحة إلها شغلها: الأزرار والبطاقات والتنبيهات حسب الصفحة اللي الرفيق فيها ----
   const HOME = !area;
   const PAGE_CHIPS = {
-    home: ["قديش بعنا اليوم؟", "قديش دفعنا اليوم؟", "خطة اليوم", "جرد اليوم", "تقرير الأسبوع"],
+    home: ["مين تأخر على البصمة؟", "قديش بعنا اليوم؟", "قديش دفعنا اليوم؟", "خطة اليوم", "جرد اليوم", "تقرير الأسبوع"],
     sales: ["قديش بعنا اليوم؟", "متوسط الفاتورة مبارح", "طرق الدفع اليوم", "ليش المبيعات هيك؟", "هندسة المنيو"],
     drawer: ["مين بيلغي كتير؟", "قديش بعنا اليوم؟", "ليش المبيعات هيك؟"],
     suppliers: ["شو رح يخلص؟", "جرد اليوم", "تقرير الأسبوع"],
-    expenses: ["قديش دفعنا اليوم؟", "المصروفات آخر 7 أيام", "تقرير الأسبوع"],
+    expenses: ["مين تأخر على البصمة؟", "قديش دفعنا اليوم؟", "المصروفات آخر 7 أيام", "تقرير الأسبوع"],
     cost: ["جرد اليوم", "شو رح يخلص؟", "هندسة المنيو"],
   };
   const PAGE_FIRST = { "item-cards.html": "هندسة المنيو", "food-cost.html": "هندسة المنيو", "recipes.html": "هندسة المنيو", "product-recipes.html": "هندسة المنيو", "purchase-orders.html": "شو رح يخلص؟" };
@@ -946,13 +946,13 @@
         const nowMin = Math.round((Date.now() - Date.parse(d.today + "T00:00:00Z")) / 60000);
         dayMood = bl ? olvLiveDayMood({ today: d.today, todaySales: d.todaySales, past: bl.past, nowMin }) : null;
         window.__olvBotDay = dayMood;
-        react(d, bl);
+        await react(d, bl);
       } catch (e) { console.warn("[olv-bot] العين الحيّة:", e); }
     })();
     try { await watching; } finally { watching = null; }
   }
   // بيتصرّف حسب النتيجة: حكي واحد بالمرة، الأهم أول (تنبيه جديد > تذكير الدرج > ملخص الصبح > مزاج اليوم)
-  function react(d, bl) {
+  async function react(d, bl) {
     const active = liveActive();
     let { fresh, seen } = olvLiveFresh(active, readJ(SEEN_KEY, {}));
     fresh.forEach((a) => { seen[olvLiveTopic(a.key)] = Date.now(); });
@@ -983,6 +983,7 @@
       speak(rem.text, 8000, "must");
       return;
     }
+    if (await morningAttendanceNudge(d.today, h)) return;
     if (goalCheer(d)) return;
     if (pageHint(d)) return;
     const bk = "olv_live_brief_" + d.today;
@@ -1666,7 +1667,42 @@
 
   // ---- أوامر وأجوبة سريعة (بدون ذكاء اصطناعي) ----
   const METHOD_LABEL = { cash: "كاش", bank: "بنك", click: "كليك" };
+  async function attendanceToday() {
+    if (typeof olvLoadMorningAttendance !== "function") await need("morning-attendance.js");
+    return olvLoadMorningAttendance(window.supabaseClient, window.olvRole);
+  }
+  let lastAttendanceNoticeCheck = 0;
+  async function morningAttendanceNudge(date, hour) {
+    if (hour < 6 || hour >= 13 || Date.now() - lastAttendanceNoticeCheck < 5 * 60e3) return false;
+    const key = "olv_morning_attendance_" + date;
+    if (readJ(key, false)) return false;
+    lastAttendanceNoticeCheck = Date.now();
+    try {
+      const report = await attendanceToday();
+      if ((!report.late.length && !report.review.length) || panel?.classList.contains("on")) return false;
+      writeJ(key, true);
+      say._fixLabel = "افتح تقرير البصمة";
+      say._fix = () => { openPanel(); ask("بصمة اليوم"); };
+      speak("تقرير بصمة الصبح جاهز للمراجعة", 12000, "fix");
+      return true;
+    } catch (_) { return false; }
+  }
   async function brainCommand(q, opts) {
+    const attendanceQuestion = olvANorm(q).replace(/[؟?!]+$/g, "").trim();
+    if (/^(?:(?:مين|من) (?:اللي )?تاخر(?: (?:علي البصمه|عن الدوام|بالبصمه|اليوم|الصبح))*|بصمه اليوم|تقرير (?:بصمه الصبح|البصمه|تاخير الصبح))$/.test(attendanceQuestion)) {
+      lastMetric = null;
+      bubble("me", q);
+      const message = bubble("ai", "عم أجيب بصمات اليوم…");
+      try {
+        const report = await attendanceToday();
+        message.textContent = olvMorningAttendanceText(report);
+        answerLinks(message, [{ href: "attendance.html", label: "افتح سجل الحضور" }]);
+      } catch (_) {
+        message.classList.add("err");
+        message.textContent = "تعذّر جلب بصمات اليوم. جرّب تفتح سجل الحضور.";
+      }
+      return true;
+    }
     const reply = (m) => { bubble("ai", m); if (opts.voice || prefs().voice === "always") speakAloud(m); };
     const date = today();
     const metric = olvBrainMetricQuestion(q, date, lastMetric);
