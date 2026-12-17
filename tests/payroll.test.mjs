@@ -168,9 +168,9 @@ test("خطة خصم التأخير: بتتجاهل المعتمد، خارج ا�
   assert.equal(p.minutes, 65);
 });
 
-test("خصم التأخير بيسري من 2026-12-17 فقط", () => {
-  const rows = [{ work_date: "2026-12-16", late_min: 30 }, { work_date: "2026-12-17", late_min: 30 }];
-  const p = c.olvLatePlan({ rows, wage: 1, from: "2026-12-10", to: "2026-12-20" });
+test("خصم التأخير بيسري من 2026-12-01 فقط", () => {
+  const rows = [{ work_date: "2026-11-30", late_min: 30 }, { work_date: "2026-12-01", late_min: 30 }];
+  const p = c.olvLatePlan({ rows, wage: 1, from: "2026-11-20", to: "2026-12-20" });
   assert.equal(p.items.length, 1);
-  assert.equal(p.items[0].date, "2026-12-17");
+  assert.equal(p.items[0].date, "2026-12-01");
 });

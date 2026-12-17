@@ -325,8 +325,8 @@ function olvItemMonthly(lines, months, keyOf = (d) => String(d).slice(0, 7)) {
 // بتبدأ تنحسب بس لو تعدّى السماح، وبتنعدّ كلها من ساعة الدوام)، والخصم = دقائق ÷ 60 × أجر ساعة هالموظف.
 // تأخر أكتر من ساعتين غالباً يوم مجاز أو نسي يبصم دخول، فما بينخصم لحاله وبينعرض للمراجعة.
 const OLV_LATE_MAX_MIN = 120;
-// القانون بيسري من 2026-12-17 (قرار المالك)، وأي يوم قبله ما بينخصم عليه تأخير
-const OLV_LATE_FROM = "2026-12-17";
+// القانون بيسري من 2026-12-01 (قرار المالك، كان 17/12 وتعدّل)، وأي يوم قبله ما بينخصم عليه تأخير
+const OLV_LATE_FROM = "2026-12-01";
 function olvLateDeduction(min, wage) {
   const m = Number(min), w = Number(wage);
   if (!Number.isFinite(m) || !Number.isFinite(w) || m <= 0 || w <= 0) return 0;
