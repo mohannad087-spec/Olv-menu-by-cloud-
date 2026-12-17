@@ -292,6 +292,7 @@ const OLV_HUBS = [
       { id: "supplies", href: "supplies.html", label: "المستلزمات", icon: "archive" },
       { id: "stock-count", href: "stock-count.html", label: "الجرد", icon: "clipboard" },
       { id: "ingredient-duplicates", href: "ingredient-duplicates.html", label: "المواد المكررة", short: "المكررة", icon: "tag", adminOnly: true },
+      { id: "missing-costs", href: "missing-costs.html", label: "مواد ناقصة السعر", short: "ناقصة السعر", icon: "warning", adminOnly: true },
     ],
   },
   {
