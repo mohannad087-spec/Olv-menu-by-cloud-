@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>مواد ناقصة السعر — محاسبة OLV</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@300;400;500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/theme.css">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#fbf9ff">
+<link rel="apple-touch-icon" href="assets/icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="محاسبة OLV">
+<script>
+(function(){
+  function computeTheme(){
+    var mode = localStorage.getItem('olv_theme_mode_v2') || 'light';
+    var hour = new Date().getHours();
+    return mode === 'auto' ? (hour >= 6 && hour < 18 ? 'light' : 'dark') : mode;
+  }
+  function applyCustomTheme(){
+    var root = document.documentElement.style;
+    var props = ['--ink', '--ink-2', '--ink-3', '--paper', '--muted', '--hair', '--hair-soft',
+      '--overlay-bg', '--gold', '--gold-hi', '--gold-dp', '--gold-rgb', '--on-gold'];
+    try {
+      var raw = localStorage.getItem('olv_custom_theme_v2');
+      var t = raw ? JSON.parse(raw) : null;
+      if (!t) {
+        props.forEach(function (p) { root.removeProperty(p); });
+        return false;
+      }
+      document.documentElement.setAttribute('data-theme', t.isDark ? 'dark' : 'light');
+      root.setProperty('--ink', t.ink);
+      root.setProperty('--ink-2', t.ink2);
+      root.setProperty('--ink-3', t.ink3);
+      root.setProperty('--paper', t.paper);
+      root.setProperty('--muted', t.muted);
+      root.setProperty('--hair', t.hair);
+      root.setProperty('--hair-soft', t.hairSoft);
+      root.setProperty('--overlay-bg', t.overlayBg);
+      root.setProperty('--gold', t.gold);
+      root.setProperty('--gold-hi', t.goldHi);
+      root.setProperty('--gold-dp', t.goldDp);
+      root.setProperty('--gold-rgb', t.goldRgb);
+      root.setProperty('--on-gold', t.onGold);
+      return true;
+    } catch (e) {
+      props.forEach(function (p) { root.removeProperty(p); });
+      return false;
+    }
+  }
+  window.olvApplyTheme = function(){
+    var theme = computeTheme();
+    document.documentElement.setAttribute('data-theme', theme);
+    window.olvCustomThemeActive = applyCustomTheme();
+  };
+  window.olvApplyTheme();
+})();
+</script>
+<style>
+  .wrap.mc-wrap{max-width:900px; padding-bottom:90px;}
+  .mc-head h1{font-size:clamp(24px,4vw,34px); font-weight:800; line-height:1.15; margin:4px 0 6px;}
+  .mc-head .sub{color:var(--muted); font-size:13.5px; line-height:1.7; max-width:640px; margin:0 0 14px;}
+  .mc-sum{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin-bottom:14px;}
+  @media (max-width:560px){ .mc-sum{grid-template-columns:1fr;} }
+  .mc-stat{background:var(--ink-2); border:1px solid var(--hair); border-radius:16px; padding:12px 14px;}
+  .mc-stat b{display:block; font-size:24px; font-weight:800; font-variant-numeric:tabular-nums;}
+  .mc-stat span{color:var(--muted); font-size:12.5px;}
+  .mc-card{background:var(--ink-2); border:1px solid var(--hair); border-radius:18px; padding:14px; margin-bottom:12px;}
+  .mc-top{display:flex; justify-content:space-between; gap:10px; align-items:flex-start; flex-wrap:wrap;}
+  .mc-top h3{margin:0; font-size:16px; overflow-wrap:anywhere;}
+  .mc-meta{color:var(--muted); font-size:12.5px; line-height:1.7; margin-top:4px;}
+  .mc-prods{color:var(--muted); font-size:12.5px; margin-top:6px; line-height:1.7;}
+  .mc-in{display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:10px;}
+  .mc-in input{width:120px; min-height:44px; border-radius:12px; border:1px solid var(--hair); background:var(--ink-3); color:var(--paper); padding:6px 10px; font-size:16px; text-align:center; font-family:'Tajawal',sans-serif;}
+  .mc-in .btn{min-height:44px;}
+  .mc-prev{color:var(--muted); font-size:12.5px;}
+  .mc-done{color:var(--olive); font-weight:700; font-size:13.5px;}
+  .mc-empty{padding:26px 8px; text-align:center; color:var(--muted);}
+  .mc-hint{color:var(--muted); font-size:12.5px; margin:0 0 10px;}
+</style>
+</head>
+<body class="nm-page">
+  <div id="olv-nav"></div>
+  <div class="wrap mc-wrap">
+    <div class="err" id="err"></div>
+    <header class="mc-head">
+      <h1>مواد ناقصة السعر</h1>
+      <p class="sub">هاي مواد داخلة بوصفات أصناف وسعرها صفر، فتكلفة الصنف وربحه بتطلع أقل من الحقيقة. رتّبتها حسب أثرها (الأكثر استهلاكًا بآخر 30 يوم أول). اكتب سعر الوحدة حسب وحدة المادة اللي بالوصفة (مثلًا سعر الكيلو لمادة وحدتها كيلوغرام) واحفظ.</p>
+    </header>
+    <div class="mc-sum" id="sum"></div>
+    <div id="list"><p class="mc-empty">جاري التحميل...</p></div>
+  </div>
+
+  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3"></script>
+  <script defer src="config.js"></script>
+  <script defer src="assets/offline-queue.js"></script>
+  <script defer src="assets/supabase-client.js"></script>
+  <script defer src="assets/finance-calc.js"></script>
+  <script defer src="assets/auth-guard.js"></script>
+  <script defer src="assets/layout.js"></script>
+  <script defer src="assets/notify-sound.js"></script>
+  <script defer src="assets/connection-status.js"></script>
+  <script defer src="assets/incoming-orders-poll.js"></script>
+  <script defer src="assets/low-stock-poll.js"></script>
+  <script defer src="assets/menu-stock-sync.js"></script>
+  <script defer src="assets/print-health.js"></script>
+  <script defer src="assets/search.js"></script>
+  <script defer src="assets/inv-groups.js"></script>
+  <script>
+    document.addEventListener("DOMContentLoaded", () => {
+    olvRenderNav("missing-costs");
+    const $ = (id) => document.getElementById(id);
+    const db = () => window.supabaseClient;
+    const fmt = (n, d) => Number(n || 0).toLocaleString("en-US", { maximumFractionDigits: d == null ? 2 : d });
+    async function all(q) {
+      let out = [], from = 0;
+      for (;;) {
+        const { data, error } = await q().range(from, from + 999);
+        if (error) throw error;
+        out = out.concat(data || []);
+        if (!data || data.length < 1000) return out;
+        from += 1000;
+      }
+    }
+    const day30 = () => { const t = new Date(olvToday() + "T12:00:00Z"); t.setUTCDate(t.getUTCDate() - 29); return t.toISOString().slice(0, 10); };
+    let rows = [];
+
+    async function load() {
+      const [ings, pis, prods, sold] = await Promise.all([
+        all(() => db().from("ingredients").select("id,name,unit,unit_price").order("id")),
+        all(() => db().from("product_ingredients").select("product_id,ingredient_id,quantity").order("id")),
+        all(() => db().from("products").select("id,name,price").order("id")),
+        all(() => db().from("sale_items").select("id,product_id,qty,unit_price").is("voided_at", null).gte("created_at", day30() + "T00:00:00Z").order("id")),
+      ]);
+      const prodMap = new Map(prods.map((p) => [p.id, p]));
+      const soldBy = new Map();
+      sold.forEach((s) => { if (!s.product_id) return; const o = soldBy.get(s.product_id) || { q: 0, rev: 0 }; o.q += Number(s.qty) || 0; o.rev += (Number(s.qty) || 0) * (Number(s.unit_price) || 0); soldBy.set(s.product_id, o); });
+      const byIng = new Map();
+      pis.forEach((l) => { if (!byIng.has(l.ingredient_id)) byIng.set(l.ingredient_id, []); byIng.get(l.ingredient_id).push(l); });
+      rows = ings.filter((i) => !(Number(i.unit_price) > 0) && byIng.has(i.id)).map((i) => {
+        let used = 0, rev = 0; const names = [];
+        byIng.get(i.id).forEach((l) => {
+          const s = soldBy.get(l.product_id) || { q: 0, rev: 0 };
+          used += (Number(l.quantity) || 0) * s.q; rev += s.rev;
+          const p = prodMap.get(l.product_id); if (p) names.push(p.name);
+        });
+        return { ...i, used, rev, names };
+      }).sort((a, b) => b.used - a.used || b.rev - a.rev);
+      render();
+    }
+
+    function render() {
+      const prodSet = new Set(); let rev = 0;
+      rows.forEach((r) => { r.names.forEach((n) => prodSet.add(n)); rev += r.rev; });
+      $("sum").innerHTML = `<div class="mc-stat"><b>${rows.length}</b><span>مادة بدون سعر</span></div>
+        <div class="mc-stat"><b>${prodSet.size}</b><span>صنف تكلفته ناقصة</span></div>
+        <div class="mc-stat"><b dir="ltr">${fmt(rev)}</b><span>دينار مبيعات هالأصناف (30 يوم، قد يتكرر الصنف)</span></div>`;
+      $("list").innerHTML = rows.length ? rows.map((r) => `<div class="mc-card" data-id="${olvEsc(r.id)}">
+        <div class="mc-top"><div><h3>${olvEsc(r.name)}</h3>
+          <div class="mc-meta">الوحدة: ${olvEsc(r.unit || "—")} · استهلاكها بآخر 30 يوم: <bdi dir="ltr">${fmt(r.used, 2)}</bdi> ${olvEsc(r.unit || "")}</div></div></div>
+        <div class="mc-prods">داخلة بـ ${r.names.length} صنف: ${olvEsc(r.names.slice(0, 6).join("، "))}${r.names.length > 6 ? "…" : ""}</div>
+        <div class="mc-in"><input type="number" min="0" step="any" inputmode="decimal" dir="ltr" placeholder="سعر ${olvEsc(r.unit || "الوحدة")}" aria-label="سعر الوحدة" data-p>
+          <button class="btn gold" type="button" data-save>حفظ</button>
+          <span class="mc-prev" data-prev></span><span class="mc-done" data-msg></span></div>
+      </div>`).join("") : `<p class="mc-empty">✓ ما في أي مادة داخلة بوصفة وسعرها صفر.</p>`;
+    }
+
+    $("list").addEventListener("input", (e) => {
+      const inp = e.target.closest("[data-p]"); if (!inp) return;
+      const card = inp.closest(".mc-card"), r = rows.find((x) => x.id === card.dataset.id), v = Number(inp.value);
+      card.querySelector("[data-prev]").textContent = v > 0 && r ? "≈ " + fmt(v * r.used) + " دينار تكلفة بآخر 30 يوم" : "";
+    });
+    $("list").addEventListener("click", async (e) => {
+      const btn = e.target.closest("[data-save]"); if (!btn) return;
+      const card = btn.closest(".mc-card"), inp = card.querySelector("[data-p]"), v = Number(inp.value);
+      if (!(v > 0) || v > 1000000) { olvShowError($("err"), new Error("اكتب سعر أكبر من صفر (مثال: 0.85)")); return; }
+      btn.disabled = true; $("err").style.display = "none";
+      try {
+        const { error } = await db().from("ingredients").update({ unit_price: v }).eq("id", card.dataset.id);
+        if (error) throw error;
+        if (typeof OlvSound !== "undefined") OlvSound.playSuccess();
+        rows = rows.filter((x) => x.id !== card.dataset.id);
+        card.querySelector("[data-msg]").textContent = "تم الحفظ ✓";
+        setTimeout(render, 700);
+      } catch (err) { btn.disabled = false; olvShowError($("err"), err); }
+    });
+
+    (async () => {
+      const session = await olvRequireAuth();
+      if (!session) return;
+      try { await load(); } catch (err) { olvShowError($("err"), err); $("list").innerHTML = ""; }
+    })();
+    });
+  </script>
+  <footer class="olv-footer">© 2026 مهند — جميع الحقوق محفوظة</footer>
+</body>
+</html>
