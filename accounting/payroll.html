@@ -938,10 +938,26 @@
         if (btn) btn.disabled = false;
       }
     }
+    // ملخص الحساب من أول دفعة: كم انحسب له، كم انقبض فعلاً (نقد)، كم انخصم سلف، وكم باقي له (ساعات ومكافآت لحالهم)
+    function lifetimeHtml(r) {
+      const pays = paidRows(r.profileId);
+      if (!pays.length) return "";
+      const cash = r2(pays.reduce((t, p) => t + Number(p.net_amount || 0), 0));
+      const adv = r2(pays.reduce((t, p) => t + Number(p.advances_deducted || 0), 0));
+      const bonus = r2(bonusCredited(r.profileId));
+      const sp = splitOf(r);
+      const left = r2(sp.hPrev + sp.bPrev);
+      const total = r2(cash + adv + left);
+      const cell = (l, v, cls) => `<span><small>${l}</small><b${cls ? ` class="${cls}"` : ""}>${olvFormatMoney(v)}</b></span>`;
+      return `<div class="pf-card pad"><div class="pf-empty" style="margin-bottom:8px"><b>حساب ${olvEsc(empName(r.profileId))} من أول دفعة</b> (بدون الفترة الحالية)</div>
+        <div class="em-facts">${cell("إجمالي مستحقه", total)}${cell("انقبض نقداً", cash)}${cell("انخصم سلف", adv, adv ? "neg" : "")}${cell("باقي له", left, left > 0.005 ? "neg" : "")}</div>
+        <div class="em-facts" style="margin-top:8px">${cell("منها مكافآت محسوبة", bonus)}${cell("باقي ساعات", sp.hPrev)}${cell("باقي مكافآت", sp.bPrev)}</div>
+        <div class="hint" style="margin-top:6px">الدفع بيسدّد الساعات أول وبعدين المكافآت، فلو دفعت أقل من المستحق بيضل الباقي من المكافآت.</div></div>`;
+    }
     function paymentsHtml(r) {
       const pays = history.filter((p) => p.profile_id === r.profileId).slice(0, 8);
       if (!pays.length) return `<div class="pf-card pad"><div class="pf-empty">ما انسجلت أي دفعة لهالموظف لسا.</div></div>`;
-      return `<div class="pf-card pad"><div class="st-actions"><button class="btn" type="button" data-stmt="paidprint" data-id="${r.profileId}">كشف الدفعات · طباعة / PDF</button><button class="btn" type="button" data-stmt="paidwa" data-id="${r.profileId}">واتساب</button></div></div>
+      return lifetimeHtml(r) + `<div class="pf-card pad"><div class="st-actions"><button class="btn" type="button" data-stmt="paidprint" data-id="${r.profileId}">كشف الدفعات · طباعة / PDF</button><button class="btn" type="button" data-stmt="paidwa" data-id="${r.profileId}">واتساب</button></div></div>
       <div class="pf-card"><ul class="pf-list">${pays.map((p) => {
         const left = Number(p.gross_amount) - Number(p.advances_deducted) - Number(p.net_amount);
         return `<li><span>${shortDate(p.period_start)} لـ ${shortDate(p.period_end)} · ${fmtHrs(Number(p.hours_worked))} ساعة<small>مستحق ${olvFormatMoney(p.gross_amount)}${Number(p.advances_deducted) ? ` − سلف ${olvFormatMoney(p.advances_deducted)}` : ""}${Math.abs(left) >= 0.005 ? ` · ${left > 0 ? "باقي له" : "زيادة عليه"} ${olvFormatMoney(Math.abs(left))}` : ""} · اندفع ${shortDate(p.paid_at)}</small></span><b>${olvFormatMoney(p.net_amount)}</b></li>`;
