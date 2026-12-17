@@ -778,6 +778,7 @@
           }
         })().catch(() => { /* الإضافي عرض بس، لو فشل ما بنوقف الصفحة */ });
         // خصم التأخير المقترح: من تقرير الحضور، بس للأيام اللي لسا ما اندفعت وما انخصمت قبل
+        lateStmt.clear(); // الكشف بينعاد تحميله لما يفتح التبويب (بعد أي اعتماد أو مسامحة)
         previewRows.forEach((r) => { r.late = { items: [], review: [], total: 0, minutes: 0 }; });
         const lateJob = (async () => {
           const minFrom = previewRows.reduce((m, r) => (r.from < m ? r.from : m), range.to);
@@ -918,6 +919,67 @@
         olvShowError(errBox, err);
         if (btn) btn.disabled = false;
       }
+    }
+    // كشف التأخير (للإرسال للموظف مع حسابه): كل أيام التأخر من تاريخ سريان القانون مع الدقائق وأجر الساعة والخصم وحالته
+    const lateLoading = new Set();
+    const lateStmt = new Map(); // profileId -> نتيجة olvLateStatement
+    const LATE_ST = { deducted: "انخصم", pending: "لسا ما اعتُمد", waived: "مسامَح", review: "للمراجعة (أكتر من ساعتين)", before: "قبل التفعيل (بدون خصم)" };
+    async function loadLateStmt(profileId) {
+      const r = previewRows.find((x) => x.profileId === profileId);
+      const to = r && range ? range.to : todayIso();
+      const { data: rep, error } = await window.supabaseClient.rpc("attendance_report", { p_from: OLV_LATE_FROM, p_to: to });
+      if (error) throw error;
+      let waived = new Set();
+      try {
+        const { data: wv } = await window.supabaseClient.from("late_waivers").select("late_date").eq("profile_id", profileId);
+        waived = new Set((wv || []).map((w) => fmtDate(w.late_date)));
+      } catch (e) { /* بدون مسامحات */ }
+      const wage = r && r.hourlyWage != null ? r.hourlyWage : (profilesById.get(profileId) || {}).hourly_wage;
+      lateStmt.set(profileId, { wage: Number(wage) || 0, to, ...olvLateStatement({
+        rows: (rep || []).filter((x) => x.profile_id === profileId), wage, from: OLV_LATE_FROM, to,
+        adjs: allAdj.filter((a) => a.profile_id === profileId && a.late_date), waived, unpaidFrom: r ? r.from : OLV_LATE_FROM,
+      }) });
+    }
+    const tm = (iso) => (iso ? AMMAN_HM.format(new Date(iso)) : "—");
+    function lateStmtHtml(r) {
+      const L = lateStmt.get(r.profileId);
+      if (!L) {
+        if (!lateLoading.has(r.profileId)) { lateLoading.add(r.profileId); loadLateStmt(r.profileId).then(() => renderPreview()).catch((e) => olvShowError(errBox, e)).finally(() => lateLoading.delete(r.profileId)); }
+        return `<div class="pf-card pad"><div class="pf-empty">جاري تحميل كشف التأخير…</div></div>`;
+      }
+      if (!L.list.length) return `<div class="pf-card pad"><div class="pf-empty">ما في أيام تأخر على ${olvEsc(empName(r.profileId))} من ${shortDate(OLV_LATE_FROM)} لحد ${shortDate(L.to)}.</div></div>`;
+      const rows = L.list.map((x) => `<li><span>${shortDate(x.date)} · دوامه ${tm(x.sched)} وبصم ${tm(x.punch)}<small>تأخر ${x.min} دقيقة · ${LATE_ST[x.status]}</small></span><b class="${x.status === "deducted" ? "neg" : ""}">${x.amount ? "− " + olvFormatMoney(x.amount) : "—"}</b></li>`).join("");
+      return `<div class="pf-card pad"><div class="em-facts"><span><small>أيام التأخر</small><b>${L.list.length}</b></span><span><small>الخصم المعتمد</small><b class="neg">${olvFormatMoney(L.deducted)}</b></span><span><small>لسا ما اعتُمد</small><b>${olvFormatMoney(L.pending)}</b></span></div>
+        <div class="hint" style="margin:6px 0">أجر ساعته ${olvFormatMoney(L.wage)}، والخصم = دقائق التأخر ÷ 60 × أجر الساعة (من ${shortDate(OLV_LATE_FROM)}).</div>
+        <div class="st-actions"><button class="btn" type="button" data-latestmt="print" data-id="${r.profileId}">طباعة / PDF</button><button class="btn" type="button" data-latestmt="wa" data-id="${r.profileId}">واتساب</button></div></div>
+        <div class="pf-card"><ul class="pf-list">${rows}</ul></div>`;
+    }
+    function lateStmtText(profileId) {
+      const L = lateStmt.get(profileId);
+      const lines = [`*كشف التأخير: ${empName(profileId)}*`, `من ${shortDate(OLV_LATE_FROM)} لحد ${shortDate(L.to)}`, `أجر ساعتك: ${olvFormatMoney(L.wage)}`, ""];
+      L.list.forEach((x) => lines.push(`${shortDate(x.date)}: دوامك ${tm(x.sched)} وبصمت ${tm(x.punch)}، تأخرت ${x.min} دقيقة${x.amount ? ` = خصم ${olvFormatMoney(x.amount)}` : ""} (${LATE_ST[x.status]})`));
+      lines.push("", `*مجموع الخصم المعتمد: ${olvFormatMoney(L.deducted)}*`);
+      if (L.pending > 0.005) lines.push(`خصم لسا ما اعتُمد: ${olvFormatMoney(L.pending)}`);
+      return lines.join("\n");
+    }
+    function lateStmtPrint(profileId) {
+      const L = lateStmt.get(profileId);
+      const rows = L.list.map((x) => `<tr><td>${shortDate(x.date)}</td><td>${tm(x.sched)}</td><td>${tm(x.punch)}</td><td>${x.min}</td><td>${x.amount ? olvFormatMoney(x.amount) : "—"}</td><td>${LATE_ST[x.status]}</td></tr>`).join("");
+      return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>كشف تأخير ${olvEsc(empName(profileId))}</title>
+<style>body{font-family:Tajawal,Arial,sans-serif;margin:24px auto;max-width:820px;color:#222;padding:0 16px}h1{font-size:22px;margin:0 0 6px}table{width:100%;border-collapse:collapse;margin:8px 0 18px;font-size:14px}td,th{padding:7px 4px;border-bottom:1px solid #ddd;text-align:right}th{color:#777;font-weight:600}.tot{font-size:18px;font-weight:800;border:2px solid #222;border-radius:10px;padding:12px 16px;display:flex;justify-content:space-between;margin-bottom:8px}.btns{margin-bottom:16px}@media print{.btns{display:none}}</style></head><body>
+<div class="btns"><button onclick="window.print()">طباعة / حفظ PDF</button></div>
+<h1>كشف التأخير: ${olvEsc(empName(profileId))}</h1><p>من ${shortDate(OLV_LATE_FROM)} لحد ${shortDate(L.to)} · أجر الساعة ${olvFormatMoney(L.wage)} · الخصم = دقائق التأخر ÷ 60 × أجر الساعة</p>
+<table><tr><th>اليوم</th><th>الدوام</th><th>البصمة</th><th>دقائق التأخر</th><th>الخصم</th><th>الحالة</th></tr>${rows}</table>
+<div class="tot"><span>مجموع الخصم المعتمد</span><span>${olvFormatMoney(L.deducted)}</span></div>
+${L.pending > 0.005 ? `<div class="tot"><span>خصم لسا ما اعتُمد</span><span>${olvFormatMoney(L.pending)}</span></div>` : ""}
+</body></html>`;
+    }
+    function openLateStmt(profileId, mode) {
+      if (!lateStmt.get(profileId)) return;
+      if (mode === "print") { const w = window.open("", "_blank"); if (w) { w.document.open(); w.document.write(lateStmtPrint(profileId)); w.document.close(); } return; }
+      const d = String((profilesById.get(profileId) || {}).phone || "").replace(/\D/g, "").replace(/^00/, "").replace(/^0/, "962");
+      const text = encodeURIComponent(lateStmtText(profileId));
+      window.open(d ? `https://wa.me/${d}?text=${text}` : `https://wa.me/?text=${text}`, "_blank", "noopener");
     }
     async function approveLate(profileId, btn) {
       const r = previewRows.find((x) => x.profileId === profileId);
@@ -1085,10 +1147,10 @@
       const payVal = (r.payAmount != null ? r.payAmount : r.net).toFixed(2);
       const advCount = unsettledAdvances.filter((a) => a.profile_id === r.profileId).length;
       const payCount = history.filter((p) => p.profile_id === r.profileId).length;
-      const tab = ["adj", "adv", "pay", "dates"].includes(fileTab.get(r.profileId)) ? fileTab.get(r.profileId) : "adj";
+      const tab = ["adj", "adv", "pay", "dates", "late"].includes(fileTab.get(r.profileId)) ? fileTab.get(r.profileId) : "adj";
       const adjCount = adjFor(r.profileId).length;
-      const tabs = [["adj", "إضافات وخصومات", adjCount ? `<em>${adjCount}</em>` : ""], ["adv", "السلف", advCount ? `<em>${advCount}</em>` : ""], ["pay", "الدفعات", payCount ? `<em>${payCount}</em>` : ""], ["dates", "كشف بتواريخ", ""]];
-      const main = tab === "adj" ? adjustHtml(r) : tab === "adv" ? advancesHtml(r) : tab === "pay" ? paymentsHtml(r) : datesHtml(r);
+      const tabs = [["adj", "إضافات وخصومات", adjCount ? `<em>${adjCount}</em>` : ""], ["adv", "السلف", advCount ? `<em>${advCount}</em>` : ""], ["pay", "الدفعات", payCount ? `<em>${payCount}</em>` : ""], ["late", "التأخير", ""], ["dates", "كشف بتواريخ", ""]];
+      const main = tab === "adj" ? adjustHtml(r) : tab === "adv" ? advancesHtml(r) : tab === "pay" ? paymentsHtml(r) : tab === "late" ? lateStmtHtml(r) : datesHtml(r);
       return `
       <section class="pf" aria-label="ملف ${olvEsc(empName(r.profileId))}">
         <header class="pf-hero">
@@ -1214,6 +1276,7 @@
           await runCompute();
         } catch (err) { olvShowError(errBox, err); setTimeout(renderPreview, 0); }
       }));
+      box.querySelectorAll("button[data-latestmt]").forEach((btn) => btn.addEventListener("click", () => openLateStmt(btn.dataset.id, btn.dataset.latestmt)));
       box.querySelectorAll("button[data-late-waive]").forEach((btn) => btn.addEventListener("click", () => waiveLate(btn.dataset.lateWaive, btn)));
       box.querySelectorAll("button[data-late-approve]").forEach((btn) => btn.addEventListener("click", () => approveLate(btn.dataset.lateApprove, btn)));
       box.querySelectorAll("form[data-adjform]").forEach((f) => f.addEventListener("submit", (e) => { e.preventDefault(); addAdjustment(f); }));
