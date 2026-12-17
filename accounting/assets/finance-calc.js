@@ -325,14 +325,17 @@ function olvItemMonthly(lines, months, keyOf = (d) => String(d).slice(0, 7)) {
 // بتبدأ تنحسب بس لو تعدّى السماح، وبتنعدّ كلها من ساعة الدوام)، والخصم = دقائق ÷ 60 × أجر ساعة هالموظف.
 // تأخر أكتر من ساعتين غالباً يوم مجاز أو نسي يبصم دخول، فما بينخصم لحاله وبينعرض للمراجعة.
 const OLV_LATE_MAX_MIN = 120;
+// القانون بيسري من 2026-12-17 (قرار المالك)، وأي يوم قبله ما بينخصم عليه تأخير
+const OLV_LATE_FROM = "2026-12-17";
 function olvLateDeduction(min, wage) {
   const m = Number(min), w = Number(wage);
   if (!Number.isFinite(m) || !Number.isFinite(w) || m <= 0 || w <= 0) return 0;
   return olvRound2((m / 60) * w);
 }
 // rows: صفوف attendance_report لموظف واحد { work_date, late_min }؛ done: تواريخ انخصمت أصلاً (Set)
-function olvLatePlan({ rows, wage, from, to, done = new Set(), maxMin = OLV_LATE_MAX_MIN }) {
+function olvLatePlan({ rows, wage, from, to, done = new Set(), maxMin = OLV_LATE_MAX_MIN, since = OLV_LATE_FROM }) {
   const items = [], review = [];
+  if (since && from < since) from = since;
   (rows || []).forEach((r) => {
     const d = String(r.work_date).slice(0, 10), min = Math.floor(Number(r.late_min) || 0);
     if (min <= 0 || d < from || d > to || done.has(d)) return;
@@ -349,6 +352,6 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     olvSaleTotal, olvStaffAcct, olvIsMeal, olvSummarizeSales, olvItemSaleLines, olvItemMonthly, olvWeekStart, olvDayNet, olvDrawerTotal, olvCombineExpensesPaid,
     OLV_WEEKLY_BONUS, olvCountFridays, olvBonusWeeks, olvWeeklyBonus, olvCapCut, olvCappedHours, olvPayrollRow, olvPayrollCarry, olvRound2, olvReconcileHours, OLV_RECON_FROM,
-    OLV_LATE_MAX_MIN, olvLateDeduction, olvLatePlan,
+    OLV_LATE_MAX_MIN, OLV_LATE_FROM, olvLateDeduction, olvLatePlan,
   };
 }

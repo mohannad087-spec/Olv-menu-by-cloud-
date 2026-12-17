@@ -161,9 +161,16 @@ test("خطة خصم التأخير: بتتجاهل المعتمد، خارج ا�
     { work_date: "2026-12-01", late_min: 30 },
     { work_date: "2026-12-14", late_min: 15 },
   ];
-  const p = c.olvLatePlan({ rows, wage: 1.2, from: "2026-12-05", to: "2026-12-16", done: new Set(["2026-12-14"]) });
+  const p = c.olvLatePlan({ rows, wage: 1.2, from: "2026-12-05", to: "2026-12-16", done: new Set(["2026-12-14"]), since: null });
   assert.equal(JSON.stringify(p.items.map((i) => [i.date, i.min, i.amount])), JSON.stringify([["2026-12-10", 20, 0.4], ["2026-12-12", 45, 0.9]]));
   assert.equal(JSON.stringify(p.review), JSON.stringify([{ date: "2026-12-13", min: 300 }]));
   assert.equal(p.total, 1.3);
   assert.equal(p.minutes, 65);
+});
+
+test("خصم التأخير بيسري من 2026-12-17 فقط", () => {
+  const rows = [{ work_date: "2026-12-16", late_min: 30 }, { work_date: "2026-12-17", late_min: 30 }];
+  const p = c.olvLatePlan({ rows, wage: 1, from: "2026-12-10", to: "2026-12-20" });
+  assert.equal(p.items.length, 1);
+  assert.equal(p.items[0].date, "2026-12-17");
 });
