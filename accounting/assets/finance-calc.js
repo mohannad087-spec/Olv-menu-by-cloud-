@@ -348,10 +348,31 @@ function olvLatePlan({ rows, wage, from, to, done = new Set(), maxMin = OLV_LATE
   return { items, review, total: olvRound2(items.reduce((t, i) => t + i.amount, 0)), minutes: items.reduce((t, i) => t + i.min, 0) };
 }
 
+// كشف التأخير لموظف (للإرسال له): كل يوم تأخر فيه مع حالته. adjs = بنود الخصم المعتمدة (late_date, amount)، waived = Set أيام مسامحة،
+// unpaidFrom = أول يوم لسا ما اندفع (الأيام الأقدم بدون خصم معتمد انحسبت بدفعة قبل التفعيل)
+function olvLateStatement({ rows, wage, from, to, adjs = [], waived = new Set(), unpaidFrom = from, maxMin = OLV_LATE_MAX_MIN }) {
+  const adjBy = new Map((adjs || []).map((a) => [String(a.late_date).slice(0, 10), a]));
+  const list = [];
+  (rows || []).forEach((r) => {
+    const d = String(r.work_date).slice(0, 10), min = Math.floor(Number(r.late_min) || 0);
+    if (min <= 0 || d < from || d > to) return;
+    let status, amount = 0;
+    if (adjBy.has(d)) { status = "deducted"; amount = olvRound2(Math.abs(Number(adjBy.get(d).amount))); }
+    else if (waived.has(d)) status = "waived";
+    else if (min > maxMin) status = "review";
+    else if (d >= unpaidFrom) { status = "pending"; amount = olvLateDeduction(min, wage); }
+    else status = "before";
+    list.push({ date: d, min, status, amount, sched: r.sched_start || null, punch: r.first_punch || null });
+  });
+  list.sort((a, b) => a.date.localeCompare(b.date));
+  const sum = (st) => olvRound2(list.filter((x) => x.status === st).reduce((t, x) => t + x.amount, 0));
+  return { list, deducted: sum("deducted"), pending: sum("pending"), minutes: list.filter((x) => x.status === "deducted").reduce((t, x) => t + x.min, 0) };
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     olvSaleTotal, olvStaffAcct, olvIsMeal, olvSummarizeSales, olvItemSaleLines, olvItemMonthly, olvWeekStart, olvDayNet, olvDrawerTotal, olvCombineExpensesPaid,
     OLV_WEEKLY_BONUS, olvCountFridays, olvBonusWeeks, olvWeeklyBonus, olvCapCut, olvCappedHours, olvPayrollRow, olvPayrollCarry, olvRound2, olvReconcileHours, OLV_RECON_FROM,
-    OLV_LATE_MAX_MIN, OLV_LATE_FROM, olvLateDeduction, olvLatePlan,
+    OLV_LATE_MAX_MIN, OLV_LATE_FROM, olvLateDeduction, olvLatePlan, olvLateStatement,
   };
 }

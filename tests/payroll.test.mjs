@@ -174,3 +174,15 @@ test("خصم التأخير بيسري من 2026-12-01 فقط", () => {
   assert.equal(p.items.length, 1);
   assert.equal(p.items[0].date, "2026-12-01");
 });
+
+test("كشف التأخير: حالة كل يوم (انخصم، مسامح، للمراجعة، لسا، قبل التفعيل)", () => {
+  const rows = [
+    { work_date: "2026-12-02", late_min: 20 }, { work_date: "2026-12-03", late_min: 30 }, { work_date: "2026-12-04", late_min: 200 },
+    { work_date: "2026-12-05", late_min: 15 }, { work_date: "2026-12-06", late_min: 60 }, { work_date: "2026-12-07", late_min: 0 },
+  ];
+  const s = c.olvLateStatement({ rows, wage: 1.2, from: "2026-12-01", to: "2026-12-20", adjs: [{ late_date: "2026-12-02", amount: -0.4 }], waived: new Set(["2026-12-03"]), unpaidFrom: "2026-12-06" });
+  assert.equal(JSON.stringify(s.list.map((x) => [x.date, x.status, x.amount])), JSON.stringify([["2026-12-02", "deducted", 0.4], ["2026-12-03", "waived", 0], ["2026-12-04", "review", 0], ["2026-12-05", "before", 0], ["2026-12-06", "pending", 1.2]]));
+  assert.equal(s.deducted, 0.4);
+  assert.equal(s.pending, 1.2);
+  assert.equal(s.minutes, 20);
+});
