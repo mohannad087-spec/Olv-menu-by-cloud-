@@ -321,9 +321,34 @@ function olvItemMonthly(lines, months, keyOf = (d) => String(d).slice(0, 7)) {
   });
 }
 
+// خصم التأخير (قرار المالك 2026-12-17): الدقائق من ساعة دوام الموظف نفسه بعد فترة السماح (late_min من attendance_report،
+// بتبدأ تنحسب بس لو تعدّى السماح، وبتنعدّ كلها من ساعة الدوام)، والخصم = دقائق ÷ 60 × أجر ساعة هالموظف.
+// تأخر أكتر من ساعتين غالباً يوم مجاز أو نسي يبصم دخول، فما بينخصم لحاله وبينعرض للمراجعة.
+const OLV_LATE_MAX_MIN = 120;
+function olvLateDeduction(min, wage) {
+  const m = Number(min), w = Number(wage);
+  if (!Number.isFinite(m) || !Number.isFinite(w) || m <= 0 || w <= 0) return 0;
+  return olvRound2((m / 60) * w);
+}
+// rows: صفوف attendance_report لموظف واحد { work_date, late_min }؛ done: تواريخ انخصمت أصلاً (Set)
+function olvLatePlan({ rows, wage, from, to, done = new Set(), maxMin = OLV_LATE_MAX_MIN }) {
+  const items = [], review = [];
+  (rows || []).forEach((r) => {
+    const d = String(r.work_date).slice(0, 10), min = Math.floor(Number(r.late_min) || 0);
+    if (min <= 0 || d < from || d > to || done.has(d)) return;
+    if (min > maxMin) { review.push({ date: d, min }); return; }
+    const amount = olvLateDeduction(min, wage);
+    if (amount > 0) items.push({ date: d, min, amount });
+  });
+  const byDate = (a, b) => a.date.localeCompare(b.date);
+  items.sort(byDate); review.sort(byDate);
+  return { items, review, total: olvRound2(items.reduce((t, i) => t + i.amount, 0)), minutes: items.reduce((t, i) => t + i.min, 0) };
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     olvSaleTotal, olvStaffAcct, olvIsMeal, olvSummarizeSales, olvItemSaleLines, olvItemMonthly, olvWeekStart, olvDayNet, olvDrawerTotal, olvCombineExpensesPaid,
     OLV_WEEKLY_BONUS, olvCountFridays, olvBonusWeeks, olvWeeklyBonus, olvCapCut, olvCappedHours, olvPayrollRow, olvPayrollCarry, olvRound2, olvReconcileHours, OLV_RECON_FROM,
+    OLV_LATE_MAX_MIN, olvLateDeduction, olvLatePlan,
   };
 }
