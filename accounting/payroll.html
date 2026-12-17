@@ -777,11 +777,12 @@
             });
           }
         })().catch(() => { /* الإضافي عرض بس، لو فشل ما بنوقف الصفحة */ });
-        // خصم التأخير المقترح: من تقرير الحضور، بس للأيام اللي لسا ما اندفعت وما انخصمت قبل
+        // خصم التأخير المقترح: من تقرير الحضور لكل أيام التأخر من تاريخ السريان اللي ما انخصمت ولا انسامحت
         lateStmt.clear(); // الكشف بينعاد تحميله لما يفتح التبويب (بعد أي اعتماد أو مسامحة)
         previewRows.forEach((r) => { r.late = { items: [], review: [], total: 0, minutes: 0 }; });
         const lateJob = (async () => {
-          const minFrom = previewRows.reduce((m, r) => (r.from < m ? r.from : m), range.to);
+          // من تاريخ سريان القانون لكل الموظفين، حتى لو أيامهم اندفعت بدفعة قبل (بينخصم من دفعتهم الجاية)
+          const minFrom = OLV_LATE_FROM;
           if (!previewRows.length || minFrom > range.to) return;
           const { data: rep, error: repErr } = await window.supabaseClient.rpc("attendance_report", { p_from: minFrom, p_to: range.to });
           if (repErr) throw repErr;
@@ -793,7 +794,7 @@
             (wv || []).forEach((w) => { if (!done.has(w.profile_id)) done.set(w.profile_id, new Set()); done.get(w.profile_id).add(fmtDate(w.late_date)); });
           } catch (e) { /* بدون مسامحات */ }
           previewRows.forEach((r) => {
-            r.late = olvLatePlan({ rows: (rep || []).filter((x) => x.profile_id === r.profileId), wage: r.hourlyWage, from: r.from, to: range.to, done: done.get(r.profileId) || new Set() });
+            r.late = olvLatePlan({ rows: (rep || []).filter((x) => x.profile_id === r.profileId), wage: r.hourlyWage, from: OLV_LATE_FROM, to: range.to, done: done.get(r.profileId) || new Set() });
           });
         })().catch(() => { /* خصم التأخير اقتراح بس، لو فشل ما بنوقف الصفحة */ });
         await Promise.all([punchDaysJob, otJob, lateJob]);
@@ -937,7 +938,7 @@
       const wage = r && r.hourlyWage != null ? r.hourlyWage : (profilesById.get(profileId) || {}).hourly_wage;
       lateStmt.set(profileId, { wage: Number(wage) || 0, to, ...olvLateStatement({
         rows: (rep || []).filter((x) => x.profile_id === profileId), wage, from: OLV_LATE_FROM, to,
-        adjs: allAdj.filter((a) => a.profile_id === profileId && a.late_date), waived, unpaidFrom: r ? r.from : OLV_LATE_FROM,
+        adjs: allAdj.filter((a) => a.profile_id === profileId && a.late_date), waived, unpaidFrom: OLV_LATE_FROM,
       }) });
     }
     const tm = (iso) => (iso ? AMMAN_HM.format(new Date(iso)) : "—");
