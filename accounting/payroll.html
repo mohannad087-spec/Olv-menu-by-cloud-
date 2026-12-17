@@ -786,6 +786,11 @@
           if (repErr) throw repErr;
           const done = new Map();
           allAdj.forEach((a) => { if (a.late_date) { if (!done.has(a.profile_id)) done.set(a.profile_id, new Set()); done.get(a.profile_id).add(fmtDate(a.late_date)); } });
+          // الأيام اللي المالك سامحها (جدول late_waivers، لو لسا مش منشأ بنكمل بدونه)
+          try {
+            const { data: wv } = await window.supabaseClient.from("late_waivers").select("profile_id, late_date");
+            (wv || []).forEach((w) => { if (!done.has(w.profile_id)) done.set(w.profile_id, new Set()); done.get(w.profile_id).add(fmtDate(w.late_date)); });
+          } catch (e) { /* بدون مسامحات */ }
           previewRows.forEach((r) => {
             r.late = olvLatePlan({ rows: (rep || []).filter((x) => x.profile_id === r.profileId), wage: r.hourlyWage, from: r.from, to: range.to, done: done.get(r.profileId) || new Set() });
           });
@@ -894,10 +899,25 @@
     function lateHtml(r) {
       const L = r.late;
       if (adjMissing || !L || (!L.items.length && !L.review.length)) return "";
-      const rows = L.items.map((i) => `<li><span>${shortDate(i.date)}<small>تأخر ${i.min} دقيقة × أجر ${olvFormatMoney(r.hourlyWage)} للساعة</small></span><b class="neg">− ${olvFormatMoney(i.amount)}</b></li>`).join("");
+      const rows = L.items.map((i) => `<li><span>${shortDate(i.date)}<small>تأخر ${i.min} دقيقة × أجر ${olvFormatMoney(r.hourlyWage)} للساعة</small></span><b class="neg">− ${olvFormatMoney(i.amount)}</b><button type="button" class="btn small" data-late-waive="${r.profileId}|${i.date}">سامحه</button></li>`).join("");
       const rev = L.review.length ? `<div class="pay-warn">${olvIcon("warning")}<span><b>للمراجعة (تأخر أكتر من ساعتين، ما انحسب):</b><br>${L.review.map((x) => `${shortDate(x.date)} (${x.min} دقيقة)`).join("، ")}<br>غالباً يوم مجاز أو نسي يبصم دخول. إذا فعلاً متأخر، أضف خصم يدوي.</span></div>` : "";
       const btn = L.items.length ? `<button class="btn go" type="button" data-late-approve="${r.profileId}">اعتمد خصم التأخير (${olvFormatMoney(L.total)} عن ${L.minutes} دقيقة)</button>` : "";
       return `<div class="pf-card pad"><div class="pf-empty" style="margin-bottom:6px"><b>خصم التأخير المقترح</b> · حسب ساعة دوام ${olvEsc(empName(r.profileId))} وأجر ساعته</div>${L.items.length ? `<ul class="pf-list">${rows}</ul>` : ""}${rev}${btn}</div>`;
+    }
+    async function waiveLate(key, btn) {
+      const [profileId, date] = key.split("|");
+      if (!confirm(`إعفاء ${empName(profileId)} من خصم تأخير يوم ${shortDate(date)}؟`)) return;
+      if (btn) btn.disabled = true;
+      try {
+        const { data: { session } } = await window.supabaseClient.auth.getSession();
+        const { error } = await window.supabaseClient.from("late_waivers").insert({ profile_id: profileId, late_date: date, created_by: session ? session.user.id : null });
+        if (error) throw error;
+        olvToast("انعفى هاليوم من الخصم", { type: "ok", icon: "check" });
+        await runCompute();
+      } catch (err) {
+        olvShowError(errBox, err);
+        if (btn) btn.disabled = false;
+      }
     }
     async function approveLate(profileId, btn) {
       const r = previewRows.find((x) => x.profileId === profileId);
@@ -1178,6 +1198,7 @@
           await runCompute();
         } catch (err) { olvShowError(errBox, err); setTimeout(renderPreview, 0); }
       }));
+      box.querySelectorAll("button[data-late-waive]").forEach((btn) => btn.addEventListener("click", () => waiveLate(btn.dataset.lateWaive, btn)));
       box.querySelectorAll("button[data-late-approve]").forEach((btn) => btn.addEventListener("click", () => approveLate(btn.dataset.lateApprove, btn)));
       box.querySelectorAll("form[data-adjform]").forEach((f) => f.addEventListener("submit", (e) => { e.preventDefault(); addAdjustment(f); }));
       box.querySelectorAll("button[data-deladj]").forEach((btn) => btn.addEventListener("click", () => olvUndoDelete(btn, {
