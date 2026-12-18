@@ -66,6 +66,23 @@
   .is-cmp .none{color:var(--muted); font-weight:500;}
   @media (prefers-reduced-motion:reduce){ .is-cmp .fill{transition:none;} }
   .is-chips[hidden], .is-tools[hidden]{display:none;}
+  /* لوحة المقارنة (مهارتا build-dashboard + data-visualization): بطاقات أرقام ← رسمين ← جدول قابل للترتيب */
+  .is-kpis{display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin-bottom:12px;}
+  @media (max-width:800px){ .is-kpis{grid-template-columns:repeat(2,1fr);} }
+  .is-kpi{padding:12px 14px; border-radius:14px; background:var(--ink-3); border:1px solid var(--hair); min-width:0;}
+  .is-kpi .l{font-size:12.5px; color:var(--muted);}
+  .is-kpi .v{font-size:24px; font-weight:800; font-variant-numeric:tabular-nums; margin-top:2px; line-height:1.2;}
+  .is-kpi .c{font-size:12.5px; font-weight:700; margin-top:4px; color:var(--muted);}
+  .is-kpi .c.up{color:var(--olive);}
+  .is-kpi .c.down{color:var(--danger);}
+  .is-kpi .s{font-size:12px; color:var(--muted); margin-top:2px;}
+  .is-charts{display:grid; grid-template-columns:3fr 2fr; gap:12px; margin-bottom:12px;}
+  @media (max-width:800px){ .is-charts{grid-template-columns:1fr;} }
+  .is-chartbox{padding:12px 12px 8px; border-radius:14px; background:var(--ink-2); border:1px solid var(--hair); min-width:0;}
+  .is-chartbox h3{margin:0 0 8px; font-size:14px; font-weight:800;}
+  .is-chartbox .cv{position:relative; height:230px; direction:ltr;}
+  .is-mtable th[data-sort]{cursor:pointer; user-select:none;}
+  .is-mtable th[data-sort]:hover{color:var(--paper);}
   .is-view{display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; margin:8px 0 12px;}
   .is-view .is-chips{margin:0;}
   .is-tools{display:flex; gap:8px;}
@@ -188,8 +205,8 @@
       </div>
       <div class="is-view">
         <span class="is-chips" id="m-view" role="group" aria-label="طريقة العرض">
-          <button class="is-chip" type="button" data-v="table" aria-pressed="true">جدول كامل</button>
-          <button class="is-chip" type="button" data-v="bars" aria-pressed="false">أعمدة</button>
+          <button class="is-chip" type="button" data-v="dash" aria-pressed="true">لوحة كاملة</button>
+          <button class="is-chip" type="button" data-v="bars" aria-pressed="false">أعمدة بسيطة</button>
         </span>
         <span class="is-tools" id="m-tools">
           <button class="btn small" type="button" id="m-copy">نسخ</button>
@@ -211,6 +228,7 @@
     </section>
   </div>
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.min.js" integrity="sha384-jb8JQMbMoBUzgWatfe6COACi2ljcDdZQ2OxczGA3bGNeWe+6DChMTBJemed7ZnvJ" crossorigin="anonymous"></script>
   <script defer src="config.js"></script>
   <script defer src="assets/offline-queue.js"></script>
   <script defer src="assets/supabase-client.js"></script>
@@ -408,9 +426,10 @@
       const unitW = weekly ? "أسبوع" : "شهر", unitD = weekly ? "الأسبوع" : "الشهر";
       if (!lines.length) { $("m-box").innerHTML = `<p class="is-hint">ما في مبيعات لـ «${esc(q)}» بهالمدة.</p>`; $("m-note").textContent = ""; return; }
       const cur = m[m.length - 1];
-      $("m-metric").hidden = mView !== "bars";
-      $("m-tools").hidden = mView !== "table";
-      if (mView === "table") { renderProTable(); return; }
+      destroyCharts();
+      $("m-metric").hidden = false;
+      $("m-tools").hidden = mView !== "dash";
+      if (mView === "dash") { renderDash(); return; }
       const val = (r) => (mMetric === "profit" ? (r.knownCount ? r.profit : null) : r[mMetric]);
       const fmt = (v) => (v === null ? "—" : mMetric === "qty" ? String(v) : money(v));
       const chgOf = (r) => (mMetric === "qty" ? r.qtyChg : mMetric === "total" ? r.totalChg : r.profitChg);
@@ -442,8 +461,69 @@
       $("m-note").textContent = `الأعمدة بتقارن ${metricName}. السهم ▲▼ = التغيّر عن ${unitD} اللي قبله (بيطلع بس إذا اللي قبله فيه مبيعات). المخطّط = ${unitD} لسا ما خلص فمقارنته مع كامل مش عادلة.${weekly ? " الأسبوع من السبت للجمعة." : ""}` +
         (mMetric === "profit" && unknown ? ` ${unknown} بيعة بدون وصفة أو تكلفة ما دخلت بالربح.` : "");
     }
+    // لوحة كاملة: 4 بطاقات أرقام (آخر فترة كاملة مقابل اللي قبلها) ← رسم أعمدة للمقياس المختار + خط الهامش % ← الجدول
+    function destroyCharts() { charts.forEach((c) => c.destroy()); charts = []; }
+    const cssVar = (n, f) => getComputedStyle(document.documentElement).getPropertyValue(n).trim() || f;
+    function chgPill(v) {
+      if (v === null || v === undefined) return `<div class="c">&nbsp;</div>`;
+      const r = Math.round(v);
+      return `<div class="c ${r > 0 ? "up" : r < 0 ? "down" : ""}"><span dir="ltr">${r > 0 ? "▲ +" : r < 0 ? "▼ " : "■ "}${r}%</span> عن اللي قبلها</div>`;
+    }
+    function renderDash() {
+      const { m, weekly } = mData;
+      const unitD = weekly ? "الأسبوع" : "الشهر";
+      const done = m.slice(0, -1);
+      const last = done.length ? done[done.length - 1] : m[m.length - 1];
+      const lastIsCur = !done.length;
+      const best = m.reduce((b, r) => (r.qty > b.qty ? r : b), m[0]);
+      const kpi = (l, v, c, sub) => `<div class="is-kpi"><div class="l">${l}</div><div class="v">${v}</div>${c}${sub ? `<div class="s">${sub}</div>` : ""}</div>`;
+      const who = `${esc(periodName(last.month))}${lastIsCur ? " (لسا ما خلص)" : ""}`;
+      const kpis = `<div class="is-kpis">` +
+        kpi(`العدد المباع`, last.qty, chgPill(last.qtyChg), who) +
+        kpi(`المبيعات`, money(last.total), chgPill(last.totalChg), who) +
+        kpi(`الربح`, last.knownCount ? money(last.profit) : "—", chgPill(last.profitChg), last.marginPct !== null ? `هامش ${last.marginPct}%` : who) +
+        kpi(`أعلى ${weekly ? "أسبوع" : "شهر"} بالعدد`, best.qty > 0 ? best.qty : "—", `<div class="c">&nbsp;</div>`, best.qty > 0 ? esc(periodName(best.month)) : "") + `</div>`;
+      const boxes = `<div class="is-charts">
+        <div class="is-chartbox"><h3 id="ch1-t"></h3><div class="cv"><canvas id="ch1" role="img" aria-label="رسم أعمدة المقارنة"></canvas></div></div>
+        <div class="is-chartbox"><h3>الهامش % لكل ${weekly ? "أسبوع" : "شهر"}</h3><div class="cv"><canvas id="ch2" role="img" aria-label="خط الهامش"></canvas></div></div></div>`;
+      $("m-box").innerHTML = kpis + boxes + renderProTable(true);
+      const metricName = { qty: "العدد المباع", total: "المبيعات", profit: "الربح" }[mMetric];
+      $("ch1-t").textContent = `${metricName} لكل ${weekly ? "أسبوع" : "شهر"}`;
+      $("m-note").textContent = `البطاقات = آخر ${weekly ? "أسبوع" : "شهر"} كامل مقابل اللي قبله. الخلية المظلّلة بالجدول = أعلى قيمة بالعمود، واضغط على عنوان أي عمود لترتيبه. ${unitD} الحالي لسا ما خلص فمقارنته مع كامل مش عادلة.${weekly ? " الأسبوع من السبت للجمعة." : ""}` +
+        (mData.unknown ? ` ${mData.unknown} بيعة بدون وصفة أو تكلفة ما دخلت بالربح والهامش.` : "");
+      if (typeof Chart === "undefined") {
+        // الإنترنت مقطوع أو الرسم ما نزل: منعرض الأعمدة البسيطة بدل الرسم
+        document.querySelectorAll(".is-chartbox").forEach((b) => { b.querySelector(".cv").innerHTML = `<p class="is-hint">الرسم ما نزل (تحقق من الإنترنت). الأرقام بالجدول تحت.</p>`; });
+        return;
+      }
+      const olive = cssVar("--olive", "#56692e"), gold = cssVar("--gold-hi", "#b08a2e"), muted = cssVar("--muted", "#777"), hair = cssVar("--hair", "#ddd"), paper = cssVar("--paper", "#222");
+      Chart.defaults.font.family = "Tajawal, sans-serif";
+      Chart.defaults.color = muted;
+      const labels = m.map((r) => periodName(r.month));
+      const vals = m.map((r) => (mMetric === "profit" ? (r.knownCount ? r.profit : null) : r[mMetric]));
+      const bestV = Math.max(...vals.filter((v) => v !== null), 0);
+      const fmtV = (v) => (v === null || v === undefined ? "—" : mMetric === "qty" ? String(v) : money(v));
+      // قيمة فوق كل عمود (الرقم مكتوب مش اللون بس)
+      const valueLabels = { id: "valueLabels", afterDatasetsDraw(ch) {
+        const { ctx } = ch; ctx.save(); ctx.fillStyle = paper; ctx.font = "700 11px Tajawal, sans-serif"; ctx.textAlign = "center";
+        ch.getDatasetMeta(0).data.forEach((bar, i) => { const v = vals[i]; if (v !== null && v > 0) ctx.fillText(fmtV(v), bar.x, bar.y - 5); });
+        ctx.restore(); } };
+      charts.push(new Chart($("ch1"), {
+        type: "bar", plugins: [valueLabels],
+        data: { labels, datasets: [{ data: vals, borderRadius: 6, backgroundColor: vals.map((v, i) => (i === m.length - 1 ? olive + "66" : v === bestV && bestV > 0 ? gold : olive)), borderColor: olive, borderWidth: vals.map((v, i) => (i === m.length - 1 ? 1.5 : 0)) }] },
+        options: { responsive: true, maintainAspectRatio: false, layout: { padding: { top: 18 } }, plugins: { legend: { display: false }, tooltip: { rtl: true, callbacks: { label: (c) => `${metricName}: ${fmtV(c.parsed.y)}` } } },
+          scales: { x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkip: true, font: { size: 11 } } }, y: { beginAtZero: true, grid: { color: hair }, ticks: { callback: (v) => (mMetric === "qty" ? v : v) } } } },
+      }));
+      const marg = m.map((r) => r.marginPct);
+      charts.push(new Chart($("ch2"), {
+        type: "line",
+        data: { labels, datasets: [{ data: marg, borderColor: gold, backgroundColor: gold + "33", borderWidth: 2, tension: 0.3, pointRadius: 4, pointHoverRadius: 6, spanGaps: false, fill: true }] },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { rtl: true, callbacks: { label: (c) => `الهامش: ${c.parsed.y}%` } } },
+          scales: { x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkip: true, font: { size: 11 } } }, y: { min: 0, max: 100, grid: { color: hair }, ticks: { callback: (v) => v + "%" } } } },
+      }));
+    }
     // الجدول الكامل: كل المقاييس جنب بعض مع تغيّر % لكل واحد، أعلى قيمة بكل عمود معلّمة، وصفّا المجموع والمعدّل
-    let mView = "table";
+    let mView = "dash", mSort = { k: "period", dir: "desc" }, charts = [];
     function proModel() {
       const { m, weekly } = mData;
       const done = m.slice(0, -1);
@@ -473,7 +553,7 @@
       if (c.k === "profit" && !r.knownCount) v = null;
       return v === null || v === undefined ? null : v;
     }
-    function renderProTable() {
+    function renderProTable(asHtml) {
       const { m, weekly, total, average, avgLabel } = proModel();
       const cur = m[m.length - 1];
       const best = {};
@@ -482,8 +562,15 @@
         best[c.k] = vs.length > 1 && Math.max(...vs) > Math.min(...vs) ? Math.max(...vs) : null;
       });
       const dl = (v) => v === null || v === undefined ? `<td class="dl"></td>` : `<td class="dl ${v > 0 ? "up" : v < 0 ? "down" : ""}" dir="ltr">${v > 0 ? "▲ +" : v < 0 ? "▼ " : "■ "}${Math.round(v)}%</td>`;
-      const head = `<tr><th>${weekly ? "الأسبوع" : "الشهر"}</th>` + COLS.map((c) => c.chg ? `<th class="grp" colspan="2">${c.h}</th>` : `<th class="grp">${c.h}</th>`).join("") + `</tr>`;
-      const rows = m.slice().reverse().map((r) => `<tr class="${r === cur ? "cur" : ""}"><td>${esc(periodName(r.month))}${r === cur ? "<small>لسا ما خلص</small>" : ""}</td>` + COLS.map((c) => {
+      const arrow = (k) => (mSort.k === k ? (mSort.dir === "asc" ? " ▲" : " ▼") : "");
+      const head = `<tr><th data-sort="period" aria-sort="${mSort.k === "period" ? (mSort.dir === "asc" ? "ascending" : "descending") : "none"}">${weekly ? "الأسبوع" : "الشهر"}${arrow("period")}</th>` + COLS.map((c) => `<th class="grp" data-sort="${c.k}" ${c.chg ? 'colspan="2"' : ""} aria-sort="${mSort.k === c.k ? (mSort.dir === "asc" ? "ascending" : "descending") : "none"}">${c.h}${arrow(c.k)}</th>`).join("") + `</tr>`;
+      const sorted = m.slice().sort((a, b) => {
+        let x, y;
+        if (mSort.k === "period") { x = a.month; y = b.month; }
+        else { const c = COLS.find((cc) => cc.k === mSort.k); x = cell(a, c); y = cell(b, c); x = x === null ? -Infinity : x; y = y === null ? -Infinity : y; }
+        return (x < y ? -1 : x > y ? 1 : 0) * (mSort.dir === "asc" ? 1 : -1);
+      });
+      const rows = sorted.map((r) => `<tr class="${r === cur ? "cur" : ""}"><td>${esc(periodName(r.month))}${r === cur ? "<small>لسا ما خلص</small>" : ""}</td>` + COLS.map((c) => {
         const v = cell(r, c);
         const isBest = v !== null && best[c.k] !== null && v === best[c.k];
         return `<td class="m sep${isBest ? " best" : ""}">${v === null ? "—" : c.f(v)}</td>` + (c.chg ? dl(r[c.chg]) : "");
@@ -492,7 +579,9 @@
         const v = { count: T.count, qty: T.qty, total: T.total, profit: T.profit, marginPct: T.margin, avgPrice: T.avg }[c.k];
         return `<td class="sep">${v === null || v === undefined ? "—" : c.f(v)}</td>` + (c.chg ? `<td class="dl"></td>` : "");
       }).join("") + `</tr>`;
-      $("m-box").innerHTML = `<div class="is-mwrap" tabindex="0" role="region" aria-label="جدول المقارنة"><table class="is-mtable"><thead>${head}</thead><tbody>${rows}</tbody><tfoot>${foot("المجموع", total)}${foot(avgLabel, average)}</tfoot></table></div>`;
+      const html = `<div class="is-mwrap" tabindex="0" role="region" aria-label="جدول المقارنة"><table class="is-mtable"><thead>${head}</thead><tbody>${rows}</tbody><tfoot>${foot("المجموع", total)}${foot(avgLabel, average)}</tfoot></table></div>`;
+      if (asHtml) return html;
+      $("m-box").innerHTML = html;
       $("m-note").textContent = `▲▼ = التغيّر عن ${weekly ? "الأسبوع" : "الشهر"} اللي قبله (بيطلع بس إذا اللي قبله فيه مبيعات). الخلية المظلّلة = أعلى قيمة بالعمود. ${weekly ? "الأسبوع" : "الشهر"} الحالي لسا ما خلص فمقارنته مع كامل مش عادلة وما دخل بالمعدّل.${weekly ? " الأسبوع من السبت للجمعة." : ""}` +
         (mData.unknown ? ` ${mData.unknown} بيعة بدون وصفة أو تكلفة ما دخلت بالربح والهامش.` : "");
     }
@@ -520,6 +609,12 @@
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob); a.download = `مبيعات-${mData.q}-${mData.weekly ? "اسبوعي" : "شهري"}.csv`; document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    });
+    $("m-box").addEventListener("click", (e) => {
+      const th = e.target.closest("th[data-sort]"); if (!th) return;
+      const k = th.dataset.sort;
+      mSort = mSort.k === k ? { k, dir: mSort.dir === "asc" ? "desc" : "asc" } : { k, dir: k === "period" ? "desc" : "desc" };
+      renderCmp();
     });
     $("m-view").addEventListener("click", (e) => {
       const b = e.target.closest(".is-chip"); if (!b) return;
