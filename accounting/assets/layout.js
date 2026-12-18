@@ -445,6 +445,7 @@ function olvRenderNav(active) {
           <div class="olv-acct-head"><strong id="olv-acct-fullname">—</strong><span id="olv-acct-role"></span></div>
           <button type="button" class="olv-acct-item" id="theme-toggle-btn"></button>
           <button type="button" class="olv-acct-item" id="olv-saver-btn" data-staff-hide title="تشغيل السكرين سيفر هلأ (اختصار: Ctrl+Alt+M)">${olvIcon("check")}<span>تشغيل السكرين سيفر</span></button>
+          <button type="button" class="olv-acct-item" id="olv-saver-auto-btn" data-staff-hide title="إيقاف أو تشغيل ظهور السكرين سيفر لحاله بعد دقيقتين خمول (على هالجهاز بس)">${olvIcon("check")}<span></span></button>
           <button type="button" class="olv-acct-item" id="olv-admin-link-btn" data-staff-hide>${olvIcon("link")}<span>إدارة المنيو</span></button>
           <button type="button" class="olv-acct-item" id="olv-tv-control-btn" data-staff-hide>${olvIcon("externalLink")}<span>التحكم بالشاشات</span></button>
           <button type="button" class="olv-acct-item" id="olv-staff-link-btn" data-staff-hide title="نسخ رابط شاشة الموظفين (صالح 14 يوم)">${olvIcon("link")}<span>رابط الموظفين</span></button>
@@ -464,6 +465,18 @@ function olvRenderNav(active) {
   if (tvControlBtn) tvControlBtn.addEventListener("click", () => olvOpenMenuLink("/tv-control.html"));
   const saverBtn = document.getElementById("olv-saver-btn");
   if (saverBtn) saverBtn.addEventListener("click", () => { if (document.getElementById("olv-acct")?.classList.contains("open")) document.getElementById("olv-user-badge")?.click(); if (window.OlvSaver) OlvSaver.show(); else olvToast("السكرين سيفر مو متاح بهالصفحة", { type: "info" }); });
+  const saverAutoBtn = document.getElementById("olv-saver-auto-btn");
+  if (saverAutoBtn) {
+    const isOff = () => { try { return localStorage.getItem("olv-saver-off") === "1"; } catch (e) { return false; } };
+    const label = () => { saverAutoBtn.querySelector("span").textContent = isOff() ? "تشغيل السكرين سيفر التلقائي" : "إيقاف السكرين سيفر التلقائي"; };
+    label();
+    saverAutoBtn.addEventListener("click", () => {
+      const off = !isOff();
+      try { off ? localStorage.setItem("olv-saver-off", "1") : localStorage.removeItem("olv-saver-off"); } catch (e) {}
+      label();
+      olvToast(off ? "تم إيقاف السكرين سيفر التلقائي على هالجهاز (بتقدر تشغّله يدوي بـ Ctrl+Alt+M)" : "رجع السكرين سيفر يشتغل لحاله بعد دقيقتين خمول", { type: "info" });
+    });
+  }
   const staffLinkBtn = document.getElementById("olv-staff-link-btn");
   if (staffLinkBtn) staffLinkBtn.addEventListener("click", () => olvOpenMenuLink("/waiter.html", { copy: true }));
   const logoutBtn = document.getElementById("olv-logout-btn");
