@@ -1130,16 +1130,23 @@
     const fileInput = document.getElementById("pi-file");
     let pages = [];          // { file, url }
     let lastAiLines = null;  // أسطر القراءة السابقة: بنستبدلها لو قرأ تاني حتى ما تتكرر
+    let invoiceRead = null;
+    function clearAiRead() {
+      if (invoiceRead) invoiceRead.abort();
+      invoiceRead = null;
+      aiStatus.textContent = "";
+    }
     function renderPages() {
       pagesBox.hidden = !pages.length;
       aiBtn.hidden = !pages.length;
-      aiBtn.disabled = !pages.length;
+      aiBtn.disabled = !pages.length || !!invoiceRead;
       aiBtn.textContent = pages.length > 1 ? `اقرأ الفاتورة (${pages.length} صور)` : "اقرأ الفاتورة";
       pagesBox.innerHTML = pages.map((p, i) => `<div class="pi-page">${p.url ? `<img src="${p.url}" alt="صفحة ${i + 1}">` : "PDF"}<i>${i + 1}</i><button type="button" data-rm="${i}" aria-label="شيل الصورة ${i + 1}">×</button></div>`).join("")
         + (pages.length < MAX_PAGES ? `<button type="button" class="pi-page-add" id="pi-page-add"><b>+</b>صورة ثانية</button>` : "");
       if (typeof updateTotals === "function" && typeof lines !== "undefined") updateTotals();
     }
     function clearPages() {
+      clearAiRead();
       pages.forEach((p) => p.url && URL.revokeObjectURL(p.url));
       pages = []; lastAiLines = null; fileInput.value = "";
       renderPages();
@@ -1148,6 +1155,7 @@
       const room = MAX_PAGES - pages.length;
       const picked = [...list].filter((f) => f.type.startsWith("image/") || f.type === "application/pdf");
       if (!picked.length) return;
+      if (room > 0) clearAiRead();
       picked.slice(0, room).forEach((f) => pages.push({ file: f, url: f.type.startsWith("image/") && f.type !== "image/heic" ? URL.createObjectURL(f) : null }));
       if (picked.length > room) olvShowError(document.getElementById("err"), new Error(`الحد الأقصى ${MAX_PAGES} صور للفاتورة`));
       renderPages();
@@ -1170,6 +1178,7 @@
       if (e.target.closest("#pi-page-add")) { fileInput.click(); return; }
       const rm = e.target.closest("[data-rm]");
       if (!rm) return;
+      clearAiRead();
       const [gone] = pages.splice(Number(rm.dataset.rm), 1);
       if (gone && gone.url) URL.revokeObjectURL(gone.url);
       renderPages();
@@ -1206,17 +1215,22 @@
     aiBtn.addEventListener("click", async () => {
       const errBox = document.getElementById("err");
       errBox.style.display = "none";
-      if (!pages.length) return;
+      if (!pages.length || invoiceRead) return;
       if (!navigator.onLine) { olvShowError(errBox, new Error("قراءة الفاتورة بتحتاج اتصال بالإنترنت")); return; }
       aiBtn.disabled = true;
       aiStatus.textContent = pages.length > 1 ? `عم يقرأ ${pages.length} صور... (ممكن ياخد حتى دقيقة)` : "عم يقرأ الفاتورة... (10–30 ثانية)";
       // السيرفر بيرد دايمًا خلال دقيقتين تقريبًا؛ هاد احتياط إذا النت نفسه علق، حتى ما يضل يلفّ عالفاضي
       const ctrl = new AbortController();
-      const slowTimer = setTimeout(() => { aiStatus.textContent = "لسا عم يقرأ... الخدمة المجانية بطيئة هلق، استنى شوي"; }, 35000);
+      invoiceRead = ctrl;
+      const files = pages.map((page) => page.file);
+      const slowTimer = setTimeout(() => {
+        if (invoiceRead === ctrl) aiStatus.textContent = "لسا عم يقرأ... الخدمة المجانية بطيئة هلق، استنى شوي";
+      }, 35000);
       const abortTimer = setTimeout(() => ctrl.abort(), 140000);
       try {
         const images = [];
-        for (const p of pages) images.push(await fileToPayload(p.file));
+        for (const file of files) images.push(await fileToPayload(file));
+        if (invoiceRead !== ctrl) return;
         const payload = { images };
         const { data: { session } } = await window.supabaseClient.auth.getSession();
         const cfg = window.OLV_ACCOUNTING_CONFIG || {};
@@ -1228,27 +1242,52 @@
         });
         const out = await res.json().catch(() => ({}));
         if (!res.ok || !out.ok) throw new Error(out.error || "فشلت قراءة الفاتورة (" + res.status + ")");
-        applyAiInvoice(out.invoice);
+        if (invoiceRead === ctrl) applyAiInvoice(out.invoice);
       } catch (err) {
+        if (invoiceRead !== ctrl) return;
         aiStatus.textContent = "";
         olvShowError(errBox, err && err.name === "AbortError" ? new Error("قراءة الفاتورة طوّلت كتير وما وصل رد — تأكد من النت وجرّب كمان مرة") : err);
       } finally {
         clearTimeout(slowTimer); clearTimeout(abortTimer);
-        aiBtn.disabled = !pages.length;
+        if (invoiceRead === ctrl) {
+          invoiceRead = null;
+          aiBtn.disabled = !pages.length;
+        }
       }
     });
 
     function applyAiInvoice(inv) {
-      // رأس الفاتورة: نعبّي بس الحقول الفاضية، حتى ما نمسح شي كتبه المستخدم
-      if (inv.invoice_no && !document.getElementById("pi-no").value) document.getElementById("pi-no").value = inv.invoice_no;
-      if (inv.invoice_date) document.getElementById("pi-date").value = inv.invoice_date;
-      if (inv.total != null) document.getElementById("pi-paper-total").value = String(inv.total);
+      const choices = [];
+      for (const [id, label, value] of [
+        ["pi-no", "رقم الفاتورة", inv.invoice_no],
+        ["pi-date", "التاريخ", inv.invoice_date],
+        ["pi-paper-total", "إجمالي الورقة", inv.total],
+      ]) {
+        if (value == null || value === "") continue;
+        const input = document.getElementById(id);
+        const readValue = String(value);
+        if (!input.value) input.value = readValue;
+        else if (id === "pi-paper-total" ? Number(input.value) !== Number(readValue) : input.value !== readValue) {
+          choices.push({ input, label, value: readValue, original: input.value });
+        }
+      }
       let supplierNote = "";
-      if (inv.supplier_name && !document.getElementById("pi-supplier").value) {
-        const n = norm(inv.supplier_name);
-        const opt = [...document.getElementById("pi-supplier").options].find((o) => o.value && (norm(supOptName(o)).includes(n) || n.includes(norm(supOptName(o)))));
-        if (opt) document.getElementById("pi-supplier").value = opt.value;
-        else supplierNote = ` — المورّد "${inv.supplier_name}" مو مسجّل عندك، اضغط «+ مورّد جديد» تحت المورّد`;
+      const supplier = document.getElementById("pi-supplier");
+      const supplierName = norm(inv.supplier_name);
+      if (supplierName && !supplier.value) {
+        const options = [...supplier.options].filter((option) => option.value);
+        const exact = options.filter((option) => norm(supOptName(option)) === supplierName);
+        const matches = exact.length ? exact : options.filter((option) => {
+          const name = norm(supOptName(option));
+          return name && (name.includes(supplierName) || supplierName.includes(name));
+        });
+        if (exact.length === 1) supplier.value = exact[0].value;
+        else if (matches.length === 1) {
+          const option = matches[0];
+          choices.push({ input: supplier, label: "المورّد", value: option.value, display: supOptName(option), original: supplier.value });
+        } else {
+          supplierNote = ` — المورّد المقروء «${inv.supplier_name}»، اختره من القائمة أو أضفه إذا كان جديد`;
+        }
       }
       const parsed = (inv.items || []).map((it) => {
         const qty = it.qty;
@@ -1264,6 +1303,26 @@
       const unmatched = lines.filter((l) => !itemOf(l) && l.unmatchedName).length;
       const guessed = lines.filter((l) => itemOf(l) && l.guessFrom).length;
       aiStatus.textContent = `تمت القراءة: ${parsed.length} صنف${guessed ? ` (${guessed} انربط بالأقرب — تأكد منه)` : ""}${unmatched ? ` (${unmatched} مش موجود بالمخزون — بالأحمر، اختر أو أضفه بضغطة)` : ""}${supplierNote}. راجع كل سطر قبل الحفظ.`;
+      for (const { input, label, value, display, original } of choices) {
+        const row = document.createElement("div");
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "btn small";
+        button.textContent = `استخدم ${label} المقروء: ${display || value}`;
+        button.addEventListener("click", () => {
+          if (input.value !== original) {
+            row.textContent = `تغيّر ${label} بعد القراءة. راجع الخانة وقارنها مع ${display || value}.`;
+            return;
+          }
+          input.value = value;
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+          input.dispatchEvent(new Event("change", { bubbles: true }));
+          row.remove();
+        });
+        if (original) row.append(document.createTextNode(`${label} الحالي ${original} · `));
+        row.append(button);
+        aiStatus.append(row);
+      }
     }
 
     // ---------- البحث عن سبب الفرق: بنقرا الصورة من جديد بالذكاء الاصطناعي وبنقارنها بالسطور المكتوبة ----------
@@ -1317,7 +1376,7 @@
         const aq = a.qty == null ? null : Number(a.qty);
         const ap = a.unit_price != null ? Number(a.unit_price) : (a.line_total != null && aq > 0 ? a.line_total / aq : null);
         if (aq != null && Math.abs(aq - (Number(best.qty) || 0)) > 0.0005) notes.push(`«${olvEsc(lineName(best))}»: الكمية بالورقة ${nz(aq)} وأنت كاتب ${nz(best.qty || 0)}`);
-        else if (ap != null && best.price !== "" && Math.abs(ap - Number(best.price)) > 0.01 && Math.abs(ap - Number(best.price)) / Math.max(ap, 0.001) > 0.02) notes.push(`«${olvEsc(lineName(best))}»: السعر بالورقة ${nz(ap)} وأنت كاتب ${nz(best.price)}`);
+        if (ap != null && best.price !== "" && Math.abs(ap - Number(best.price)) > 0.01 && Math.abs(ap - Number(best.price)) / Math.max(ap, 0.001) > 0.02) notes.push(`«${olvEsc(lineName(best))}»: السعر بالورقة ${nz(ap)} وأنت كاتب ${nz(best.price)}`);
       });
       const extra = mine.filter((l) => !used.has(l) && lineName(l));
       const items = [];
