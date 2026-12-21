@@ -302,7 +302,9 @@
     let hookahStock = []; // أسماء المعسل من المخزون («معسل مزايا نعناع»)
     // نكهات الصنف: من المخزون حسب ماركة الأرجيلة (مزايا/نخلة...)، وإذا ما لقينا بنرجع للقائمة اليدوية
     function flavorsFor(item) {
-      const brand = (item.name || "").replace(/^[أا]رجيلة\s*/, "").trim();
+      // العروض («عرض أ: أرجيلة مزايا + وجبة…»): الماركة هي الكلمة بعد «أرجيلة»
+      const mOffer = /^عرض.*?[أا]رجيلة\s+(\S+)/.exec(item.name || "");
+      const brand = mOffer ? mOffer[1] : (item.name || "").replace(/^[أا]رجيلة\s*/, "").trim();
       const words = brand.split(/\s+/).filter((w) => w.length > 2);
       let list = hookahStock.filter((n) => words.some((w) => n.includes(w)));
       if (!list.length) list = hookahStock;
@@ -317,6 +319,8 @@
     // نكهات الأكل (بطاقة المادة → products.flavors مفصولة بـ |): اختيار واحد إجباري
     const prodFlavors = (p) => (p && p.flavors ? String(p.flavors).split("|").map((x) => x.trim()).filter(Boolean) : []);
     const isHookah = (cat) => /[أا]رجيل/.test(cat || "");
+    // عرض فيه أرجيلة (قسم «عروض»): بيفتح اختيار النكهة متل الأرجيلة
+    const isHookahOffer = (name) => /^عرض.*[أا]رجيلة/.test(name || "");
     // الإضافات لازم تنطبق على المنطق: الجبنة مثلًا بس للأكل المالح (مش للمشروبات ولا الحلويات)
     const SAVORY_CAT = /برغر|ساندويش|سناك|بيتزا|معجنات|باستا|عروض/;
     const addonFits = (a, cat) => !/جبن/.test(a.name || "") || SAVORY_CAT.test(cat || "");
@@ -328,7 +332,7 @@
       const id = p && p[OlvMeal.KINDS[kind].addon];
       return id ? addons.find((a) => a.id === id) || null : null;
     };
-    const mealOk = (item) => !isHookah(itemCat(item)) && OlvMeal.eligible(products.find((x) => x.id === item.productId));
+    const mealOk = (item) => !isHookah(itemCat(item)) && !isHookahOffer(item.name) && OlvMeal.eligible(products.find((x) => x.id === item.productId));
     const mealKindOf = (item) => (["double", "meal"].find((k) => { const a = mealAddonFor(item, k); return a && item.addons.some((x) => x.id === a.id); })) || "";
     // الأحجام: إضافة «وسط» وإضافة «كبير» خاصة بالصنف (بتتولّد من المنيو/البطاقة، سعرها = فرق السعر عن الصغير)؛ الصغير = بدونهم.
     // الوسط والكبير بيستبعدوا بعض (حجم واحد فقط بالسطر)
@@ -733,7 +737,7 @@
       if (!product) return;
       // لو في إضافات بالنظام: نضيف الصنف كسطر جديد ونفتح نافذة اختيار الإضافات فورًا
       // («إلغاء» بتخليه بدون إضافات، «حذف» بتشيله)
-      if (addons.some((a) => !a.is_meal && !a.is_size && addonFits(a, product.category)) || (isHookah(product.category) && (hookahStock.length || hookahFlavors.length)) || prodFlavors(product).length) {
+      if (addons.some((a) => !a.is_meal && !a.is_size && addonFits(a, product.category)) || ((isHookah(product.category) || isHookahOffer(product.name)) && (hookahStock.length || hookahFlavors.length)) || prodFlavors(product).length) {
         OlvCart.add(product, [], 1, "");
         olvHaptic();
         renderCart();
@@ -768,7 +772,7 @@
       const sheet = document.createElement("div");
       sheet.className = "sheet";
       let qty = item.qty;
-      const hookah = isHookah(itemCat(item));
+      const hookah = isHookah(itemCat(item)) || isHookahOffer(item.name);
       let flavor = (item.note || "").startsWith(flavorPrefix) ? (item.note.split(" - ")[0].slice(flavorPrefix.length)) : "";
       let note = flavor ? (item.note || "").split(" - ").slice(1).join(" - ") : (item.note || "");
       const flavorList = hookah ? flavorsFor(item) : prodFlavors(products.find((x) => x.id === item.productId)).map((f) => ({ label: f, value: f }));
