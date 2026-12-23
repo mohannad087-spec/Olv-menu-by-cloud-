@@ -1160,6 +1160,9 @@ ${L.pending > 0.005 ? `<div class="tot"><span>خصم لسا ما اعتُمد</s
       if (ig.length) w.push(`بصمات متقاربة بدون خروج يوم ${ig.map(shortDate).join("، ")}: النظام أهملها وما حسب ساعاتها. إذا داوم فعلاً، صحّحها من الحضور قبل الدفع.`);
       if (r.capCut > 0.005) w.push(`حد أقصى ${r.cap} ساعة باليوم: ${fmtHrs(r.capCut)} ساعة فوق الحد ما انحسبت.`);
       if (r.late && r.late.items.length) w.push(`عليه تأخير ${r.late.minutes} دقيقة (${olvFormatMoney(r.late.total)}) لسا ما انعتمد كخصم. اعتمده من «إضافات وخصومات» قبل الدفع.`);
+      unsettledAdvances.filter((x) => x.profile_id === r.profileId && advDue(x) < Number(x.amount) - 0.005).forEach((x) => {
+        w.push(`عليه سلفة ${olvFormatMoney(x.amount)} (${shortDate(fmtDate(x.advance_date))}) بقسط ثابت: رح ينخصم منها ${olvFormatMoney(advDue(x))} من هالراتب، ويضل ${olvFormatMoney(Number(x.amount) - advDue(x))} للدفعات الجاية.`);
+      });
       if (r.hourlyWage != null && r.hours <= 0) w.push("ما في ساعات دوام بهالفترة.");
       if (Math.abs(r.reconDet) >= 0.02 && !r.reconH) w.push(`تصحيح ساعات ${fmtHrs(Math.abs(r.reconDet))} (دفعات سابقة) غير مطبّق: بيتسجّل «تجاهل» وما بتنحسب مصاري.`);
       if (r.carry < -0.005) w.push(`مدفوع له زيادة ${olvFormatMoney(-r.carry)} من دفعة سابقة (انخصم من هالدفعة).`);
@@ -1220,7 +1223,7 @@ ${L.pending > 0.005 ? `<div class="tot"><span>خصم لسا ما اعتُمد</s
             </div>
             ${sp.ded >= 0.005 ? `<div class="sec"><h5>${olvIcon("wallet")} الخصومات</h5>
               ${sp.pre >= 0.005 ? `<div class="ln minus"><span>مدفوع له زيادة من قبل<small>قبض أكتر من ساعاته ومكافآته</small></span><b>− ${olvFormatMoney(sp.pre)}</b></div>` : ""}
-              ${r.advancesTotal ? `<div class="ln minus"><span>سلف</span><b>− ${olvFormatMoney(r.advancesTotal)}</b></div>` : ""}
+              ${r.advancesTotal ? `<div class="ln minus"><span>${unsettledAdvances.some((x) => x.profile_id === r.profileId && advDue(x) < Number(x.amount) - 0.005) ? "سلف (قسط)" : "سلف"}</span><b>− ${olvFormatMoney(r.advancesTotal)}</b></div>` : ""}
             </div>` : ""}
             <div class="ln total${r.net < 0 ? " neg" : ""}"><span>${r.net < 0 ? "الصافي عليه" : "الصافي له"}<small>الساعات + المكافآت${sp.ded >= 0.005 ? " − الخصومات" : ""}</small></span><b>${olvFormatMoney(Math.abs(r.net))}</b></div>`;
             })()}
