@@ -186,3 +186,11 @@ test("كشف التأخير: حالة كل يوم (انخصم، مسامح، ل�
   assert.equal(s.pending, 1.2);
   assert.equal(s.minutes, 20);
 });
+
+test("قسط السلفة: بيتخصم القسط بس، والأخير بيتخصم الباقي", () => {
+  assert.equal(c.olvAdvanceDue({ amount: 100 }), 100);
+  assert.equal(c.olvAdvanceDue({ amount: 100, installment: null }), 100);
+  assert.equal(c.olvAdvanceDue({ amount: 100, installment: 20 }), 20);
+  assert.equal(c.olvAdvanceDue({ amount: 15, installment: 20 }), 15);
+  assert.equal(c.olvAdvanceDue({ amount: "40.50", installment: "10.25" }), 10.25);
+});
