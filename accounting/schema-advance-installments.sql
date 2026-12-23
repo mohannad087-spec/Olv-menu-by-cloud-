@@ -1,7 +1,8 @@
 -- تقسيط السلف (2026-12-23). آمن للتشغيل أكتر من مرة.
 -- السلفة بتاخد قسط ثابت لكل راتب (عمود installment). وقت دفع الراتب الصفحة بتنادي split_advance_installment:
 -- بتقصّ القسط من السلفة كسلفة جديدة لحالها (بتنسكّر بالدفعة) وبتنقص نفس المبلغ من السلفة الأصلية اللي بتضل مفتوحة.
--- مصروف السلفة (الدرج/نقد/بنك) بيضل على السلفة الأصلية كامل لأنو المبلغ طلع فعلاً يوم السلفة.
+-- مصروف السلفة (الدرج/نقد/بنك) بينقسم معها (نفس اليوم والمصدر، والمجموع ما بيتغير): كل جزء إله مصروف بقيمته،
+-- حتى حذف الباقي أو تغيير مصدره أو تحويله لدفعة ما يمس اللي انخصم.
 
 alter table public.salary_advances add column if not exists installment numeric(10,2);
 
@@ -44,6 +45,7 @@ as $$
 declare
   a salary_advances%rowtype;
   v_id uuid;
+  v_exp uuid;
 begin
   select * into a from salary_advances where id = p_advance for update;
   if not found then raise exception 'السلفة مش موجودة' using errcode = 'P0001'; end if;
@@ -55,9 +57,18 @@ begin
   end if;
   if p_part >= a.amount then return a.id; end if;
   update salary_advances set amount = amount - p_part where id = a.id;
-  insert into salary_advances (profile_id, amount, advance_date, note, created_by, kind, pay_source)
+  if a.expense_id is not null then
+    update expenses set amount = amount - p_part where id = a.expense_id and amount > p_part;
+    if found then
+      insert into expenses (expense_date, category_id, amount, description, payment_type, from_drawer, created_by)
+      select expense_date, category_id, p_part, description, payment_type, from_drawer, created_by
+        from expenses where id = a.expense_id
+      returning id into v_exp;
+    end if;
+  end if;
+  insert into salary_advances (profile_id, amount, advance_date, note, created_by, kind, pay_source, expense_id)
   values (a.profile_id, p_part, a.advance_date,
-          trim(coalesce(a.note, '') || ' (قسط من ' || a.amount || ')'), auth.uid(), a.kind, a.pay_source)
+          trim(coalesce(a.note, '') || ' (قسط من ' || a.amount || ')'), auth.uid(), a.kind, a.pay_source, v_exp)
   returning id into v_id;
   return v_id;
 end;
