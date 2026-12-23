@@ -376,6 +376,9 @@
                 <div class="field"><label for="a-note">ملاحظة (اختياري)</label><input type="text" id="a-note" placeholder="مثال: سلفة طارئة"></div>
               </div>
               <div class="row2">
+                <div class="field"><label for="a-installment">قسط ثابت لكل راتب (اختياري)</label><input type="number" id="a-installment" step="0.01" min="0.01" inputmode="decimal" placeholder="فاضي = بتنخصم كاملة"></div>
+              </div>
+              <div class="row2">
                 <div class="field"><label for="a-source">من وين انعطت السلفة؟</label><select id="a-source" required><option value="">اختار...</option><option value="drawer">من الدرج</option><option value="cash">نقد من خارج الدرج</option><option value="bank">بنك / كليك</option></select></div>
               </div>
               <div class="py-actions">
@@ -516,8 +519,10 @@
       unsettledAdvances = data || [];
       renderAdvances();
     }
-    const advancesTotalFor = (profileId) => unsettledAdvances
-      .filter((a) => a.profile_id === profileId).reduce((s, a) => s + Number(a.amount), 0);
+    // المستحق من كل سلفة بهالدفعة: السلفة كاملة، أو القسط الثابت لو محدد (schema-advance-installments.sql)
+    const advDue = (a) => olvAdvanceDue(a);
+    const advancesTotalFor = (profileId) => olvRound2(unsettledAdvances
+      .filter((a) => a.profile_id === profileId).reduce((s, a) => s + advDue(a), 0));
 
     async function loadAdjustments() {
       const { data, error } = await window.supabaseClient
@@ -549,7 +554,7 @@
         <ul class="adv-list">${list.map((a) => `
           <li class="adv-row"><span class="d">${shortDate(a.advance_date)}</span><span class="nt">${olvEsc(a.note) || ""}</span>
             ${a.kind === "advance" ? `<select class="src" data-src="${a.id}" aria-label="مصدر السلفة"><option value=""${a.pay_source ? "" : " selected"}>مصدر غير محدد</option><option value="drawer"${a.pay_source === "drawer" ? " selected" : ""}>من الدرج</option><option value="cash"${a.pay_source === "cash" ? " selected" : ""}>نقد خارجي</option><option value="bank"${a.pay_source === "bank" ? " selected" : ""}>بنك / كليك</option></select>` : `<span class="src-na">ذمة</span>`}
-            <span class="am">${olvFormatMoney(a.amount)}</span>
+            <span class="am">${olvFormatMoney(a.amount)}${Number(a.installment) > 0 && Number(a.installment) < Number(a.amount) ? `<small> · قسط ${olvFormatMoney(a.installment)}</small>` : ""}</span>
             <button type="button" class="del" data-del="${a.id}" aria-label="حذف السلفة">${olvIcon("trash")}</button></li>`).join("")}</ul>`).join("")}</div>`;
       box.querySelectorAll("select[data-src]").forEach((sel) => sel.addEventListener("change", async () => {
         sel.disabled = true;
@@ -598,7 +603,7 @@
     $("advance-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       try {
-        const { error } = await window.supabaseClient.rpc("add_salary_advance", {
+        const { data: advId, error } = await window.supabaseClient.rpc("add_salary_advance", {
           p_profile: $("a-employee").value,
           p_amount: Number($("a-amount").value || 0),
           p_date: $("a-date").value,
@@ -606,6 +611,12 @@
           p_source: $("a-source").value,
         });
         if (error) throw error;
+        // القسط الثابت: بتنحفظ بدالة لحالها حتى ما نمس دالة تسجيل السلفة
+        const inst = Number($("a-installment").value || 0);
+        if (inst > 0 && inst < Number($("a-amount").value || 0)) {
+          const ir = await window.supabaseClient.rpc("set_advance_installment", { p_advance: advId, p_installment: inst });
+          if (ir.error) olvToast("انسجلت السلفة بس القسط ما انحفظ: " + (ir.error.message || "") + " (ممكن ملف schema-advance-installments.sql لسا ما انطبق)", { type: "error" });
+        }
         $("advance-form").reset();
         $("a-date").value = todayIso();
         openAdv(false);
@@ -882,7 +893,7 @@
     function advancesHtml(r) {
       const advs = unsettledAdvances.filter((a) => a.profile_id === r.profileId);
       if (!advs.length) return `<div class="pf-card pad"><div class="pf-empty">ما في سلف غير مخصومة على ${olvEsc(empName(r.profileId))}.</div></div>`;
-      return `<div class="pf-card"><ul class="pf-list">${advs.map((a) => `<li><span>${shortDate(fmtDate(a.advance_date))}<small>${olvEsc(a.note) || "سلفة"} · بتنخصم من الدفعة الجاية</small></span><b class="neg">− ${olvFormatMoney(a.amount)}</b>${a.kind === "advance" ? `<button type="button" class="btn small" data-conv="${a.id}" data-amt="${a.amount}">حوّلها لدفعة راتب</button>` : ""}</li>`).join("")}</ul></div>`;
+      return `<div class="pf-card"><ul class="pf-list">${advs.map((a) => `<li><span>${shortDate(fmtDate(a.advance_date))}<small>${olvEsc(a.note) || "سلفة"} · ${advDue(a) < Number(a.amount) - 0.005 ? `قسط ${olvFormatMoney(advDue(a))} من ${olvFormatMoney(a.amount)}، بتنخصم من الدفعة الجاية` : "بتنخصم من الدفعة الجاية"}</small></span><b class="neg">− ${olvFormatMoney(advDue(a))}</b>${a.kind === "advance" ? `<button type="button" class="btn small" data-conv="${a.id}" data-amt="${a.amount}">حوّلها لدفعة راتب</button>` : ""}</li>`).join("")}</ul></div>`;
     }
     function adjustHtml(r) {
       const list = adjFor(r.profileId);
@@ -1455,7 +1466,7 @@ ${L.pending > 0.005 ? `<div class="tot"><span>خصم لسا ما اعتُمد</s
       if (sp.ded >= 0.005) {
         L.push("", "*٣. الخصومات*");
         if (sp.pre >= 0.005) L.push(`مدفوع له زيادة من قبل: − ${olvFormatMoney(sp.pre)}`);
-        unsettledAdvances.filter((a) => a.profile_id === r.profileId).forEach((a) => L.push(`سلفة ${shortDate(fmtDate(a.advance_date))}: − ${olvFormatMoney(a.amount)}`));
+        unsettledAdvances.filter((a) => a.profile_id === r.profileId).forEach((a) => L.push(`سلفة ${shortDate(fmtDate(a.advance_date))}: − ${olvFormatMoney(advDue(a))}`));
       }
       L.push("", `*${r.net >= 0 ? "الصافي له" : "الصافي عليه"}: ${olvFormatMoney(Math.abs(r.net))}*`, "", DAILY_NOTE);
       return L.join("\n");
@@ -1499,7 +1510,7 @@ ${L.pending > 0.005 ? `<div class="tot"><span>خصم لسا ما اعتُمد</s
       sp.bAdj.forEach((a) => bL.push(adjRow(a)));
       const dL = [];
       if (sp.pre >= 0.005) dL.push(["مدفوع له زيادة من قبل", -sp.pre]);
-      unsettledAdvances.filter((a) => a.profile_id === r.profileId).forEach((a) => dL.push([`سلفة (${shortDate(fmtDate(a.advance_date))})${a.note ? " - " + a.note : ""}`, -Number(a.amount)]));
+      unsettledAdvances.filter((a) => a.profile_id === r.profileId).forEach((a) => dL.push([`سلفة (${shortDate(fmtDate(a.advance_date))})${a.note ? " - " + a.note : ""}`, -advDue(a)]));
       const sec = (title, list, label, total) => `<tr class="sh"><td colspan="2">${title}</td></tr>${list.map(([t, v]) => `<tr${v < 0 ? ' class="m"' : ""}><td>${olvEsc(t)}</td><td>${v < 0 ? "−" : "+"} ${olvFormatMoney(Math.abs(v))}</td></tr>`).join("")}<tr class="st"><td>${label}</td><td>${total < 0 ? "− " : ""}${olvFormatMoney(Math.abs(total))}</td></tr>`;
       const calc = `<table class="calc">${sec("١. ساعات العمل", hL, "مجموع الساعات", sp.hTotal)}${sec("٢. المكافآت", bL, "مجموع المكافآت", sp.bTotal)}${dL.length ? sec("٣. الخصومات", dL, "مجموع الخصومات", -sp.ded) : ""}</table>`;
       const dayRows = st.days.map((d) => `<tr><td>${dayName(d.day)}</td><td>${shortDate(d.day)}</td><td>${d.h === null ? '<span class="warn">ناقص بصمة خروج</span>' : fmtHrs(r.cap && d.h > r.cap ? r.cap : d.h) + " ساعة"}</td></tr>`).join("");
@@ -1630,8 +1641,10 @@ function onePdf(i){secs.forEach(function(s,j){s.classList.toggle("on",i===j)});d
       const advSorted = unsettledAdvances.filter((a) => row.advanceIds.includes(a.id))
         .sort((x, y) => (String(x.advance_date || "") + String(x.created_at || "")).localeCompare(String(y.advance_date || "") + String(y.created_at || "")));
       let advSum = 0; const advPick = [];
-      for (const a of advSorted) { const amt = Number(a.amount) || 0; if (r2(advSum + amt) <= pay + 0.0049) { advSum = r2(advSum + amt); advPick.push(a.id); } }
+      for (const a of advSorted) { const amt = advDue(a); if (r2(advSum + amt) <= pay + 0.0049) { advSum = r2(advSum + amt); advPick.push(a.id); } }
       const advLeft = r2(row.advancesTotal - advSum);
+      // وقت الدفع نقسم السلفة بقسط: القسط بيصير سلفة لحاله بتنسكّر بالدفعة، والباقي بيضل سلفة مفتوحة
+      const installmentSplits = advSorted.filter((a) => advPick.includes(a.id) && advDue(a) < Number(a.amount) - 0.005);
       const diff = Math.round((row.net + advLeft - pay) * 100) / 100;
       // الإجمالي المسجّل = مستحق هالفترة + المرحّل، فالباقي بعد الدفع = الإجمالي − السلف − المدفوع بيترحّل للدفعة الجاية
       const totalOwed = row.earned + row.carry;
@@ -1649,6 +1662,11 @@ function onePdf(i){secs.forEach(function(s,j){s.classList.toggle("on",i===j)});d
         const pStart = row.from > pEnd ? pEnd : (row.shown || row.from);
         const payNote = [row.carry ? `مرحّل ${row.carry.toFixed(2)}` : "", row.bonus ? `مكافأة ${row.bonus.toFixed(2)}` : "", Math.abs(row.reconDet) >= 0.02 ? `${row.reconH ? "تصحيح" : "تجاهل تصحيح"} ساعات ${row.reconDet.toFixed(2)}` : "", Math.abs(row.adjTotal) >= 0.005 ? `إضافات ${row.adjTotal.toFixed(2)}` : "", Math.abs(diff) >= 0.005 ? `باقي ${diff.toFixed(2)}` : ""].filter(Boolean).join("، ") || null;
         // تسجيل الدفعة وتسكير الإضافات والسلف بعملية وحدة بالقاعدة (record_payroll_payment): إما كلها أو ولا شي، ومع فحص إنه ما انسجلت دفعة من جهاز ثاني
+        for (const a of installmentSplits) {
+          const sp = await window.supabaseClient.rpc("split_advance_installment", { p_advance: a.id, p_part: advDue(a) });
+          if (sp.error) throw sp.error;
+          advPick[advPick.indexOf(a.id)] = sp.data;
+        }
         const rpcArgs = {
           p_id: paymentId, p_profile: profileId, p_start: pStart, p_end: pEnd, p_hours: r2(row.hours + row.reconDet), p_wage: row.hourlyWage || 0,
           p_gross: totalOwed, p_advances: advSum, p_net: pay, p_note: payNote,

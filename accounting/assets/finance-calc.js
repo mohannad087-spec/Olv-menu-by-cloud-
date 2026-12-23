@@ -254,6 +254,14 @@ function olvPayrollCarry(p) {
   return Math.round((Number(p.gross_amount) - Number(p.advances_deducted) - Number(p.net_amount)) * 100) / 100;
 }
 
+// قسط السلفة المستحق من الدفعة الجاية: لو للسلفة قسط ثابت بنخصم القسط بس (أو الباقي لو أقل)، وإلا السلفة كاملة
+function olvAdvanceDue(a) {
+  const amt = Number(a && a.amount) || 0;
+  const inst = Number(a && a.installment) || 0;
+  if (inst > 0 && inst < amt) return olvRound2(inst);
+  return olvRound2(amt);
+}
+
 // مبيعات مادة: كل سطر بيع لصنف اسمه فيه الكلمة المطلوبة (تاريخ، كمية، سعر، ربح) + مجاميع.
 // rows = الطلبات الفعّالة وبكل طلب sale_items. السطر الملغى ما بينحسب. السعر = سعر الوحدة + الإضافات وقت البيع.
 // الربح = مبلغ السطر − (تكلفة الوحدة من وصفة الصنف أو التكلفة اليدوية × الكمية)؛ costById نفس خريطة التقارير (cost, complete).
