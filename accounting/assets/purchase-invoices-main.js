@@ -40,6 +40,10 @@
     const labelToItem = () => new Map(items.map((it) => [itemLabel(it), it]));
     const factorOf = (line, it) => (line.unitMode === "purchase" && it && it.purchase_unit_factor) ? Number(it.purchase_unit_factor) : 1;
     const money = (n) => olvFormatMoney(n);
+    // آخر سعر «مدخل» لكل صنف (قبل الضريبة والخصم). unit_price بالصنف هو التكلفة الفعلية (فيها ضريبة غير مستردة)،
+    // فلو اتعبّى منه كسعر مدخل بتنضرب الضريبة مرتين وبيطلع السعر أعلى من اللي انشرى فيه فعلًا
+    let lastEntry = new Map();
+    const lastPriceOf = (it) => { const v = it ? lastEntry.get(it.kind + ":" + it.id) : null; return v > 0 ? v : (it && Number(it.unit_price) > 0 ? Number(it.unit_price) : 0); };
     const round2 = (n) => Math.round(n * 100) / 100;
 
     function newLine(over) {
@@ -110,6 +114,12 @@
         aliases = o && typeof o === "object" && !Array.isArray(o) ? o : {};
       } catch (_) { aliases = aliases || {}; }
       barcodes = new Map((bc.data || []).map((b) => [b.code, b]));
+      try {
+        const { data: lp } = await window.supabaseClient.from("purchases_active").select("ingredient_id,supply_id,list_price").not("list_price", "is", null).gt("list_price", 0).order("purchase_date", { ascending: false }).order("created_at", { ascending: false }).limit(1000);
+        const m = new Map();
+        (lp || []).forEach((r) => { const k = (r.ingredient_id ? "ingredient:" + r.ingredient_id : "supply:" + r.supply_id); if (!m.has(k)) m.set(k, Number(r.list_price)); });
+        lastEntry = m;
+      } catch (_) { lastEntry = new Map(); }
     }
     const catLabel = (e) => `${e.name} — ${e.unit} · من الكتالوج`;
     async function refreshCatalogHints(pre) {
@@ -224,14 +234,14 @@
     }
     // تغيّر كبير: أغلى من مرة ونص أو أرخص من النص (غالبًا غلطة بالفاصلة أو بالوحدة)
     const isJump = (line, it) => {
-      if (!it || !(Number(it.unit_price) > 0) || !(Number(line.price) > 0)) return false;
-      const r = stockPriceOf(line, it) / Number(it.unit_price);
+      if (!it || !(lastPriceOf(it) > 0) || !(Number(line.price) > 0)) return false;
+      const r = stockPriceOf(line, it) / lastPriceOf(it);
       return r > 1.5 || r < 0.5;
     };
     function priceWarning(line, it) {
-      if (!it || !it.unit_price || !(Number(line.price) > 0)) return "";
+      if (!it || !lastPriceOf(it) || !(Number(line.price) > 0)) return "";
       const stockPrice = stockPriceOf(line, it);
-      const last = Number(it.unit_price);
+      const last = lastPriceOf(it);
       const diff = (stockPrice - last) / last * 100;
       if (Math.abs(diff) < 10) return "";
       const menu = followsMenu(it) ? ` — سعر المنيو رح يصير تقريبًا ${money(smartPrice(stockPrice))} بدل ${money(it.menu_price)}` : "";
@@ -583,7 +593,7 @@
           return;
         }
         const hit = labelToItem().get(e.target.value);
-        if (hit) { line.itemKey = hit.kind + ":" + hit.id; line.unmatchedName = ""; line.guessFrom = ""; line.unitMode = "stock"; if (!line.price && hit.unit_price) line.price = String(hit.unit_price); renderLines(); const q = document.querySelector(`#pi-lines tr[data-idx="${lines.indexOf(line)}"] [data-f="qty"]`); if (q) q.focus(); return; }
+        if (hit) { line.itemKey = hit.kind + ":" + hit.id; line.unmatchedName = ""; line.guessFrom = ""; line.unitMode = "stock"; if (!line.price && lastPriceOf(hit)) line.price = String(lastPriceOf(hit)); renderLines(); const q = document.querySelector(`#pi-lines tr[data-idx="${lines.indexOf(line)}"] [data-f="qty"]`); if (q) q.focus(); return; }
         line.kind = kindOf(line); line.itemKey = null;
       } else if (f === "qty") line.qty = e.target.value;
       else if (f === "price") line.price = e.target.value;
@@ -670,7 +680,7 @@
       if (btn.dataset.act === "pick") {
         const it = items.find((i) => i.kind + ":" + i.id === btn.dataset.key); if (!it) return;
         line.itemKey = btn.dataset.key; line.unmatchedName = ""; line.guessFrom = ""; line.unitMode = "stock";
-        if (!line.price && it.unit_price) line.price = String(it.unit_price);
+        if (!line.price && lastPriceOf(it)) line.price = String(lastPriceOf(it));
         renderLines(); return;
       }
       if (btn.dataset.act === "newdlg") { await addNewItemForLine(line, btn); return; }
@@ -883,7 +893,7 @@
       if (idx >= 0) {
         lines[idx].qty = String(round2((Number(lines[idx].qty) || 0) + 1));
       } else {
-        const price = it.unit_price ? String(round2(Number(it.unit_price) * (mode === "purchase" ? Number(it.purchase_unit_factor) : 1))) : "";
+        const price = lastPriceOf(it) ? String(round2(lastPriceOf(it) * (mode === "purchase" ? Number(it.purchase_unit_factor) : 1))) : "";
         const l = newLine({ itemKey: key, unitMode: mode, qty: "1", price });
         const blank = lines.findIndex((x) => !x.itemKey && !x.typed && !x.qty && !x.price);
         if (blank >= 0) { lines[blank] = l; idx = blank; } else { lines.push(l); idx = lines.length - 1; }
@@ -1113,7 +1123,7 @@
           guessFrom: guess ? p.name : "",
           unitMode: purchaseUnit ? "purchase" : "stock",
           qty: p.qty === "" || p.qty == null ? "" : String(p.qty),
-          price: p.price === "" || p.price == null ? (it && it.unit_price ? String(it.unit_price) : "") : String(p.price),
+          price: p.price === "" || p.price == null ? (it && lastPriceOf(it) ? String(round2(lastPriceOf(it) * (purchaseUnit ? Number(it.purchase_unit_factor) : 1))) : "") : String(p.price),
           disc: p.disc > 0 && p.disc <= 100 ? String(p.disc) : "", discOpen: p.disc > 0,
         });
       }));
@@ -1346,7 +1356,7 @@
       if (!copied.length) { olvShowError(document.getElementById("err"), new Error("ما لقيت أصناف صالحة بهالفاتورة")); return; }
       lines = lines.filter((l) => itemOf(l) || l.qty || l.price).concat(copied);
       // الأسعار المنسوخة قديمة — نحدّثها لآخر سعر معروف عشان ما تنكتب أسعار قديمة بالغلط
-      lines.forEach((l) => { const it = itemOf(l); if (it && it.unit_price && copied.includes(l)) l.price = String(it.unit_price); });
+      lines.forEach((l) => { const it = itemOf(l); if (it && lastPriceOf(it) && copied.includes(l)) l.price = String(round2(lastPriceOf(it) * factorOf(l, it))); });
       renderLines();
     });
 
