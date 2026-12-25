@@ -848,7 +848,9 @@
         </div>
         <button type="button" class="btn gold" id="extract-ing-add-btn" style="margin-top:12px;">إضافة المحدد</button>
       `;
-      document.getElementById("extract-ing-add-btn").addEventListener("click", async () => {
+      document.getElementById("extract-ing-add-btn").addEventListener("click", async (ev) => {
+        if (ev.currentTarget.disabled) return;
+        ev.currentTarget.disabled = true;
         const errBox = document.getElementById("err");
         const rows = [];
         candidates.forEach((name, idx) => {
@@ -860,7 +862,7 @@
           const qty = Number(box.querySelector(`[data-extract-qty="${idx}"]`).value || 0);
           rows.push({ name: finalName, unit, current_stock: qty, low_stock_threshold: 0 });
         });
-        if (!rows.length) return;
+        if (!rows.length) { ev.currentTarget.disabled = false; return; }
         try {
           const { error } = await window.supabaseClient.from("ingredients").insert(rows);
           if (error) throw error;
@@ -871,12 +873,18 @@
           olvToast(rows.length === 1 ? "تمت إضافة المادة" : `تمت إضافة ${rows.length} مواد`);
         } catch (err) {
           olvShowError(errBox, err);
+          const b = document.getElementById("extract-ing-add-btn"); if (b) b.disabled = false;
         }
       });
     });
 
+    let ingFormBusy = false;
     document.getElementById("ing-form").addEventListener("submit", async (e) => {
       e.preventDefault();
+      if (ingFormBusy) return; // منع الحفظ المزدوج: الضغط مرتين على الموبايل كان يعمل مادة مكررة
+      ingFormBusy = true;
+      const submitBtn = e.target.querySelector('[type="submit"]');
+      if (submitBtn) submitBtn.disabled = true;
       const errBox = document.getElementById("err");
       try {
         const payload = {
@@ -885,6 +893,8 @@
           current_stock: Number(document.getElementById("i-stock").value || 0),
           low_stock_threshold: Number(document.getElementById("i-threshold").value || 0),
         };
+        const nk = (t) => String(t || "").replace(/\s+/g, "").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").toLowerCase();
+        if (ingredients.some((x) => nk(x.name) === nk(payload.name))) throw new Error("في مادة موجودة بنفس الاسم «" + payload.name + "». ما انضافت مرة ثانية");
         const { error } = await window.supabaseClient.from("ingredients").insert(payload);
         if (error) throw error;
         document.getElementById("ing-form").reset();
@@ -894,6 +904,9 @@
         olvToast("تمت إضافة المادة");
       } catch (err) {
         olvShowError(errBox, err);
+      } finally {
+        ingFormBusy = false;
+        if (submitBtn) submitBtn.disabled = false;
       }
     });
 
