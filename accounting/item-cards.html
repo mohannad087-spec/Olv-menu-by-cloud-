@@ -649,6 +649,7 @@
         const { data, error } = await db.from("products").insert(row).select("id, external_id").single();
         if (error) throw new Error(/flavors/.test(error.message || "") ? "لازم تشغّل ملف accounting/schema-item-flavors.sql بـ Supabase مرة وحدة قبل ما تنحفظ النكهات" : error.message);
         id = data.id; p = { id, external_id: data.external_id };
+        products.push({ ...row, id, external_id: data.external_id }); // لو فشلت خطوة بعدها وضغط المستخدم حفظ ثاني، فحص التكرار بالاسم بيلقاها
       }
       if (!stock) {
         // الوسط والكبير: إضافة خاصة بالصنف سعرها = الفرق عن الصغير (نفس طريقة المزامنة)، والسيرفر (record_sale) بيحسب السعر منها
