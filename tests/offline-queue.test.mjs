@@ -89,3 +89,17 @@ test("تبويبين بيشاركوا الطابور، واحد بيرفع وا�
   assert.deepEqual(sent,["A","B"]);
   assert.deepEqual(pending(),[]);
 });
+
+test("فاتورة المشتريات وقت الانقطاع: بتفشل بوضوح وما بتدخل الطابور", async () => {
+  for (const fn of ["record_purchase_invoice", "edit_purchase_invoice"]) {
+    const {tab,pending} = browser();
+    let calls = 0;
+    const w = tab(async () => { calls++; throw new Error("Failed to fetch"); });
+    const send = () => w.olvOfflineFetch("/rest/v1/rpc/" + fn, {method:"POST", body:"{}"});
+    await assert.rejects(send, /Failed to fetch/);   // انقطاع معروف
+    w.olvMarkOnline();
+    await assert.rejects(send, /Failed to fetch/);   // انقطاع بنص الطلب
+    assert.equal(calls, 1);
+    assert.deepEqual(pending(), []);
+  }
+});
