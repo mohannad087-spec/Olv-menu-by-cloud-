@@ -197,15 +197,11 @@
         if (!base) await loadBase();
         const from = fromDate(period);
         const [sold, purch] = await Promise.all([
-          all(() => db.from("sale_items").select("id,product_id,product_name,qty,unit_price,status").gte("created_at", from + "T00:00:00Z").order("id")),
+          all(() => db.from("sale_items").select("id,product_id,product_name,qty,unit_price,addons_total,status,sales_entries!inner(status)").gte("created_at", from + "T00:00:00Z").order("id")),
           all(() => db.from("purchases_active").select("id,ingredient_id,quantity").not("ingredient_id", "is", null).gte("purchase_date", from).order("id")),
         ]);
         if (my !== seq) return;
-        const byP = new Map();
-        sold.filter((s) => s.status !== "void" && s.product_id).forEach((s) => {
-          const o = byP.get(s.product_id) || { name: s.product_name, q: 0, rev: 0 };
-          o.q += Number(s.qty) || 0; o.rev += (Number(s.qty) || 0) * (Number(s.unit_price) || 0); byP.set(s.product_id, o);
-        });
+        const byP = olvSoldByProduct(sold);
         let rev = 0, revKnown = 0, cogs = 0;
         const known = [], unknown = [];
         const usedQty = new Map();   // استهلاك نظري لكل مادة
@@ -216,7 +212,7 @@
           else unknown.push(o);
           (base.lines.get(id) || []).forEach((l) => usedQty.set(l.ingredient_id, (usedQty.get(l.ingredient_id) || 0) + (Number(l.quantity) || 0) * o.q));
         });
-        $("k-a").textContent = money(rev); $("k-a-s").textContent = byP.size + " منتج انباع";
+        $("k-a").textContent = money(rev); $("k-a-s").textContent = byP.size + " منتج انباع · مع الإضافات وقبل الخصم";
         $("k-b").textContent = money(cogs); $("k-b-s").textContent = revKnown ? pct(cogs, revKnown) + "% من المبيعات المعروفة تكلفتها" : "";
         $("k-c").textContent = money(revKnown - cogs); $("k-c-s").textContent = revKnown ? "هامش " + pct(revKnown - cogs, revKnown) + "%" : "";
         $("k-d").textContent = pct(revKnown, rev) + "%"; $("k-d-s").textContent = "الباقي بدون وصفة/سعر، الأرقام فوق جزئية";

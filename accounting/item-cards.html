@@ -672,9 +672,10 @@
           }
         }
         // الوجبة / الدبل: دالة السيرفر save_meal_price هي اللي بتنشئ الإضافة وبتتحقق من السعر
+        // تغيير سعر الصنف لحاله كمان بيستدعيها: الإضافة = سعر الوجبة − سعر الصنف، وبدونها بيضل الفرق القديم على الكاشير
         const same = (k, v) => (num(k) || null) === (v || null);
-        if (!p.id || !same(p.meal_price, meal)) { const { error } = await db.rpc("save_meal_price", { p_product_id: id, p_kind: "meal", p_total: meal || 0 }); if (error) throw error; }
-        if (!p.id || !same(p.double_meal_price, dbl)) { const { error } = await db.rpc("save_meal_price", { p_product_id: id, p_kind: "double", p_total: dbl || 0 }); if (error) throw error; }
+        if (!p.id || !same(p.meal_price, meal) || (meal && !same(p.price, price))) { const { error } = await db.rpc("save_meal_price", { p_product_id: id, p_kind: "meal", p_total: meal || 0 }); if (error) throw error; }
+        if (!p.id || !same(p.double_meal_price, dbl) || (dbl && !same(p.price, price))) { const { error } = await db.rpc("save_meal_price", { p_product_id: id, p_kind: "double", p_total: dbl || 0 }); if (error) throw error; }
       }
       if (stock && (num(p.hall_price) || null) !== hall) {
         // صنف مخزون: سعر الصالة بيروح للمنيو من المخزون (menu_hall_price) عبر مزامنة المخزون

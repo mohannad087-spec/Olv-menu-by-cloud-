@@ -1760,6 +1760,7 @@
 
       const btn = document.getElementById("pi-save");
       btn.disabled = true;
+      let sent = false; // الطلب انبعت ولسا ما رجع رقم الفاتورة
       try {
         const attachment = (await uploadAttachments(pages.map((p) => p.file))) || (editingId ? editingAttach : null);
         const payloadLines = active.map((l) => {
@@ -1796,6 +1797,7 @@
           }
         }
         const fromDrawer = payMode === "cash" && document.getElementById("pi-drawer").checked;
+        sent = true;
         const { data: savedId, error } = await window.supabaseClient.rpc(editingId ? "edit_purchase_invoice" : "record_purchase_invoice", {
           ...(editingId ? { p_invoice_id: editingId } : {}),
           p_supplier_id: supplierId,
@@ -1812,7 +1814,9 @@
           p_tax_recoverable: document.getElementById("pi-tax-rec").checked,
         });
         if (error) throw error;
-        if (fromDrawer && savedId) {
+        if (!savedId) throw new Error("Failed to fetch"); // بدون رقم من السيرفر ما منعتبرها محفوظة
+        sent = false;
+        if (fromDrawer) {
           // الفاتورة انحفظت؛ بنعلّم مصروفها «طلع من الدرج» (فشلها ما بيضيّع الفاتورة)
           const { data: inv2 } = await window.supabaseClient.from("purchase_invoices").select("expense_id").eq("id", savedId).maybeSingle();
           if (inv2 && inv2.expense_id) {
@@ -1846,7 +1850,8 @@
         window.scrollTo({ top: 0, behavior: "smooth" });
         if (window.olvToast) olvToast(wasEdit ? "انعدّلت الفاتورة" : "انحفظت الفاتورة", { type: "ok", icon: "check" });
       } catch (err) {
-        olvShowError(errBox, err);
+        // النت انقطع: ممكن الطلب وصل والرد ضاع، فما منقول «ما انسجلت» — منطلب يتأكد من السجل قبل الإعادة
+        olvShowError(errBox, sent && olvIsNetworkError(err) ? new Error("النت مقطوع وما تأكدنا إن الفاتورة انحفظت. اللي كتبته لسا قدامك، لا تسكّر الصفحة. لما يرجع النت شوف السجل: إذا الفاتورة مش موجودة اضغط حفظ مرة ثانية.") : err);
       } finally {
         btn.disabled = false;
       }

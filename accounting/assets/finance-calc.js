@@ -93,6 +93,21 @@ function olvPrimeCost({ sales, cogs, labor }) {
 // تقارير الأرباح (reports.html) — حسابات نقية عليها اختبارات
 // ---------------------------------------------------------------
 
+// كميات وإيراد كل صنف من سطور البيع (تقرير تكلفة الطعام): بدون السطور الملغية ولا سطور الفواتير الملغية، والإيراد مع الإضافات.
+// كل سطر معه حالة فاتورته: sales_entries: { status }. المبالغ قبل خصم الفاتورة.
+function olvSoldByProduct(lines) {
+  const byP = new Map();
+  (lines || []).forEach((s) => {
+    if (!s.product_id || s.status === "voided" || (s.sales_entries && s.sales_entries.status === "voided")) return;
+    const o = byP.get(s.product_id) || { name: s.product_name, q: 0, rev: 0 };
+    const q = Number(s.qty) || 0;
+    o.q += q;
+    o.rev += q * ((Number(s.unit_price) || 0) + (Number(s.addons_total) || 0));
+    byP.set(s.product_id, o);
+  });
+  return byP;
+}
+
 // هامش كل صنف: الإيراد الحقيقي (سعر البيع وقت العملية + الإضافات) − تكلفة الوصفة التقديرية. الأصناف الملغاة فرادى بتنتجاهل.
 // costById: Map(product_id -> {cost, complete?}) . صنف بدون وصفة تكلفته صفر وhasRecipe=false.
 // complete=false يعني الوصفة فيها مادة بدون سعر (التكلفة ناقصة فالهامش أعلى من الحقيقي): ما بنعتبره صنف مكتمل البيانات.
