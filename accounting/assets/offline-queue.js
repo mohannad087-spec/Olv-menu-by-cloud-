@@ -62,16 +62,38 @@
     } catch (e) { return null; }
   }
 
+  // قفل قصير للقراءة والكتابة بس. طلب الشبكة ما بعطّل إضافة طلب جديد.
+  // على شبكة المحل HTTP ممكن ما تتوفّر Web Locks، فبننفّذ التعديل مباشرة بدون انتظار.
+  const locks = typeof navigator !== "undefined" && navigator.locks;
+  function editQueue(edit) {
+    const run = () => {
+      const list = loadQueue();
+      if (edit(list) !== false) saveQueue(list);
+    };
+    return locks ? locks.request(QUEUE_KEY + ":edit", run) : run();
+  }
+
+  function finishItem(id, failure) {
+    return editQueue((list) => {
+      const i = list.findIndex((x) => x.id === id);
+      if (i < 0) return false;
+      if (failure) {
+        const failed = loadFailed();
+        failed.push(Object.assign({}, list[i], failure));
+        saveFailed(failed);
+      }
+      list.splice(i, 1);
+    });
+  }
+
   function enqueue(url, method, headers, body) {
-    const list = loadQueue();
     const hdrs = normalizeHeaders(headers);
-    list.push({
+    return editQueue((list) => list.push({
       id: "q-" + Date.now() + "-" + Math.random().toString(36).slice(2),
       url: String(url), method, headers: hdrs, body: body || null,
       user_id: jwtSub(hdrs),
       queued_at: new Date().toISOString(),
-    });
-    saveQueue(list);
+    }));
   }
 
   // استجابة صوريّة ناجحة فارغة — تكافئ Prefer: return=minimal (السلوك
@@ -119,7 +141,7 @@
     // النت مقطوع ومعروف (الفحص الدوري أو فشل قريب): ما منحاول نوصل أصلًا — البيع بينحفظ محليًا فورًا
     if (knownOffline() && isRestUrl(urlStr)) {
       if (isSupabaseWrite) {
-        enqueue(urlStr, method, opts.headers, opts.body);
+        await enqueue(urlStr, method, opts.headers, opts.body);
         return fakeQueuedResponse();
       }
       throw fastFail();
@@ -146,7 +168,7 @@
       if (!timedOut && !isNetworkFailure(err)) throw err;
       lastNetFail = Date.now();
       if (isSupabaseWrite && (!timedOut || sale)) {
-        enqueue(urlStr, method, opts.headers, opts.body);
+        await enqueue(urlStr, method, opts.headers, opts.body);
         return fakeQueuedResponse();
       }
       // انتهت المهلة لعملية مش آمنة نكررها (ممكن وصلت فعلًا): منفشلها بوضوح بدل ما نخزّنها ونكررها
@@ -202,69 +224,68 @@
     } catch (e) { return false; }
   }
 
-  // يعيد إرسال كل الطلبات المخزَّنة بترتيبها الأصلي بالضبط (fetch مباشر،
-  // بدون المرور بـofflineAwareFetch، حتى ما نعيد تخزينها من جديد لو
-  // فشلت لنفس السبب). نتوقف عند أول عملية ما نجحت (شبكة لسا مقطوعة، أو
-  // 401 وتعذّر تجديد الجلسة، أو أي رفض تاني من السيرفر) — أبدًا ما نحذف
-  // عملية محفوظة بصمت، حتى لو فشلت أكتر من مرة، تفاديًا لضياع بيانات
-  // مالية حقيقية (بيع، مصروف...) بدون علم صاحب المطعم
+  // تبويب واحد بيرفع. عند كل رد بنعدّل العملية حسب معرّفها على أحدث نسخة من الطابور.
   async function flushQueue() {
     if (flushing) return;
     flushing = true;
     try {
-      let list = loadQueue();
-      const skipped = new Set(); // عمليات موظف تاني انتهت صلاحية توكنها: بتضل بالطابور وما بتوقف غيرها
-      while (true) {
-        const item = list.find((x) => !skipped.has(x.id));
-        if (!item) break;
-        let res;
-        try {
-          res = await fetch(item.url, { method: item.method, headers: item.headers, body: item.body });
-        } catch (err) {
-          break; // لسا ما في نت فعليًا — نتوقف ونعيد المحاولة لاحقًا
-        }
-        if (res.status === 401) {
-          const cur = await refreshAuthHeader();
-          if (!cur) break; // لازم تسجيل دخول من جديد لمزامنة المحفوظ
-          if (ownerOf(item) !== cur.userId) {
-            // العملية تخص موظف تاني: ما منرسلها بتوكن الموظف الحالي. بتنتظر صاحبها
-            skipped.add(item.id);
-            continue;
-          }
-          rewriteQueuedAuth(list, cur.token, cur.userId);
-          saveQueue(list);
-          continue; // نعيد نفس العنصر بالتوكن الجديد
-        }
-        if (!res.ok) {
-          // مشكلة مؤقتة بالسيرفر: منستنى ومنعيد المحاولة لاحقًا
-          if (res.status >= 500 || res.status === 408 || res.status === 429) {
-            console.error("olv-offline-queue: تعذّرت مزامنة عملية محفوظة محليًا (سيُعاد المحاولة لاحقًا)", item, res.status);
-            break;
-          }
-          // السيرفر رفض العملية نفسها (مثلًا خصم أكبر من المسموح، صنف انحذف): ما منحذفها بصمت ولا
-          // منخليها توقف كل اللي بعدها — بتنتقل لقائمة «مرفوضة» بتظهر للمستخدم يقرر فيها
-          const text = await res.text().catch(() => "");
-          let reason = text;
-          try { const j = JSON.parse(text); reason = j.message || j.hint || text; } catch (e) { /* نص عادي */ }
-          // «حاسب الطاولة» انسدّدت قبل (الطلب الأول وصل للسيرفر فعليًا ثم انقطع الرد): هاي إعادة مكررة، مش ضياع.
-          // منتأكد من السيرفر إنه الحساب فعلًا منسدّد، وبهالحالة منعتبر العملية ناجحة وبتنشال من القائمة لحالها
-          if (await alreadySettledTab(item, reason)) {
-            list.splice(list.indexOf(item), 1);
-            saveQueue(list);
-            continue;
-          }
-          const failed = loadFailed();
-          failed.push(Object.assign({}, item, { failed_at: new Date().toISOString(), status: res.status, reason: String(reason).slice(0, 300) }));
-          saveFailed(failed);
-          list.splice(list.indexOf(item), 1);
-          saveQueue(list);
-          continue;
-        }
-        list.splice(list.indexOf(item), 1);
-        saveQueue(list);
+      if (locks) {
+        await locks.request(QUEUE_KEY + ":flush", { ifAvailable: true }, (lock) => lock ? drainQueue() : undefined);
+      } else {
+        await drainQueue();
       }
     } finally {
       flushing = false;
+    }
+  }
+
+  async function drainQueue() {
+    // إذا ما قدرنا نحدّث التخزين، ما نبعث نفس العملية مرة ثانية بنفس الجولة.
+    const skipped = new Set();
+    const refreshed = new Set();
+    while (true) {
+      const item = loadQueue().find((x) => !skipped.has(x.id));
+      if (!item) break;
+      let res;
+      try {
+        res = await fetch(item.url, { method: item.method, headers: item.headers, body: item.body });
+      } catch (err) {
+        break; // لسا ما في نت فعليًا — نتوقف ونعيد المحاولة لاحقًا
+      }
+      if (res.status === 401) {
+        if (refreshed.has(item.id)) break;
+        refreshed.add(item.id);
+        const cur = await refreshAuthHeader();
+        if (!cur) break; // لازم تسجيل دخول من جديد لمزامنة المحفوظ
+        if (ownerOf(item) !== cur.userId) {
+          // العملية تخص موظف تاني: ما منرسلها بتوكن الموظف الحالي. بتنتظر صاحبها
+          skipped.add(item.id);
+          continue;
+        }
+        await editQueue((list) => rewriteQueuedAuth(list, cur.token, cur.userId));
+        continue; // نعيد نفس العنصر بالتوكن الجديد
+      }
+      skipped.add(item.id);
+      if (!res.ok) {
+        // مشكلة مؤقتة بالسيرفر: منستنى ومنعيد المحاولة لاحقًا
+        if (res.status >= 500 || res.status === 408 || res.status === 429) {
+          console.error("olv-offline-queue: تعذّرت مزامنة عملية محفوظة محليًا (سيُعاد المحاولة لاحقًا)", item, res.status);
+          break;
+        }
+        // السيرفر رفض العملية نفسها (مثلًا خصم أكبر من المسموح، صنف انحذف): ما منحذفها بصمت ولا
+        // منخليها توقف كل اللي بعدها — بتنتقل لقائمة «مرفوضة» بتظهر للمستخدم يقرر فيها
+        const text = await res.text().catch(() => "");
+        let reason = text;
+        try { const j = JSON.parse(text); reason = j.message || j.hint || text; } catch (e) { /* نص عادي */ }
+        // «حاسب الطاولة» انسدّدت قبل (الطلب الأول وصل للسيرفر فعليًا ثم انقطع الرد): هاي إعادة مكررة، مش ضياع.
+        // منتأكد من السيرفر إنه الحساب فعلًا منسدّد، وبهالحالة منعتبر العملية ناجحة وبتنشال من القائمة لحالها
+        const settled = await alreadySettledTab(item, reason);
+        await finishItem(item.id, settled ? null : {
+          failed_at: new Date().toISOString(), status: res.status, reason: String(reason).slice(0, 300),
+        });
+        continue;
+      }
+      await finishItem(item.id);
     }
   }
 
@@ -276,17 +297,17 @@
   // العمليات اللي رفضها السيرفر بعد رجوع النت (بتعرضها connection-status.js)
   window.olvGetOfflineFailed = loadFailed;
   // إعادة محاولة: بترجع لآخر الصف وبتنرفع من جديد (بتنفع لو السبب انحل، مثلًا مدير وافق على الخصم)
-  window.olvRetryOfflineFailed = function (id) {
-    const failed = loadFailed();
-    const i = failed.findIndex((x) => x.id === id);
-    if (i < 0) return;
-    const item = failed.splice(i, 1)[0];
-    ["failed_at", "status", "reason"].forEach((k) => delete item[k]);
-    saveFailed(failed);
-    const list = loadQueue();
-    list.push(item);
-    saveQueue(list);
-    flushQueue();
+  window.olvRetryOfflineFailed = async function (id) {
+    await editQueue((list) => {
+      const failed = loadFailed();
+      const i = failed.findIndex((x) => x.id === id);
+      if (i < 0) return false;
+      const item = failed.splice(i, 1)[0];
+      ["failed_at", "status", "reason"].forEach((k) => delete item[k]);
+      saveFailed(failed);
+      list.push(item);
+    });
+    return flushQueue();
   };
   window.olvDiscardOfflineFailed = function (id) {
     saveFailed(loadFailed().filter((x) => x.id !== id));
