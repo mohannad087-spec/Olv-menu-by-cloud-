@@ -820,8 +820,24 @@
             const { data: wv } = await window.supabaseClient.from("late_waivers").select("profile_id, late_date");
             (wv || []).forEach((w) => { if (!done.has(w.profile_id)) done.set(w.profile_id, new Set()); done.get(w.profile_id).add(fmtDate(w.late_date)); });
           } catch (e) { /* بدون مسامحات */ }
+          // دخول تقديري (source=auto) ما بيثبت وقت التأخر: ما بنخصم عليه، بنعرضه للمراجعة (تدقيق 2026-12-26)
+          const autoIn = new Set();
+          try {
+            const { data: ap } = await window.supabaseClient.from("employee_punches").select("profile_id, punched_at").eq("source", "auto").gte("punched_at", minFrom).limit(5000);
+            (ap || []).forEach((x) => autoIn.add(x.profile_id + "|" + new Date(x.punched_at).getTime()));
+          } catch (e) { /* بدون فحص التقدير */ }
           previewRows.forEach((r) => {
-            r.late = olvLatePlan({ rows: (rep || []).filter((x) => x.profile_id === r.profileId), wage: r.hourlyWage, from: OLV_LATE_FROM, to: range.to, done: done.get(r.profileId) || new Set() });
+            const mine = (rep || []).filter((x) => x.profile_id === r.profileId);
+            const est = [];
+            const clean = mine.map((x) => {
+              if (x.first_punch && Number(x.late_min) > 0 && autoIn.has(x.profile_id + "|" + new Date(x.first_punch).getTime())) {
+                est.push({ date: String(x.work_date).slice(0, 10), min: Number(x.late_min) });
+                return { ...x, late_min: 0 };
+              }
+              return x;
+            });
+            r.late = olvLatePlan({ rows: clean, wage: r.hourlyWage, from: OLV_LATE_FROM, to: range.to, done: done.get(r.profileId) || new Set() });
+            r.late.estimatedEntry = est;
           });
         })().catch(() => { /* خصم التأخير اقتراح بس، لو فشل ما بنوقف الصفحة */ });
         await Promise.all([punchDaysJob, otJob, lateJob]);
@@ -927,9 +943,11 @@
     // خصم التأخير: دقائق التأخر عن ساعة دوام الموظف (بعد السماح) × أجر ساعته. اقتراح بينعتمد بضغطة، وبعدها بيصير بند خصم عادي
     function lateHtml(r) {
       const L = r.late;
-      if (adjMissing || !L || (!L.items.length && !L.review.length)) return "";
+      const estIn = L && L.estimatedEntry ? L.estimatedEntry : [];
+      if (adjMissing || !L || (!L.items.length && !L.review.length && !estIn.length)) return "";
       const rows = L.items.map((i) => `<li><span>${shortDate(i.date)}<small>تأخر ${i.min} دقيقة × أجر ${olvFormatMoney(r.hourlyWage)} للساعة</small></span><b class="neg">− ${olvFormatMoney(i.amount)}</b><button type="button" class="btn small" data-late-waive="${r.profileId}|${i.date}">سامحه</button></li>`).join("");
-      const rev = L.review.length ? `<div class="pay-warn">${olvIcon("warning")}<span><b>للمراجعة (تأخر أكتر من ساعتين، ما انحسب):</b><br>${L.review.map((x) => `${shortDate(x.date)} (${x.min} دقيقة)`).join("، ")}<br>غالباً يوم مجاز أو نسي يبصم دخول. إذا فعلاً متأخر، أضف خصم يدوي.</span></div>` : "";
+      const estWarn = estIn.length ? `<div class="pay-warn">${olvIcon("warning")}<span><b>دخول تقديري (ما انخصم):</b><br>${estIn.map((x) => `${shortDate(x.date)} (${x.min} دقيقة)`).join("، ")}<br>وقت الدخول مقدّر من النظام مش بصمة حقيقية، فما بيثبت التأخر. راجع بصمة الجهاز قبل أي خصم.</span></div>` : "";
+      const rev = estWarn + (L.review.length ? `<div class="pay-warn">${olvIcon("warning")}<span><b>للمراجعة (تأخر أكتر من ساعتين، ما انحسب):</b><br>${L.review.map((x) => `${shortDate(x.date)} (${x.min} دقيقة)`).join("، ")}<br>غالباً يوم مجاز أو نسي يبصم دخول. إذا فعلاً متأخر، أضف خصم يدوي.</span></div>` : "");
       const btn = L.items.length ? `<button class="btn go" type="button" data-late-approve="${r.profileId}">اعتمد خصم التأخير (${olvFormatMoney(L.total)} عن ${L.minutes} دقيقة)</button>` : "";
       return `<div class="pf-card pad"><div class="pf-empty" style="margin-bottom:6px"><b>خصم التأخير المقترح</b> · حسب ساعة دوام ${olvEsc(empName(r.profileId))} وأجر ساعته</div>${L.items.length ? `<ul class="pf-list">${rows}</ul>` : ""}${rev}${btn}</div>`;
     }
