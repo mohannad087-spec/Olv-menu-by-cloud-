@@ -257,7 +257,7 @@
       };
       d.querySelectorAll("[data-x]").forEach((b) => b.addEventListener("click", () => d.close()));
       const sel = d.querySelector("#hr-emp");
-      if (sel) sel.addEventListener("change", () => { pid = sel.value; draw(); });
+      if (sel) sel.addEventListener("change", () => { pid = sel.value; evSel = null; d._evRows = null; opts = { ...opts, evidence: null }; draw(); });
       d.querySelectorAll("[data-group=kind] [data-v]").forEach((b) => b.addEventListener("click", () => {
         kind = b.dataset.v; reason = kind === "bonus" ? "bonus_month" : "late"; draw();
       }));
