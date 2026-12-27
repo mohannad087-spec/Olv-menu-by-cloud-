@@ -73,7 +73,7 @@ test("2 — old client sending stale price without version cannot revert the new
 });
 
 const a = id(111), b = id(112);
-async function payment(tabs) {
+async function payment(tabs, expected = null) {
   const html = readFileSync("accounting/tables.html","utf8");
   const start = html.indexOf("let payKey = null;");
   const end = html.indexOf("function openSheet(k)",start);
@@ -83,13 +83,13 @@ async function payment(tabs) {
     return nodes[k] ??= {value:0,classList:{toggle(){}},addEventListener(e,f){this[e]=f;}};
   }};
   const context = {
-    payIds:[a,b], olvWithApproval:(_,cb)=>cb(), olvToday:noop, olvToast:noop,
+    expected, payIds:[a,b], olvWithApproval:(_,cb)=>cb(), olvToday:noop, olvToast:noop,
     markSettledLocally:noop, load:noop, renderSheet:noop, sheet:{close:noop},
     saleTotal:x=>x.total, olvFormatMoney:String, olvIcon:noop, olvEsc:String,
     box, t:{tabs,label:"3",key:"3"},
     db:{rpc:async(method,data)=>{calls.push([method,data.p_cash,data.p_sale_ids]); return {};}}
   };
-  vm.runInNewContext(html.slice(start,end)+";renderPay(t,box)",context,{timeout:1000});
+  vm.runInNewContext(html.slice(start,end)+";if (typeof splitExpectedTotal !== 'undefined') splitExpectedTotal = expected;renderPay(t,box)",context,{timeout:1000});
   nodes["#pay-allcash"]?.click?.();
   const go = nodes["#pay-go"];
   if (go && !go.disabled) await go.click();
@@ -124,4 +124,28 @@ test("5 — fractional conversion followed by void must not leave extra stock",(
   }
   cancel(d,inv);
   assert.equal(stock(d),150);
+});
+
+test("split checks the selected version even when only the price changed",()=>{
+  const d = pg.db(2), {sale,item} = makeSale(d);
+  const request = (version) => d.run(`select split_table_tabs(${json([{sale_id:sale,items:[{id:item,qty:2,have:5,version}]}])},'${randomUUID()}')`);
+  d.run(`select edit_sale_item('${item}',null,3,'اختبار',5,'${randomUUID()}',1)`);
+  assert.throws(()=>request(1),/جهاز ثاني/);
+  assert.equal(quantities(d),"5");
+  assert.equal(d.admin("select count(*) from split_log"),"0");
+  request(2);
+  assert.equal(quantities(d),"2+3");
+});
+test("split rejects quantities below storage precision with no side effects",()=>{
+  const d = pg.db(2), {sale,item} = makeSale(d);
+  const parts = json([{sale_id:sale,items:[{id:item,qty:0.0005,have:5,version:1}]}]);
+  assert.throws(()=>d.run(`select split_table_tabs(${parts},'${randomUUID()}')`),/كمي/);
+  assert.equal(quantities(d),"5");
+  assert.equal(d.admin("select count(*) from split_log"),"0");
+});
+test("two copies of one tab cannot substitute for two distinct selected tabs",async()=>{
+  assert.deepEqual(await payment([{id:a,total:4},{id:a,total:4}]),[]);
+});
+test("amount change after selecting two tabs cancels checkout",async()=>{
+  assert.deepEqual(await payment([{id:a,total:4},{id:b,total:7}],10),[]);
 });

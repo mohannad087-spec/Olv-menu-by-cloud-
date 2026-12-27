@@ -708,7 +708,7 @@
       const box = document.getElementById("sheet-in");
       if (!t) { sheet.close(); return; }
       let body = "", sub = "", acts = "";
-      if (payKey === k && t.tabs && t.tabs.length) { renderPay(t, box); return; }
+      if (payKey === k && (payIds || t.tabs?.length)) { renderPay(t, box); return; }
       if (moveKey === k && t.tabs && t.tabs.length) { renderMove(t, box); return; }
       if (billKey === k && t.tabs && t.tabs.length) { renderBill(t, box); return; }
       if (voidKey === k && voidItemId && t.tabs && t.tabs.length) { (editMode ? renderEditItem : renderVoidItem)(t, box); return; }
@@ -827,6 +827,7 @@
       return ref;
     }
     function renderSplit(t, box) {
+      let submitting = false;
       const sel = new Map(); // معرّف الصنف ← الكمية المختارة
       const lines = [];
       t.tabs.forEach((s) => liveItems(s).forEach((it) => lines.push({ sale: s.id, it })));
@@ -857,6 +858,7 @@
         go.disabled = !(picked > 0 && picked < all);
       };
       box.querySelector(".split-l").addEventListener("click", (e) => {
+        if (submitting) return;
         const b = e.target.closest("button[data-d]");
         if (!b) return;
         const li = b.closest("li"), i = Number(li.dataset.i);
@@ -867,11 +869,14 @@
         refresh();
       });
       go.addEventListener("click", async () => {
+        if (submitting) return;
+        submitting = true;
         go.disabled = true;
+        const expected = r2(lines.reduce((sum, l, i) => sum + (sel.get(i) || 0) * price(l.it), 0));
         const bySale = new Map();
         lines.forEach((l, i) => {
           const q = sel.get(i) || 0;
-          if (q > 0) { if (!bySale.has(l.sale)) bySale.set(l.sale, []); bySale.get(l.sale).push({ id: l.it.id, qty: q, have: Number(l.it.qty) }); }
+          if (q > 0) { if (!bySale.has(l.sale)) bySale.set(l.sale, []); bySale.get(l.sale).push({ id: l.it.id, qty: q, have: Number(l.it.qty), version: l.it.version ?? null }); }
         });
         const ids = [], splits = [];
         for (const [sale, items] of bySale) {
@@ -883,20 +888,27 @@
         if (splits.length) {
           // كل الحسابات بعملية وحدة وبمرجع ثابت: لو ضاع الرد، نفس الاختيار بيرجّع نفس النتيجة بدل ما يقسّم مرتين
           const ref = splitRef(splits);
-          const { data, error } = await db.rpc("split_table_tabs", { p_splits: splits, p_client_ref: ref });
-          if (error || !Array.isArray(data) || data.length !== splits.length) {
+          let data, error;
+          try { ({ data, error } = await db.rpc("split_table_tabs", { p_splits: splits, p_client_ref: ref })); }
+          catch (err) { error = err; }
+          if (error || !Array.isArray(data) || data.length !== splits.length ||
+              data.some((id) => !cloudId(id) || ids.includes(id)) || new Set(data).size !== data.length) {
             const msg = (error && error.message) || "";
             olvToast(/split_table_tabs/.test(msg) && /function|schema cache/i.test(msg) ? "ميزة التقسيم لسا ما تفعّلت بقاعدة البيانات"
               : !error || /fetch|network|abort|load failed/i.test(msg) ? "ما وصل رد من السيرفر. تأكد من النت، وبعدين اضغط «تابع للدفع» مرة ثانية: ما رح ينقسم مرتين"
               : msg, { type: "danger", icon: "warning", ms: 8000 });
+            submitting = false;
             go.disabled = false; return;
           }
-          localStorage.removeItem(SPLIT_REF_KEY);
+          try { localStorage.removeItem(SPLIT_REF_KEY); } catch (_) { /* التخزين المحلي اختياري */ }
           ids.push(...data);
         }
+        // إذا غادر الكاشير شاشة التقسيم أثناء الطلب، نحدّث البيانات من دون فتح دفعة جديدة.
+        if (!go.isConnected || !sheet.open || splitKey !== t.key) { await load(); return; }
         splitKey = null; payIds = ids; payKey = t.key;
+        splitExpectedTotal = expected;
         await load();
-        renderSheet(t.key);
+        if (sheet.open && openKey === t.key && payIds === ids) renderSheet(t.key);
       });
       refresh();
     }
@@ -1079,17 +1091,22 @@
 
     // ---------- حاسب الطاولة ----------
     let payKey = null;
+    let splitExpectedTotal = null;
+    const cloudId = (id) => typeof id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
     const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
     function renderPay(t, box) {
-      const part = payIds ? t.tabs.filter((x) => payIds.includes(x.id)) : t.tabs;
+      const part = payIds ? (t.tabs || []).filter((x) => payIds.includes(x.id)) : t.tabs;
       const ids = part.map((x) => x.id);
-      // حساب من المختارين ما عاد ظاهر (تسدّد أو انلغى من جهاز ثاني، أو ما وصل بالتحميل): ما بنسدّد جزء بصمت
-      if (payIds && part.length !== payIds.length) {
-        payKey = null; payIds = null;
-        olvToast("واحد من الحسابات المختارة ما عاد ظاهر. ما تسدّد إشي، راجع الطاولة واختار من جديد", { type: "danger", icon: "warning", ms: 8000 });
+      const total = r2(part.reduce((a, x) => a + saleTotal(x), 0));
+      const missing = payIds && (ids.length !== payIds.length || payIds.some((id) => !ids.includes(id)));
+      const invalid = ids.some((id) => !cloudId(id) && !(typeof id === "string" && id.startsWith("local-") && cloudId(id.slice(6))));
+      const changed = payIds && splitExpectedTotal !== null && total !== splitExpectedTotal;
+      if (missing || invalid || new Set(ids).size !== ids.length || changed) {
+        payKey = null; payIds = null; splitExpectedTotal = null;
+        olvToast(changed ? "تغيّر مبلغ الأصناف المختارة. ما تسدّد إشي، راجع الطاولة واختار من جديد" :
+          "تغيّرت الحسابات المختارة. ما تسدّد إشي، راجع الطاولة واختار من جديد", { type: "danger", icon: "warning", ms: 8000 });
         renderSheet(t.key); load(); return;
       }
-      const total = r2(part.reduce((a, x) => a + saleTotal(x), 0));
       if (!ids.length) { payKey = null; payIds = null; renderSheet(t.key); return; }
       box.innerHTML = `
         <div class="sh-head">
@@ -1140,9 +1157,8 @@
         go.disabled = true;
         let error = null;
         // حساب انفتح بدون نت (لسا ما وصل للسحابة) إلو رقم محلي "local-<client_ref>": بنسدّده بالـ client_ref
-        const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-        const cloudIds = ids.filter((x) => UUID.test(String(x)));
-        const refs = ids.map((x) => String(x).replace(/^local-/, "")).filter((x, i) => !UUID.test(String(ids[i])) && UUID.test(x));
+        const cloudIds = ids.filter(cloudId);
+        const refs = ids.filter((x) => !cloudId(x)).map((x) => x.slice(6));
         try {
           await olvWithApproval("discount", async () => {
             const base = { p_cash: num(cash), p_card: num(card), p_discount: num(disc), p_entry_date: olvToday() };

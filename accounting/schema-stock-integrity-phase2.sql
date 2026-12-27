@@ -180,10 +180,13 @@ begin
     if v_item.id is null then
       raise exception 'في صنف مش من هالحساب أو انشطب، حدّث الصفحة';
     end if;
-    if v_el ? 'have' and (v_el->>'have')::numeric <> v_item.qty then
+    if v_el ? 'version' and (v_el->>'version')::integer is distinct from v_item.version then
+      raise exception 'الصنف تعدّل من جهاز ثاني، حدّث الصفحة وراجع السعر والكمية قبل التقسيم';
+    end if;
+    if v_el ? 'have' and (v_el->>'have')::numeric is distinct from v_item.qty then
       raise exception 'الكمية تغيّرت من جهاز ثاني (% صارت %)، حدّث الصفحة', v_item.product_name, trim_scale(v_item.qty);
     end if;
-    if v_qty is null or v_qty <= 0 or v_qty > v_item.qty then
+    if v_qty is null or v_qty <= 0 or v_qty > v_item.qty or round(v_qty, 3) <> v_qty then
       raise exception 'كميّة غير صالحة لـ %', v_item.product_name;
     end if;
     if v_qty = v_item.qty then
@@ -218,7 +221,7 @@ $$;
 
 revoke all on function public._split_one(uuid, jsonb) from public, anon, authenticated;
 
--- عدة حسابات بعملية وحدة (كلها أو ولا واحد). p_splits: [{sale_id, items:[{id, qty, have}]}]
+-- عدة حسابات بعملية وحدة (كلها أو ولا واحد). p_splits: [{sale_id, items:[{id, qty, have, version}]}]
 -- نفس المرجع ونفس البيانات = نفس النتيجة بدون تقسيم جديد. نفس المرجع ببيانات ثانية = رفض
 create or replace function public.split_table_tabs(p_splits jsonb, p_client_ref uuid default null)
 returns uuid[] language plpgsql security definer set search_path to 'public' as $$
