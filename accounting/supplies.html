@@ -171,6 +171,7 @@
   <script defer src="assets/offline-queue.js"></script>
   <script defer src="assets/supabase-client.js"></script>
   <script defer src="assets/finance-calc.js"></script>
+  <script defer src="assets/supply-units.js"></script>
   <script defer src="assets/auth-guard.js"></script>
   <script defer src="assets/layout.js"></script>
   <script defer src="assets/ai-assist.js"></script>
@@ -193,6 +194,7 @@
 
     let supplies = [];
     let suppliers = [];
+    let linkedIds = new Set(); // مستلزمات بتنخصم مع البيع (مربوطة ببطاقة صنف)
     const openCategories = new Set();
 
     async function loadSuppliersSelect() {
@@ -211,9 +213,12 @@
       try {
         let freshSup = new Set();
         if (!(useCache && supplies.length)) {
-          const { data, error } = await window.supabaseClient
-            .from("supplies").select("*").order("category").order("name");
+          const [{ data, error }, links] = await Promise.all([
+            window.supabaseClient.from("supplies").select("*").order("category").order("name"),
+            window.supabaseClient.from("products").select("cup_supply_id").eq("is_active", true).not("cup_supply_id", "is", null).limit(1000),
+          ]);
           if (error) throw error;
+          linkedIds = new Set(((links && links.data) || []).map((p) => p.cup_supply_id));
           supplies = data || [];
           freshSup = supTracker.diff(supplies.map((s) => s.id));
         }
@@ -250,10 +255,13 @@
                 <tbody>
                   ${byCategory[cat].map((s) => {
                     const low = Number(s.current_stock) <= Number(s.low_stock_threshold) && Number(s.low_stock_threshold) > 0;
+                    const warns = olvSupplyWarnings(s, linkedIds.has(s.id));
                     return `
                     <tr data-row-id="${olvEsc(s.id)}">
-                      <td>${olvEsc(s.name)}</td>
-                      <td>${olvEsc(s.unit)}</td>
+                      <td>${olvEsc(s.name)}${warns.length ? `<div class="hint" style="color:var(--danger);margin:4px 0 0;">${olvIcon("warning")} ${warns.map((x) => olvEsc(x.text)).join(" · ")}</div>` : ""}</td>
+                      <td>${olvEsc(s.unit)}${Number(s.pieces_per_unit) > 0 ? ` <small class="hint">(${Number(s.pieces_per_unit)} حبة)</small>` : ""}
+                        <div class="hint" style="margin:4px 0;">${olvHasConversion(s) ? `${olvEsc(s.purchase_unit)} = ${Number(s.purchase_unit_factor)} ${olvEsc(s.unit)}` : ""}</div>
+                        <button type="button" class="btn small" data-conv="${olvEsc(s.id)}">التحويل</button></td>
                       <td class="${low ? "low-stock" : ""}">${s.current_stock}${low ? " " + olvIcon("warning") : ""}</td>
                       <td>
                         <div style="display:flex; gap:6px;">
@@ -300,6 +308,18 @@
             olvToast("تم تعديل الكمية");
           });
         });
+        container.querySelectorAll("button[data-conv]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const s = supplies.find((x) => x.id === btn.dataset.conv); if (!s) return;
+            const patch = await openConversion(s); if (!patch) return;
+            btn.disabled = true;
+            const { error } = await window.supabaseClient.from("supplies").update(patch).eq("id", s.id);
+            btn.disabled = false;
+            if (error) { olvShowError(errBox, error); return; }
+            await loadSupplies();
+            olvToast("انحفظ التحويل. الرصيد ما تغيّر");
+          });
+        });
         container.querySelectorAll("button[data-del]").forEach((btn) => {
           btn.addEventListener("click", () => olvUndoDelete(btn, {
             msg: "انحذف المستلزم",
@@ -310,6 +330,38 @@
       } catch (err) {
         olvShowError(errBox, err);
       }
+    }
+
+    // تحويل وحدة الشراء: بيحفظ المعامل بس، ما بيلمس الرصيد ولا التكلفة (التكلفة بتنحسب من فاتورة الشراء)
+    function openConversion(s) {
+      return new Promise((resolve) => {
+        const back = document.createElement("div");
+        back.className = "olv-modal-backdrop";
+        back.style.cssText = "position:fixed;inset:0;background:rgba(8,7,4,.6);z-index:300;display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto;";
+        const box = document.createElement("div");
+        box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true"); box.setAttribute("aria-labelledby", "cv-title");
+        box.style.cssText = "width:100%;max-width:420px;background:var(--ink-2);border:1px solid var(--hair);border-radius:18px;padding:20px;color:var(--paper);";
+        box.innerHTML = `<h3 id="cv-title" style="margin:0 0 6px;font-size:17px;">تحويل الشراء لـ«${olvEsc(s.name)}»</h3>
+          <div class="hint" style="margin-bottom:12px;">المخزون والبيع بينحسبوا بالـ<b>${olvEsc(s.unit)}</b>. حدد كم ${olvEsc(s.unit)} بالعبوة اللي بتشتريها، وتكلفة الـ${olvEsc(s.unit)} بتنحسب لحالها من فاتورة الشراء.</div>
+          <div class="field"><label for="cv-name">اسم وحدة الشراء</label><input type="text" id="cv-name" maxlength="30" value="${olvEsc(s.purchase_unit || "")}" placeholder="مثال: عبوة"></div>
+          ${olvPiecesCalcHtml(s)}
+          <div class="field"><label for="cv-f">كم ${olvEsc(s.unit)} بوحدة الشراء؟</label><input type="number" id="cv-f" min="0.001" step="any" inputmode="decimal" dir="ltr" value="${olvEsc(s.purchase_unit_factor || "")}"></div>
+          <div class="hint" id="cv-err" role="alert" style="color:var(--danger);min-height:18px;"></div>
+          <div style="display:flex;gap:8px;margin-top:6px;"><button type="button" class="btn gold" id="cv-save" style="flex:1;">حفظ</button><button type="button" class="btn" id="cv-x">إلغاء</button></div>`;
+        back.appendChild(box); document.body.appendChild(back);
+        const done = (v) => { (window.olvDismiss ? olvDismiss(back) : back.remove()); resolve(v); };
+        const f = box.querySelector("#cv-f"), pieces = olvWirePiecesCalc(box, f, s.unit);
+        box.addEventListener("input", () => { box.querySelector("#cv-err").textContent = ""; });
+        box.querySelector("#cv-x").addEventListener("click", () => done(null));
+        back.addEventListener("click", (e) => { if (e.target === back) done(null); });
+        box.querySelector("#cv-save").addEventListener("click", () => {
+          const name = box.querySelector("#cv-name").value.trim(), factor = olvPosNum(f.value), per = pieces();
+          if (!!name !== !!factor) { box.querySelector("#cv-err").textContent = name ? `اكتب كم ${s.unit} بالـ${name}` : "اكتب اسم وحدة الشراء"; return; }
+          if (!name && !per) { box.querySelector("#cv-err").textContent = "ما في إشي للحفظ"; return; }
+          done({ purchase_unit: name || null, purchase_unit_factor: factor, pieces_per_unit: per });
+        });
+        setTimeout(() => box.querySelector("#cv-name").focus(), 50);
+      });
     }
 
     let supTimer = null;

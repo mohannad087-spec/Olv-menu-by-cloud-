@@ -105,6 +105,10 @@
         <p class="dh-note">الرصيد السالب معناه مشتريات مش مسجّلة أو وصفة بتخصم زيادة. سجّل الشراء الناقص أو اعمل جرد من <a class="dh-link" href="inventory.html">المخزون</a>.</p></section>
       <section class="group"><h2 id="t-c"></h2><div id="l-c"></div>
         <p class="dh-note">منتجات انباعت ومالها وصفة، فما بتنخصم مواد وما بتنحسب تكلفتها. اختر من أزرار السطر: «كلفة يدوية» للمنتج الجاهز، «ربط بمادة مخزون» (مثل علبة سفن أب)، «وصفة كاملة» للمنتج المركّب، أو «تجاهل» إذا ما بدك يظهر هون.</p></section>
+      <section class="group"><h2 id="t-e"></h2><div id="l-e"></div>
+        <p class="dh-note">أكواب وورق وعلب بتنخصم مع البيع. البيع ما بيوقف، بس الرصيد والتكلفة بيكونوا غلط لحد ما تصلّحها من <a class="dh-link" href="supplies.html">المستلزمات</a>.</p></section>
+      <section class="group"><h2 id="t-f"></h2><div id="l-f"></div>
+        <p class="dh-note">بيعات أو إلغاءات ما قدر البرنامج يعدّل المخزون معها (آخر 30 يوم). راجع المادة بالجرد.</p></section>
       <section class="group"><h2 id="t-d"></h2><div id="l-d"></div>
         <p class="dh-note">نفس المادة ونفس المورد والتاريخ والكمية والسعر مسجّلين أكتر من مرة (آخر 60 يوم). إذا كان مكرر فعلاً، عدّل الفاتورة من <a class="dh-link" href="purchase-invoices.html">فواتير المشتريات</a>.</p></section>
     </div>
@@ -114,6 +118,7 @@
   <script defer src="assets/offline-queue.js"></script>
   <script defer src="assets/supabase-client.js"></script>
   <script defer src="assets/finance-calc.js"></script>
+  <script defer src="assets/supply-units.js"></script>
   <script defer src="assets/auth-guard.js"></script>
   <script defer src="assets/layout.js"></script>
   <script defer src="assets/notify-sound.js"></script>
@@ -136,6 +141,8 @@
     $("t-b").innerHTML = olvIcon("box") + " رصيد سالب";
     $("t-c").innerHTML = olvIcon("clipboard") + " منتجات مباعة بلا وصفة";
     $("t-d").innerHTML = olvIcon("warning") + " مشتريات يمكن مكررة";
+    $("t-e").innerHTML = olvIcon("box") + " تغليف بده انتباه";
+    $("t-f").innerHTML = olvIcon("warning") + " أخطاء خصم المخزون";
 
     async function all(q) {  // تجاوز حد 1000 صف
       let out = [], from = 0;
@@ -194,6 +201,24 @@
       const b = ings.filter((i) => Number(i.current_stock) < 0).sort((x, y) => Number(x.current_stock) - Number(y.current_stock));
       $("k-b").textContent = b.length; $("k-b-s").textContent = "من " + ings.length + " مادة";
       list("l-b", b, b.length, (i) => row(i.name, +Number(i.current_stock).toFixed(2) + " " + esc(i.unit || ""), "", true));
+
+      // هـ) المستلزمات: سالب / بدون تكلفة / بدون معامل تحويل. و) أخطاء الخصم. لحالهم حتى ما يوقفوا باقي الصفحة
+      try {
+        const [sup, links] = await Promise.all([
+          all(() => db.from("supplies").select("*").order("id")),
+          all(() => db.from("products").select("id,cup_supply_id").eq("is_active", true).not("cup_supply_id", "is", null).order("id")),
+        ]);
+        const uses = new Map();
+        links.forEach((p) => uses.set(p.cup_supply_id, (uses.get(p.cup_supply_id) || 0) + 1));
+        const bad = sup.map((s) => ({ s, w: olvSupplyWarnings(s, uses.has(s.id)) })).filter((x) => x.w.length)
+          .sort((x, y) => (uses.get(y.s.id) || 0) - (uses.get(x.s.id) || 0));
+        list("l-e", bad, bad.length, ({ s, w }) => row(s.name, +Number(s.current_stock).toFixed(2) + " " + esc(s.unit || ""), w.map((x) => esc(x.text)).join(" · "), true));
+      } catch (e) { $("l-e").textContent = "ما قدرت أحمّل المستلزمات: " + (e.message || e); }
+      {
+        const { data: se, error: seErr } = await db.from("stock_errors").select("at,item_name,detail").gte("at", since(30) + "T00:00:00Z").order("at", { ascending: false }).limit(200);
+        if (seErr) $("l-f").textContent = "سجل الأخطاء لسا ما تفعّل بقاعدة البيانات";
+        else list("l-f", se || [], (se || []).length, (r) => row(r.item_name || "صنف", esc(new Date(r.at).toLocaleDateString("en-GB")), esc(r.detail), true));
+      }
 
       // ج) مبيعات بلا وصفة — مع خيارات مباشرة بكل سطر
       let ignored = new Set();

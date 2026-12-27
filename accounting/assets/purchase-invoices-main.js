@@ -95,7 +95,7 @@
       // كل الطلبات مع بعض (المواد، الكتالوج، الأسماء البديلة، الباركودات) بدل وحدة ورا وحدة
       const [{ data: ing, error: e1 }, { data: sup, error: e2 }, , cat, al, bc] = await Promise.all([
         window.supabaseClient.from("ingredients").select("id, name, unit, unit_price, current_stock, purchase_unit, purchase_unit_factor, menu_enabled, menu_price, menu_price_auto, menu_cat").order("name"),
-        window.supabaseClient.from("supplies").select("id, name, unit, unit_price, current_stock, purchase_unit, purchase_unit_factor").order("name"),
+        window.supabaseClient.from("supplies").select("*").order("name"),
         window.supabaseClient.from("app_settings").select("value").eq("key", "menu_markup_pct").maybeSingle().then((r) => { const v = r.data && Number(r.data.value); if (Number.isFinite(v)) menuMarkup = v; }, () => {}),
         olvCatalogFind().catch(() => null),
         window.supabaseClient.from("app_settings").select("value").eq("key", "invoice_item_aliases").maybeSingle().then((r) => r, () => ({ data: null })),
@@ -186,7 +186,10 @@
       const cur = Number(it.current_stock) || 0;
       const add = stockQtyOf(line, it) + bonusOf(line);
       const after = add > 0 ? ` ← بعد هالفاتورة <b>${fmtQ(cur + add)}</b>` : "";
-      return `<div class="pi-stock">📦 بالمخزن هسا: <b>${fmtQ(cur)}</b> ${olvEsc(it.unit)}${after}</div>`;
+      // مستلزم وحدته «طقم» وما إله معامل: لو انكتبت الكمية بالكيلو أو بالعبوة بيطلع الرصيد والتكلفة غلط
+      const warn = it.kind === "supply" && olvIsSetUnit(it) && !olvHasConversion(it)
+        ? `<div class="pi-warn bad">الكمية هون بالـ${olvEsc(it.unit)}. إذا بتشتريه عبوة أو بالكيلو، اختر «＋ وحدة شراء» وحدد كم ${olvEsc(it.unit)} فيها قبل ما تحفظ</div>` : "";
+      return `<div class="pi-stock">📦 بالمخزن هسا: <b>${fmtQ(cur)}</b> ${olvEsc(it.unit)}${after}</div>${warn}`;
     }
     function bonusHtml(line, it) {
       if (!it) return "";
@@ -624,7 +627,7 @@
           const before = factorOf(line, it);
           const table = it.kind === "ingredient" ? "ingredients" : "supplies";
           const { error } = await window.supabaseClient.from(table)
-            .update({ purchase_unit: res.name, purchase_unit_factor: res.factor }).eq("id", it.id);
+            .update({ purchase_unit: res.name, purchase_unit_factor: res.factor, ...(res.pieces ? { pieces_per_unit: res.pieces } : {}) }).eq("id", it.id);
           if (error) { olvShowError(document.getElementById("err"), error); return; }
           await loadItems();
           const fresh = itemOf(line);
@@ -855,6 +858,7 @@
           </div>
           <div class="field"><label>اسم وحدة الشراء</label><input type="text" id="ud-name" maxlength="30" value="${olvEsc(it.purchase_unit || "")}" placeholder="مثال: كرتونة"></div>
           <div class="field"><label>كم ${olvEsc(it.unit)} بالـ<span id="ud-name-l">${olvEsc(it.purchase_unit || "وحدة")}</span> الواحدة؟</label><input type="number" id="ud-factor" min="0.001" step="any" dir="ltr" value="${olvEsc(it.purchase_unit_factor || "")}" placeholder="مثال: 12"></div>
+          ${it.kind === "supply" ? olvPiecesCalcHtml(it) : ""}
           <div class="pi-warn bad" id="ud-err" style="min-height:16px;"></div>
           <div style="display:flex; gap:8px; margin-top:6px; flex-wrap:wrap;">
             <button type="button" class="btn gold" id="ud-save" style="flex:1;">حفظ واستخدامها</button>
@@ -865,6 +869,7 @@
         const done = (v) => { (window.olvDismiss ? olvDismiss(back) : back.remove()); resolve(v); };
         const nameEl = box.querySelector("#ud-name"), facEl = box.querySelector("#ud-factor");
         const clearErr = () => { box.querySelector("#ud-err").textContent = ""; };
+        const pieces = olvWirePiecesCalc(box, facEl, it.unit);
         nameEl.addEventListener("input", () => { clearErr(); box.querySelector("#ud-name-l").textContent = nameEl.value.trim() || "وحدة"; });
         facEl.addEventListener("input", clearErr);
         box.querySelectorAll("#ud-chips button").forEach((b) => b.addEventListener("click", () => {
@@ -878,7 +883,7 @@
           const name = nameEl.value.trim(); const factor = Number(facEl.value);
           if (!name) { box.querySelector("#ud-err").textContent = "اكتب اسم الوحدة (مثال: كرتونة)"; return; }
           if (!(factor > 0)) { box.querySelector("#ud-err").textContent = "اكتب كم " + it.unit + " بالوحدة (رقم أكبر من صفر)"; return; }
-          done({ name, factor });
+          done({ name, factor, pieces: pieces() });
         });
         setTimeout(() => nameEl.focus(), 50);
       });

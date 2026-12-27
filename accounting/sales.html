@@ -1299,7 +1299,8 @@
           const reason = askReason("سبب التعديل (إلزامي، 3 أحرف على الأقل):");
           if (!reason) return;
           btn.disabled = true;
-          const { error } = await window.supabaseClient.rpc("edit_sale_item", { p_sale_item_id: it.id, p_new_qty: qty, p_new_unit_price: price, p_reason: reason });
+          const { error } = await window.supabaseClient.rpc("edit_sale_item", { p_sale_item_id: it.id, p_new_qty: qty, p_new_unit_price: price, p_reason: reason,
+            p_expected_qty: Number(it.qty), p_client_ref: crypto.randomUUID ? crypto.randomUUID() : null });
           if (error) { olvShowError(errBox, error); btn.disabled = false; return; }
           delete editCache[r.id];
           olvToast("انعدّل الصنف وتعدّل المخزون والإجمالي", { type: "info" });
