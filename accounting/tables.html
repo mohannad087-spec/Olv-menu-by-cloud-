@@ -1083,6 +1083,12 @@
     function renderPay(t, box) {
       const part = payIds ? t.tabs.filter((x) => payIds.includes(x.id)) : t.tabs;
       const ids = part.map((x) => x.id);
+      // حساب من المختارين ما عاد ظاهر (تسدّد أو انلغى من جهاز ثاني، أو ما وصل بالتحميل): ما بنسدّد جزء بصمت
+      if (payIds && part.length !== payIds.length) {
+        payKey = null; payIds = null;
+        olvToast("واحد من الحسابات المختارة ما عاد ظاهر. ما تسدّد إشي، راجع الطاولة واختار من جديد", { type: "danger", icon: "warning", ms: 8000 });
+        renderSheet(t.key); load(); return;
+      }
       const total = r2(part.reduce((a, x) => a + saleTotal(x), 0));
       if (!ids.length) { payKey = null; payIds = null; renderSheet(t.key); return; }
       box.innerHTML = `
@@ -1581,10 +1587,18 @@
     window.addEventListener("online", () => load());
     window.addEventListener("olv-offline-queue-change", () => { if (!loading) load(); });
 
-    let loading = false, again = false;
-    async function load() {
-      if (loading) { again = true; return; }
-      loading = true; again = false;
+    let loading = false, again = false, loadRun = null;
+    // اللي بينادي await load() وفي تحميل شغّال لازم يستنى لحد ما توصل البيانات الأحدث
+    function load() {
+      if (loading) { again = true; return loadRun; }
+      loading = true;
+      loadRun = (async () => {
+        try { do { again = false; await loadOnce(); } while (again); }
+        finally { loading = false; }
+      })();
+      return loadRun;
+    }
+    async function loadOnce() {
       try {
         const since = new Date(Date.now() - WINDOW_H * 3600000).toISOString();
         const resFrom = new Date(); resFrom.setHours(0, 0, 0, 0); resFrom.setDate(resFrom.getDate() - 1);
@@ -1645,9 +1659,6 @@
         console.warn("تحميل الطاولات فشل:", err);
         const net = (typeof olvIsNetworkError === "function" && olvIsNetworkError(err)) || err.name === "AbortError" || err.emptyReply;
         await loadFromCache(err, net ? "net" : "err");
-      } finally {
-        loading = false;
-        if (again) load();
       }
     }
 

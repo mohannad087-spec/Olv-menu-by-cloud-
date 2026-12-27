@@ -522,6 +522,7 @@ end;
 $function$;
 
 drop function if exists public._merge_stock_documents(text, uuid, uuid, numeric, text, text, text);
+drop function if exists public._merge_check_precision(text, uuid, numeric);
 
 notify pgrst, 'reload schema';
 commit;

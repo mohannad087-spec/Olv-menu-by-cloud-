@@ -46,10 +46,12 @@ export function startPg() {
   return {
     // قاعدة جديدة لكل اختبار. 0 = قبل أي إصلاح، 1 = المرحلة الأولى (القاعدة الحية هلأ)، 2 = مع المرحلة الثانية
     db(level = 2) {
+      const lvl = Number(level === true ? 2 : level);
       const name = "t" + ++n;
-      raw("postgres", `create database ${name} template ${["base", "fixed", "phase2"][Number(level === true ? 2 : level)]}`);
+      raw("postgres", `create database ${name} template ${["base", "fixed", "phase2"][lvl]}`);
       return {
         name,
+        level: lvl,
         admin: (sql) => raw(name, sql),
         run: (sql, uid = OWNER) => raw(name, as(uid) + sql),
         // اتصال ثاني بنفس الوقت

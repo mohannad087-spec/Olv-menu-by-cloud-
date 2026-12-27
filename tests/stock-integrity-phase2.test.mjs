@@ -37,7 +37,7 @@ function books(d) {
   assert.equal(bad, "");
 }
 
-const split = (d, sale, item, q) => d.run(`select split_table_tab('${sale}', ${j([{ id: item, qty: q }])})`);
+const split = (d, sale, item, q) => d.run(`select split_table_tab('${sale}', ${j([{ id: item, qty: q }])}${d.level >= 2 ? ", gen_random_uuid()" : ""})`);
 const voidItem = (d, i) => d.run(`select void_sale_item('${i}', 'اختبار')`);
 const voidSale = (d, i) => d.run(`select void_sale('${i}', 'اختبار')`);
 const BAG = id(103), SPARE = id(109);
@@ -46,7 +46,7 @@ const one = (sale, item, qty, have) => ({ sale_id: sale, items: [{ id: item, qty
 const qtys = (d) => d.admin("select string_agg(trim_scale(qty)::text, '+' order by qty) from sale_items where status='completed'");
 const version = (d, i) => Number(d.admin(`select version from sale_items where id='${i}'`));
 const n = (v) => (v == null ? "null" : v);
-const edit = (d, item, q, price, { ver = null, exp = null, ref = null } = {}) =>
+const edit = (d, item, q, price, { ver = d.level >= 2 ? version(d, item) : null, exp = null, ref = null } = {}) =>
   d.run(`select edit_sale_item('${item}', ${n(q)}, ${n(price)}, 'اختبار', ${n(exp)}, ${ref ? `'${ref}'` : "null"}, ${n(ver)})`);
 const line = (d, i) => d.admin(`select trim_scale(qty)||'x'||trim_scale(unit_price) from sale_items where id='${i}'`);
 const buy = (d, lines) => d.run(`select record_purchase_invoice('${id("0f1")}', null, current_date, 0, null, null, ${j(lines)})`);
@@ -325,7 +325,7 @@ T("(17) الترحيل والرجوع وإعادة التطبيق", () => {
   d.admin(down); d.admin(down);
   assert.equal(sig(d), sig(pg.db(1)));
   assert.equal(d.admin("select (select string_agg(current_stock::text, ',' order by id) from supplies)||(select count(*) from stock_movements)"), before);
-  split(d, s, l.id, 1); d.run(`select tab_reduce_item('${l.id}', 3, 'اختبار', 4)`, STAFF); assert.equal(sup(d), 96);
+  d.run(`select split_table_tab('${s}', ${j([{ id: l.id, qty: 1 }])})`); d.run(`select tab_reduce_item('${l.id}', 3, 'اختبار', 4)`, STAFF); assert.equal(sup(d), 96);
   d.admin(up); d.admin(up);
   assert.equal(sig(d), sig(pg.db()));
   splitN(d, [one(s, l.id, 1, 3)]); voidSale(d, s); books(d);

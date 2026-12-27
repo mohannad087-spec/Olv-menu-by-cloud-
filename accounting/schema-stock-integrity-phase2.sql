@@ -231,6 +231,8 @@ begin
   if jsonb_typeof(p_splits) is distinct from 'array' or jsonb_array_length(p_splits) = 0 then
     raise exception 'اختار الأصناف اللي بدك تفصلها';
   end if;
+  -- صفحة قديمة (أو عملية قديمة بالطابور) بتبعت بلا مرجع: إعادتها بتقسّم مرتين، فبنرفضها
+  if p_client_ref is null then raise exception 'نسخة الصفحة قديمة: حدّث الصفحة وأعد التقسيم'; end if;
   if p_client_ref is not null then
     perform pg_advisory_xact_lock(hashtextextended(p_client_ref::text, 0));
     select request, result into v_log from public.split_log where client_ref = p_client_ref;
@@ -298,6 +300,8 @@ begin
   if v_sale.status is distinct from 'completed' then raise exception 'الطلب ملغى — ما بينعدّل'; end if;
   if not coalesce(v_sale.tab_open, false) then raise exception 'الحساب انسدّد — التعديل لحساب الطاولة المفتوح بس'; end if;
   if v_item.status = 'voided' then raise exception 'الصنف ملغى — ما بينعدّل'; end if;
+  -- بلا رقم نسخة ما في طريقة نعرف إذا الشاشة قديمة، وممكن ترجّع سعر أو كمية قديمة
+  if p_expected_version is null then raise exception 'نسخة الصفحة قديمة: حدّث الصفحة وأعد التعديل'; end if;
   if p_expected_version is not null and p_expected_version <> v_item.version then
     raise exception 'الصنف تعدّل من جهاز ثاني (الكمية % والسعر %)، حدّث الصفحة وأعد التعديل', trim_scale(v_item.qty), v_item.unit_price;
   end if;
@@ -373,6 +377,8 @@ begin
   end if;
   if v_sale.status = 'voided' then raise exception 'الطلب ملغى — ما بينعدّل'; end if;
   if v_item.status = 'voided' then raise exception 'الصنف ملغى — ما بينعدّل'; end if;
+  -- بلا رقم نسخة ما في طريقة نعرف إذا الشاشة قديمة، وممكن ترجّع سعر أو كمية قديمة
+  if p_expected_version is null then raise exception 'نسخة الصفحة قديمة: حدّث الصفحة وأعد التعديل'; end if;
   if p_expected_version is not null and p_expected_version <> v_item.version then
     raise exception 'الصنف تعدّل من جهاز ثاني (الكمية % والسعر %)، حدّث الصفحة وأعد التعديل', trim_scale(v_item.qty), v_item.unit_price;
   end if;
@@ -465,6 +471,28 @@ end $$;
 revoke all on function public._merge_stock_documents(text, uuid, uuid, numeric, text, text, text) from public, anon, authenticated;
 
 
+-- الدمج بمعامل بيطلّع أكثر من 3 منازل بيخلي الإلغاء بعده يطلع غلط (150.0005 بدل 150)، فبنرفضه قبل ما نلمس إشي
+create or replace function public._merge_check_precision(p_kind text, p_from uuid, p_rate numeric)
+returns void language plpgsql security definer set search_path to 'public' as $$
+begin
+  if p_rate = 1 then return; end if;
+  if exists (
+    select 1 from (
+      select current_stock q from public.supplies where p_kind = 'supply' and id = p_from
+      union all select current_stock from public.ingredients where p_kind = 'ingredient' and id = p_from
+      union all select quantity * stock_factor from public.purchases where case when p_kind = 'supply' then supply_id else ingredient_id end = p_from
+      union all select delta from public.stock_movements where item_kind = p_kind and item_id = p_from
+      union all select net_qty from public.sale_item_stock where item_kind = p_kind and item_id = p_from
+      union all select qty_per_unit from public.sale_item_stock where item_kind = p_kind and item_id = p_from
+      union all select (l->>'qty')::numeric from public.purchase_returns r, jsonb_array_elements(r.lines) l
+                 where l->>'kind' = p_kind and l->>'item_id' = p_from::text
+    ) x where round(q * p_rate, 3) <> q * p_rate
+  ) then
+    raise exception 'ما بقدر أدمج بمعامل %: في كمية بتضيع بالتقريب (أكثر من 3 منازل). ما تغيّر إشي', trim_scale(p_rate);
+  end if;
+end $$;
+revoke all on function public._merge_check_precision(text, uuid, numeric) from public, anon, authenticated;
+
 CREATE OR REPLACE FUNCTION public.merge_supplies(p_from uuid, p_into uuid, p_rate numeric DEFAULT 1)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -484,6 +512,7 @@ begin
   if exists (select 1 from public.products where cup_supply_id = p_from and round(supply_qty * p_rate, 3) <> supply_qty * p_rate) then
     raise exception 'ما بقدر أدمج بمعامل %: كمية استهلاك أحد الأصناف بتطلع كسر غير دقيق', trim_scale(p_rate);
   end if;
+  perform public._merge_check_precision('supply', p_from, p_rate);
   v_moved := round(coalesce(f.current_stock, 0) * p_rate, 3);
   perform set_config('olv.supply_merge', '1', true);
   update public.products set cup_supply_id = p_into, supply_qty = supply_qty * p_rate where cup_supply_id = p_from;
@@ -536,6 +565,7 @@ begin
              where round(q * p_rate, 3) <> q * p_rate or (q > 0 and q * p_rate = 0)) then
     raise exception 'ما بقدر أدمج بمعامل %: كمية مادة بإحدى الوصفات بتضيع بالتقريب (3 منازل)', trim_scale(p_rate);
   end if;
+  perform public._merge_check_precision('ingredient', p_from, p_rate);
   v_moved := round(coalesce(f.current_stock, 0) * p_rate, 3);
   for r in select * from public.product_ingredients where ingredient_id = p_from loop
     if exists (select 1 from public.product_ingredients where product_id = r.product_id and ingredient_id = p_into) then
@@ -658,7 +688,9 @@ AS $function$
 declare r record; v_name text; v_after numeric; v_kind text; v_id uuid;
 begin
   if new.status = 'voided' and old.status is distinct from 'voided' then
-    for r in select * from public.purchases where invoice_id = new.id loop
+    for r in select ingredient_id, supply_id, quantity * stock_factor as q,
+                    sum(quantity * stock_factor) over (partition by ingredient_id, supply_id order by id) as cum
+               from public.purchases where invoice_id = new.id order by id loop
       if r.ingredient_id is not null then
         v_kind := 'ingredient'; v_id := r.ingredient_id;
         select name, current_stock into v_name, v_after from public.ingredients where id = v_id;
@@ -669,7 +701,7 @@ begin
       if v_name is null then continue; end if;
       -- الإلغاء بينقص الرصيد بعد هالتريجر بنفس العملية، فنحسب الرصيد بعد الإنقاص
       insert into public.stock_movements (item_kind, item_id, item_name, delta, stock_after, reason, note)
-      values (v_kind, v_id, v_name, -r.quantity * r.stock_factor, v_after - r.quantity * r.stock_factor, 'purchase', 'إلغاء فاتورة شراء #' || coalesce(new.doc_no::text, ''));
+      values (v_kind, v_id, v_name, -r.q, v_after - r.cum, 'purchase', 'إلغاء فاتورة شراء #' || coalesce(new.doc_no::text, ''));
     end loop;
   end if;
   return new;
