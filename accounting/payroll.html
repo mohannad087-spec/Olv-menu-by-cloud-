@@ -793,8 +793,8 @@
           const minFrom = previewRows.reduce((m, r) => (r.from < m ? r.from : m), range.to);
           if (previewRows.length && minFrom <= range.to) {
             const b = olvWorkRangeBounds(minFrom, range.to);
-            const { data: pts, error: otErr } = await window.supabaseClient.from("employee_punches").select("id, profile_id, punched_at")
-              .in("profile_id", previewRows.map((x) => x.profileId)).neq("source", "excluded").gte("punched_at", b.gte).lt("punched_at", b.lt).order("punched_at");
+            const { data: pts, error: otErr } = await olvFetchAll(() => window.supabaseClient.from("employee_punches").select("id, profile_id, punched_at")
+              .in("profile_id", previewRows.map((x) => x.profileId)).neq("source", "excluded").gte("punched_at", b.gte).lt("punched_at", b.lt).order("punched_at").order("id"));
             if (otErr) throw otErr;
             const startOfRow = new Map(previewRows.map((r) => [r.profileId, r.from]));
             olvComputeShifts(pts || []).forEach((sh) => {
