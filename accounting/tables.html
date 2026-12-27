@@ -956,6 +956,9 @@
       if (!item || Number(item.qty) < 2) { voidKey = null; voidItemId = null; editMode = false; renderSheet(t.key); return; }
       const REASONS = ["الزبون قلّل الكمية", "غلط بالطلب", "تأخر الطلب"];
       let reason = "", qty = Number(item.qty) - 1;
+      const seen = Number(item.qty); // الكمية اللي شافها هالجهاز: لو جهاز ثاني غيّرها السيرفر بيرفض
+      // معرّف واحد للعملية: ضغطة ثانية أو إعادة إرسال بعد انقطاع ما بتنقص الكمية مرتين
+      const ref = crypto.randomUUID ? crypto.randomUUID() : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (Number(c) ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (Number(c) / 4)))).toString(16));
       const draw = () => {
         box.innerHTML = `
           <div class="sh-head">
@@ -983,14 +986,16 @@
         inp.addEventListener("input", () => { reason = inp.value; go.disabled = reason.trim().length < 3; box.querySelectorAll("[data-r]").forEach((x) => x.classList.remove("go")); });
         olvHoldConfirm(go, async () => {
           go.disabled = true;
-          const { error } = await db.rpc("tab_reduce_item", { p_sale_item_id: voidItemId, p_new_qty: qty, p_reason: reason.trim() });
+          const { data, error } = await db.rpc("tab_reduce_item", { p_sale_item_id: item.id, p_new_qty: qty, p_reason: reason.trim(), p_expected_qty: seen, p_client_ref: ref });
           if (error) {
             olvToast(/tab_reduce_item/.test(error.message || "") && /function|schema cache/i.test(error.message || "")
               ? "ميزة تعديل الكمية لسا ما تفعّلت بقاعدة البيانات" : error.message, { type: "danger", icon: "warning", ms: 6000 });
             go.disabled = false; return;
           }
           voidKey = null; voidItemId = null; editMode = false;
-          olvToast(`انعدّلت الكمية لـ ${qty}`, { type: "ok", icon: "check", ms: 4000 });
+          // بدون رد من السيرفر = العملية بالطابور لسا (النت مقطوع)
+          if (data && data.qty != null) olvToast(`انعدّلت الكمية لـ ${Number(data.qty)}`, { type: "ok", icon: "check", ms: 4000 });
+          else olvToast("النت مقطوع: التعديل محفوظ على هالجهاز وبينرفع لما يرجع النت", { type: "gold", icon: "warning", ms: 7000 });
           await load();
           if (sheet.open && openKey) renderSheet(openKey);
         }, { hint: "اضغط مطوّلاً لتأكيد التعديل" });
