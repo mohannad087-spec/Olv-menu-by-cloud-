@@ -168,25 +168,18 @@
     let period = "30", seq = 0, base = null;
 
     async function loadBase() {
-      const [ings, pis, prods] = await Promise.all([
+      const [ings, pis, prods, sups] = await Promise.all([
         all(() => db.from("ingredients").select("id,name,unit,unit_price").order("id")),
         all(() => db.from("product_ingredients").select("product_id,ingredient_id,quantity").order("id")),
-        all(() => db.from("products").select("id,name,price,cost_manual").order("id")),
+        all(() => db.from("products").select("*").order("id")),
+        all(() => db.from("supplies").select("id,name,unit_price").order("id")),
       ]);
       const ing = new Map(ings.map((i) => [i.id, i]));
       const lines = new Map();
       pis.forEach((l) => (lines.get(l.product_id) || lines.set(l.product_id, []).get(l.product_id)).push(l));
-      // تكلفة الوحدة: اليدوية إذا انكتبت، وإلا من الوصفة (نفس منطق بطاقة المادة). null = غير معروفة
+      // تكلفة الوحدة بنفس منطق كل الشاشات؛ الناقص (سعر مادة أو تغليف) = غير معروفة
       const cost = new Map();
-      prods.forEach((p) => {
-        const man = Number(p.cost_manual);
-        if (man > 0) { cost.set(p.id, man); return; }
-        const ls = lines.get(p.id) || [];
-        if (!ls.length) return;
-        let c = 0, complete = true;
-        ls.forEach((l) => { const up = Number((ing.get(l.ingredient_id) || {}).unit_price) || 0; if (!(up > 0)) complete = false; c += (Number(l.quantity) || 0) * up; });
-        if (complete && c > 0) cost.set(p.id, c);
-      });
+      olvProductCosts({ products: prods, lines: pis, ingredients: ings, supplies: sups }).forEach((c, id) => { if (c.complete && c.cost > 0) cost.set(id, c.cost); });
       base = { ing, lines, cost };
     }
 

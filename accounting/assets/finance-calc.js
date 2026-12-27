@@ -108,6 +108,38 @@ function olvSoldByProduct(lines) {
   return byP;
 }
 
+// تكلفة وحدة كل صنف: منطق واحد لكل الشاشات والتقارير.
+// اليدوية بتغلب؛ ولو صاحب المحل حدّد إنها «بدون تغليف» (cost_manual_has_pack=false) بينضاف التغليف مرة وحدة.
+// المحسوبة = الوصفة (كمية × سعر المادة) + المستلزم المربوط (supply_qty × سعر وحدته) حسب معرّفه، مش اسمه.
+// سعر ناقص ما بينحسب صفر بصمت: complete=false والأسماء بـ missing. صنف بدون وصفة ولا تكلفة يدوية مش بالخريطة.
+function olvProductCosts({ products, lines, ingredients, supplies }) {
+  const ing = new Map((ingredients || []).map((i) => [i.id, i]));
+  const sup = new Map((supplies || []).map((s) => [s.id, s]));
+  const byP = new Map();
+  (lines || []).forEach((l) => { if (!byP.has(l.product_id)) byP.set(l.product_id, []); byP.get(l.product_id).push(l); });
+  const out = new Map();
+  (products || []).forEach((p) => {
+    const man = Number(p.cost_manual) > 0 ? Number(p.cost_manual) : 0;
+    const recipe = byP.get(p.id) || [];
+    if (!man && !recipe.length) return;
+    const missing = [];
+    const price = (item, fallback) => {
+      const u = Number((item || {}).unit_price) || 0;
+      if (!(u > 0)) missing.push((item && item.name) || fallback);
+      return u;
+    };
+    let pack = 0;
+    if (p.cup_supply_id && (!man || p.cost_manual_has_pack === false)) {
+      const qty = p.supply_qty == null ? 1 : Number(p.supply_qty);
+      pack = qty * price(sup.get(p.cup_supply_id), "المستلزم");
+    }
+    const base = man || recipe.reduce((t, l) => t + (Number(l.quantity) || 0) * price(ing.get(l.ingredient_id), "مادة"), 0);
+    out.set(p.id, { cost: base + pack, pack, complete: !missing.length, missing, hasRecipe: true,
+      src: man ? "manual" : p.cost_source === "ai" ? "ai" : "recipe" });
+  });
+  return out;
+}
+
 // هامش كل صنف: الإيراد الحقيقي (سعر البيع وقت العملية + الإضافات) − تكلفة الوصفة التقديرية. الأصناف الملغاة فرادى بتنتجاهل.
 // costById: Map(product_id -> {cost, complete?}) . صنف بدون وصفة تكلفته صفر وhasRecipe=false.
 // complete=false يعني الوصفة فيها مادة بدون سعر (التكلفة ناقصة فالهامش أعلى من الحقيقي): ما بنعتبره صنف مكتمل البيانات.
@@ -415,6 +447,6 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     olvSaleTotal, olvStaffAcct, olvIsMeal, olvSummarizeSales, olvItemSaleLines, olvItemMonthly, olvWeekStart, olvDayNet, olvDrawerTotal, olvCombineExpensesPaid,
     OLV_WEEKLY_BONUS, olvCountFridays, olvBonusWeeks, olvWeeklyBonus, olvCapCut, olvCappedHours, olvPayrollRow, olvPayrollCarry, olvRound2, olvReconcileHours, OLV_RECON_FROM,
-    OLV_LATE_MAX_MIN, OLV_LATE_FROM, OLV_LATE_GRACE_MIN, olvLateBillable, olvBonusWeeksWorked, olvLateDeduction, olvLatePlan, olvLateStatement,
+    olvProductCosts, olvSoldByProduct, olvProfitability, OLV_LATE_MAX_MIN, OLV_LATE_FROM, OLV_LATE_GRACE_MIN, olvLateBillable, olvBonusWeeksWorked, olvLateDeduction, olvLatePlan, olvLateStatement,
   };
 }

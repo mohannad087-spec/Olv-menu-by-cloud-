@@ -332,7 +332,9 @@ async function olvBrainLoadDays(db, today) {
 async function olvBrainLoadPrices(db, today) {
   const from3 = olvBShift(today, -2) + "T00:00:00Z";
   const ok = (r) => { if (r.error) throw r.error; return r.data || []; };
-  const COLS = "id, ingredient_id, supply_id, item_name, unit, quantity, unit_price, supplier_id, created_at";
+  const COLS = "*";
+  // بعد دمج مادتين: الكمية والسعر بوحدة المخزون الحالية (stock_factor) حتى ما يطلع تنبيه غلاء كاذب
+  const conv = (p) => { const f = Number(p.stock_factor) || 1; return f === 1 ? p : { ...p, unit: p.stock_unit || p.unit, quantity: Number(p.quantity) * f, unit_price: Number(p.unit_price) / f }; };
   const recent = ok(await db.from("purchases").select(COLS).gte("created_at", from3).limit(500));
   const ids = [...new Set(recent.map((p) => p.ingredient_id).filter(Boolean))];
   const sids = [...new Set(recent.map((p) => p.supply_id).filter(Boolean))];
@@ -341,7 +343,7 @@ async function olvBrainLoadPrices(db, today) {
     ids.length ? db.from("purchases").select(COLS).in("ingredient_id", ids.slice(0, 150)).gte("created_at", since).limit(3000).then(ok) : [],
     sids.length ? db.from("purchases").select(COLS).in("supply_id", sids.slice(0, 150)).gte("created_at", since).limit(3000).then(ok) : [],
   ]);
-  return { recent, history: [...h1, ...h2] };
+  return { recent: recent.map(conv), history: [...h1, ...h2].map(conv) };
 }
 async function olvBrainLoadStock(db) {
   const ok = (r) => { if (r.error) throw r.error; return r.data || []; };

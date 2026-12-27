@@ -1356,7 +1356,7 @@
       if (error) { olvShowError(document.getElementById("err"), error); return; }
       const copied = (data || []).map((p) => newLine({
         itemKey: p.ingredient_id ? "ingredient:" + p.ingredient_id : p.supply_id ? "supply:" + p.supply_id : null,
-        qty: String(p.quantity), price: String(p.unit_price),
+        qty: String(Math.round(Number(p.quantity) * (Number(p.stock_factor) || 1) * 1000) / 1000), price: String(Math.round(Number(p.unit_price) / (Number(p.stock_factor) || 1) * 1e8) / 1e8),
       })).filter((l) => l.itemKey && itemOf(l));
       if (!copied.length) { olvShowError(document.getElementById("err"), new Error("ما لقيت أصناف صالحة بهالفاتورة")); return; }
       lines = lines.filter((l) => itemOf(l) || l.qty || l.price).concat(copied);
@@ -1776,6 +1776,7 @@
           // بونص: الكمية = المشتراة + المجانية، والسعر = المدفوع ÷ الكمية (بدقة عالية حتى يضل إجمالي السطر نفسه بالضبط)
           if (bonus <= 0 && lineDiscOf(l) > 0 && o.qty > 0) o.unit_price = Math.round(lineTotal(l) / o.qty * 1e8) / 1e8;
           if (bonus > 0) { o.qty = Math.round((Number(l.qty) * f + bonus) * 1000) / 1000; o.unit_price = Math.round(lineTotal(l) / o.qty * 1e8) / 1e8; }
+          if (l.converted) o.converted = true; // الكمية بوحدة المخزون الجديدة (بعد دمج)
           if (l.tax !== "" && l.tax != null && Number.isFinite(Number(l.tax))) o.tax_rate = lineRate(l, 0);
           return o;
         });
@@ -2414,8 +2415,9 @@
       if (error) throw error;
       const newLines = (data || []).map((p) => {
         const key = p.ingredient_id ? "ingredient:" + p.ingredient_id : p.supply_id ? "supply:" + p.supply_id : null;
-        const price = p.list_price != null ? Number(p.list_price) : Number(p.unit_price);
-        return newLine({ itemKey: key && items.some((i) => i.kind + ":" + i.id === key) ? key : null, typed: p.item_name, unmatchedName: (key && items.some((i) => i.kind + ":" + i.id === key)) ? "" : p.item_name, unitMode: "stock", qty: String(Number(p.quantity)), price: String(price), tax: p.line_tax_rate != null ? String(Number(p.line_tax_rate)) : "" });
+        const f = Number(p.stock_factor) > 0 ? Number(p.stock_factor) : 1;
+        const price = (p.list_price != null ? Number(p.list_price) : Number(p.unit_price)) / f;
+        return Object.assign(newLine({ itemKey: key && items.some((i) => i.kind + ":" + i.id === key) ? key : null, typed: p.item_name, unmatchedName: (key && items.some((i) => i.kind + ":" + i.id === key)) ? "" : p.item_name, unitMode: "stock", qty: String(Math.round(Number(p.quantity) * f * 1000) / 1000), price: String(Math.round(price * 1e8) / 1e8), tax: p.line_tax_rate != null ? String(Number(p.line_tax_rate)) : "" }), { converted: f !== 1 });
       });
       if (!newLines.length) throw new Error("ما لقيت أصناف لهالفاتورة");
       endEdit();

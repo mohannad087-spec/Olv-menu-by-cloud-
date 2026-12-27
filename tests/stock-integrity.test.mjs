@@ -350,7 +350,7 @@ T("الصلاحيات: الموظف ما بيكتب على السجل ولا ب�
 
 T("ملف الرجوع بيرجّع الدوال زي قبل بالضبط، والإصلاح بيشتغل بعده من جديد", () => {
   const sig = (d) => d.admin(`select string_agg(p.proname||'('||pg_get_function_identity_arguments(p.oid)||')'||md5(regexp_replace(prosrc,'\\s+',' ','g')), E'\\n' order by 1) from pg_proc p where pronamespace='public'::regnamespace`);
-  const old = pg.db(false), d = pg.db();
+  const old = pg.db(false), d = pg.db(1);
   assert.notEqual(sig(d), sig(old));
   const s = tab(d, "1", [[SAND, 5]], 10);
   d.admin(fs.readFileSync(ROLLBACK, "utf8"));

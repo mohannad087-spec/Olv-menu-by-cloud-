@@ -813,6 +813,19 @@
 
     // ---------- تقسيم الحساب: اختار أصناف وادفعها لحالها، والباقي بيضل مفتوح ----------
     let splitKey = null, payIds = null;
+    const SPLIT_REF_KEY = "olv_split_pending";
+    const newRef = () => crypto.randomUUID ? crypto.randomUUID() : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (Number(c) ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (Number(c) / 4)))).toString(16));
+    // المرجع بينحفظ على الجهاز لحد ما يجي الرد، حتى لو انسكّر البرنامج أو انطفى الجهاز
+    function splitRef(splits) {
+      const sig = JSON.stringify(splits);
+      try {
+        const old = JSON.parse(localStorage.getItem(SPLIT_REF_KEY) || "null");
+        if (old && old.sig === sig && Date.now() - old.at < 10 * 60000) return old.ref;
+      } catch (e) { /* تجاهل */ }
+      const ref = newRef();
+      try { localStorage.setItem(SPLIT_REF_KEY, JSON.stringify({ sig, ref, at: Date.now() })); } catch (e) { /* تجاهل */ }
+      return ref;
+    }
     function renderSplit(t, box) {
       const sel = new Map(); // معرّف الصنف ← الكمية المختارة
       const lines = [];
@@ -858,22 +871,28 @@
         const bySale = new Map();
         lines.forEach((l, i) => {
           const q = sel.get(i) || 0;
-          if (q > 0) { if (!bySale.has(l.sale)) bySale.set(l.sale, []); bySale.get(l.sale).push({ id: l.it.id, qty: q }); }
+          if (q > 0) { if (!bySale.has(l.sale)) bySale.set(l.sale, []); bySale.get(l.sale).push({ id: l.it.id, qty: q, have: Number(l.it.qty) }); }
         });
-        const ids = [];
+        const ids = [], splits = [];
         for (const [sale, items] of bySale) {
           // الطاولة فيها أكثر من حساب: لو اختار كل أصناف حساب كامل ما في داعي نفصله، بنسدّده كما هو
           const total = lines.filter((l) => l.sale === sale).reduce((a, l) => a + Number(l.it.qty), 0);
           const picked = items.reduce((a, x) => a + Number(x.qty), 0);
-          if (picked >= total) { ids.push(sale); continue; }
-          const { data, error } = await db.rpc("split_table_tab", { p_sale_id: sale, p_items: items });
-          if (error) {
-            olvToast(/split_table_tab/.test(error.message || "") && /function|schema cache/i.test(error.message || "")
-              ? "ميزة التقسيم لسا ما تفعّلت بقاعدة البيانات" : error.message, { type: "danger", icon: "warning", ms: 6000 });
-            if (ids.length) { await load(); }
+          if (picked >= total) ids.push(sale); else splits.push({ sale_id: sale, items });
+        }
+        if (splits.length) {
+          // كل الحسابات بعملية وحدة وبمرجع ثابت: لو ضاع الرد، نفس الاختيار بيرجّع نفس النتيجة بدل ما يقسّم مرتين
+          const ref = splitRef(splits);
+          const { data, error } = await db.rpc("split_table_tabs", { p_splits: splits, p_client_ref: ref });
+          if (error || !Array.isArray(data) || data.length !== splits.length) {
+            const msg = (error && error.message) || "";
+            olvToast(/split_table_tabs/.test(msg) && /function|schema cache/i.test(msg) ? "ميزة التقسيم لسا ما تفعّلت بقاعدة البيانات"
+              : !error || /fetch|network|abort|load failed/i.test(msg) ? "ما وصل رد من السيرفر. تأكد من النت، وبعدين اضغط «تابع للدفع» مرة ثانية: ما رح ينقسم مرتين"
+              : msg, { type: "danger", icon: "warning", ms: 8000 });
             go.disabled = false; return;
           }
-          ids.push(data);
+          localStorage.removeItem(SPLIT_REF_KEY);
+          ids.push(...data);
         }
         splitKey = null; payIds = ids; payKey = t.key;
         await load();
@@ -986,7 +1005,7 @@
         inp.addEventListener("input", () => { reason = inp.value; go.disabled = reason.trim().length < 3; box.querySelectorAll("[data-r]").forEach((x) => x.classList.remove("go")); });
         olvHoldConfirm(go, async () => {
           go.disabled = true;
-          const { data, error } = await db.rpc("tab_reduce_item", { p_sale_item_id: item.id, p_new_qty: qty, p_reason: reason.trim(), p_expected_qty: seen, p_client_ref: ref });
+          const { data, error } = await db.rpc("tab_reduce_item", { p_sale_item_id: item.id, p_new_qty: qty, p_reason: reason.trim(), p_expected_qty: seen, p_client_ref: ref, ...(item.version != null ? { p_expected_version: item.version } : {}) });
           if (error) {
             olvToast(/tab_reduce_item/.test(error.message || "") && /function|schema cache/i.test(error.message || "")
               ? "ميزة تعديل الكمية لسا ما تفعّلت بقاعدة البيانات" : error.message, { type: "danger", icon: "warning", ms: 6000 });
@@ -1570,7 +1589,7 @@
         const since = new Date(Date.now() - WINDOW_H * 3600000).toISOString();
         const resFrom = new Date(); resFrom.setHours(0, 0, 0, 0); resFrom.setDate(resFrom.getDate() - 1);
         const resTo = new Date(Date.now() + 60 * 86400000);
-        const saleCols = "id, order_no, created_at, table_number, customer_name, kitchen_status, cash_amount, card_amount, delivery_amount, tab_open, sale_items(id, qty, product_name, addons_summary, status, unit_price, addons_total)";
+        const saleCols = "id, order_no, created_at, table_number, customer_name, kitchen_status, cash_amount, card_amount, delivery_amount, tab_open, sale_items(*)";
         const [tRes, oRes, sRes, rRes, tabRes] = await Promise.all([
           db.from("restaurant_tables").select("id, table_number, sort_order").order("sort_order").order("created_at"),
           db.from("table_occupancy").select("*"),

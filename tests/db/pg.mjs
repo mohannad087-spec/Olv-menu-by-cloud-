@@ -9,6 +9,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 const file = (p) => path.join(ROOT, p);
 export const MIGRATION = file("accounting/schema-stock-integrity.sql");
 export const ROLLBACK = file("accounting/rollback-stock-integrity.sql");
+export const MIGRATION2 = file("accounting/schema-stock-integrity-phase2.sql");
+export const ROLLBACK2 = file("accounting/rollback-stock-integrity-phase2.sql");
 export const OWNER = "00000000-0000-4000-8000-00000000000a";
 export const STAFF = "00000000-0000-4000-8000-00000000000b";
 
@@ -39,11 +41,13 @@ export function startPg() {
   raw("base", fs.readFileSync(file("tests/db/seed.sql"), "utf8"));
   raw("postgres", "create database fixed template base");
   raw("fixed", fs.readFileSync(MIGRATION, "utf8"));
+  raw("postgres", "create database phase2 template fixed");
+  raw("phase2", fs.readFileSync(MIGRATION2, "utf8"));
   return {
-    // قاعدة جديدة لكل اختبار. fixed=false: نسخة القاعدة الحية قبل الإصلاح
-    db(fixed = true) {
+    // قاعدة جديدة لكل اختبار. 0 = قبل أي إصلاح، 1 = المرحلة الأولى (القاعدة الحية هلأ)، 2 = مع المرحلة الثانية
+    db(level = 2) {
       const name = "t" + ++n;
-      raw("postgres", `create database ${name} template ${fixed ? "fixed" : "base"}`);
+      raw("postgres", `create database ${name} template ${["base", "fixed", "phase2"][Number(level === true ? 2 : level)]}`);
       return {
         name,
         admin: (sql) => raw(name, sql),
