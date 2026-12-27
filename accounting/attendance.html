@@ -1012,13 +1012,16 @@
       const employeeId = $("f-employee").value;
       try {
         const bounds = olvWorkRangeBounds(range.from, range.to);
-        let query = window.supabaseClient
-          .from("employee_punches").select("id, profile_id, punched_at, source")
-          .gte("punched_at", bounds.gte).lt("punched_at", bounds.lt)
-          .neq("source", "excluded")
-          .order("punched_at");
-        if (employeeId) query = query.eq("profile_id", employeeId);
-        const { data, error } = await query;
+        // صفحات من 1000 (سقف الـ API) مع ترتيب ثابت بالوقت ثم المعرّف، عشان ما تنقص بصمات آخر الفترة
+        const { data, error } = await olvFetchAll(() => {
+          let query = window.supabaseClient
+            .from("employee_punches").select("id, profile_id, punched_at, source")
+            .gte("punched_at", bounds.gte).lt("punched_at", bounds.lt)
+            .neq("source", "excluded")
+            .order("punched_at").order("id");
+          if (employeeId) query = query.eq("profile_id", employeeId);
+          return query;
+        });
         if (error) throw error;
         punches = data || [];
         editingKey = null;
