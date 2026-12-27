@@ -146,8 +146,10 @@ test("تجاهل التصحيح: الساعات بتنسجل بالدفعة (hou
 });
 
 test("خصم التأخير: دقائق ÷ 60 × أجر الموظف نفسه", () => {
-  assert.equal(c.olvLateDeduction(30, 1), 0.5);
-  assert.equal(c.olvLateDeduction(20, 1.38), 0.46);
+  // مهلة 15 دقيقة (قرار المالك 2026-12-27): الخصم بس عن اللي بعد أول 15 دقيقة
+  assert.equal(c.olvLateDeduction(30, 1), 0.25);
+  assert.equal(c.olvLateDeduction(15, 1), 0);
+  assert.equal(c.olvLateDeduction(75, 1.2), 1.2);
   assert.equal(c.olvLateDeduction(0, 1), 0);
   assert.equal(c.olvLateDeduction(30, null), 0);
 });
@@ -162,10 +164,10 @@ test("خطة خصم التأخير: بتتجاهل المعتمد، خارج ا�
     { work_date: "2026-12-14", late_min: 15 },
   ];
   const p = c.olvLatePlan({ rows, wage: 1.2, from: "2026-12-05", to: "2026-12-16", done: new Set(["2026-12-14"]), since: null });
-  assert.equal(JSON.stringify(p.items.map((i) => [i.date, i.min, i.amount])), JSON.stringify([["2026-12-10", 20, 0.4], ["2026-12-12", 45, 0.9]]));
+  assert.equal(JSON.stringify(p.items.map((i) => [i.date, i.min, i.amount])), JSON.stringify([["2026-12-10", 20, 0.1], ["2026-12-12", 45, 0.6]]));
   assert.equal(JSON.stringify(p.review), JSON.stringify([{ date: "2026-12-13", min: 300 }]));
-  assert.equal(p.total, 1.3);
-  assert.equal(p.minutes, 65);
+  assert.equal(p.total, 0.7);
+  assert.equal(p.minutes, 35);
 });
 
 test("خصم التأخير بيسري من 2026-12-01 فقط", () => {
@@ -181,9 +183,9 @@ test("كشف التأخير: حالة كل يوم (انخصم، مسامح، ل�
     { work_date: "2026-12-05", late_min: 15 }, { work_date: "2026-12-06", late_min: 60 }, { work_date: "2026-12-07", late_min: 0 },
   ];
   const s = c.olvLateStatement({ rows, wage: 1.2, from: "2026-12-01", to: "2026-12-20", adjs: [{ late_date: "2026-12-02", amount: -0.4 }], waived: new Set(["2026-12-03"]), unpaidFrom: "2026-12-06" });
-  assert.equal(JSON.stringify(s.list.map((x) => [x.date, x.status, x.amount])), JSON.stringify([["2026-12-02", "deducted", 0.4], ["2026-12-03", "waived", 0], ["2026-12-04", "review", 0], ["2026-12-05", "before", 0], ["2026-12-06", "pending", 1.2]]));
+  assert.equal(JSON.stringify(s.list.map((x) => [x.date, x.status, x.amount])), JSON.stringify([["2026-12-02", "deducted", 0.4], ["2026-12-03", "waived", 0], ["2026-12-04", "review", 0], ["2026-12-05", "before", 0], ["2026-12-06", "pending", 0.9]]));
   assert.equal(s.deducted, 0.4);
-  assert.equal(s.pending, 1.2);
+  assert.equal(s.pending, 0.9);
   assert.equal(s.minutes, 20);
 });
 
@@ -193,4 +195,12 @@ test("قسط السلفة: بيتخصم القسط بس، والأخير بيت�
   assert.equal(c.olvAdvanceDue({ amount: 100, installment: 20 }), 20);
   assert.equal(c.olvAdvanceDue({ amount: 15, installment: 20 }), 15);
   assert.equal(c.olvAdvanceDue({ amount: "40.50", installment: "10.25" }), 10.25);
+});
+
+test("مكافأة الأسبوع بتنحسب لكل أسبوع شغّل فيه الموظف، مش حسب انقسام الدفعات", () => {
+  // جمع 4 و11 كانون الأول 2026؛ ساعة وحدة يوم 1/12 (أسبوع جمعة 4) فقط
+  assert.equal(c.olvBonusWeeksWorked("2026-12-01", "2026-12-25", new Set(["2026-12-01"])), 1);
+  assert.equal(c.olvBonusWeeksWorked("2026-12-01", "2026-12-25", new Set()), 0);
+  // دوام بأسبوعين مختلفين = جمعتين
+  assert.equal(c.olvBonusWeeksWorked("2026-12-01", "2026-12-25", new Set(["2026-12-02", "2026-12-09"])), 2);
 });

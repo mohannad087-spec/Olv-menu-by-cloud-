@@ -56,8 +56,8 @@ function olvEffectiveOutMs(s) {
   return s.clockOut ? new Date(s.clockOut.punched_at).getTime() : null;
 }
 
-// الإضافي: ساعات الوردية فوق 9 (صباحي أو مسائي)، بنفس أجر الساعة. عرض بس، الأجر ما بيتغير لأن الساعات كلها محسوبة أصلاً
-const OLV_OVERTIME_AFTER_H = 9;
+// الإضافي: ساعات الوردية فوق 10 (صباحي أو مسائي، قرار المالك 2026-12-27)، بنفس أجر الساعة. عرض بس، الأجر ما بيتغير لأن الساعات كلها محسوبة أصلاً
+const OLV_OVERTIME_AFTER_H = 10;
 
 // ساعات وردية: null = ناقص خروج، 0 = يوم مهمل (أقل من 30 دقيقة)
 function olvShiftHours(s) {

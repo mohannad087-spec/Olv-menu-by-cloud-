@@ -28,7 +28,7 @@ test("sales.html بتستعمل الدوال المختبرة", () => {
 test("payroll.html بتستعمل الدوال المختبرة", () => {
   const s = read("payroll.html");
   assert.match(s, /olvPayrollRow\(/);
-  assert.match(s, /olvBonusWeeks\(/);
+  assert.match(s, /olvBonusWeeksWorked\(/);
 });
 test("index.html بتستعمل olvDayNet لصافي اليوم", () => {
   assert.match(read("index.html"), /olvDayNet\(/);
