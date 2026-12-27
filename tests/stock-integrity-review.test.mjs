@@ -224,3 +224,40 @@ test("last remaining active purchase wins before reverting to the card", () => {
   cancel(d,a);
   assert.equal(priceOf(d,bag),"0.01");
 });
+
+test("isolated cashiers: lost response, restart and stale offline edit leave one price change", async () => {
+  const d = pg.db(2), {item} = makeSale(d);
+  const source = readFileSync(new URL("../accounting/assets/offline-queue.js",import.meta.url),"utf8");
+  const deviceA = new Map(), deviceB = new Map();
+  function boot(store, loseReply = false) {
+    const window = {addEventListener(){}, dispatchEvent(){}};
+    const localStorage = {getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v)};
+    const fetch = async (_,opts) => {
+      const {price,qty,ref} = JSON.parse(opts.body);
+      try {
+        d.run(`select edit_sale_item('${item}',${qty},${price},'اختبار',5,'${ref}',1)`);
+      } catch (e) { return new Response(JSON.stringify({message:e.message}),{status:400}); }
+      if (loseReply) throw new Error("Failed to fetch");
+      return new Response("{}");
+    };
+    vm.runInNewContext(source,{window,navigator:{},localStorage,fetch,Headers,Response,CustomEvent,
+      atob,console,setTimeout,clearTimeout,AbortController});
+    return window;
+  }
+  const edit = (client,price,qty) => client.olvOfflineFetch("/rest/v1/rpc/edit_sale_item",
+    {method:"POST",body:JSON.stringify({price,qty,ref:randomUUID()})});
+  const b = boot(deviceB);
+  b.olvMarkOffline();
+  await edit(b,null,2);
+  await edit(boot(deviceA,true),3,null);
+  const a2 = boot(deviceA), b2 = boot(deviceB);
+  assert.equal(a2.olvGetOfflineQueueCount(),1);
+  assert.equal(b2.olvGetOfflineQueueCount(),1);
+  await Promise.all([a2.olvFlushOfflineQueue(),b2.olvFlushOfflineQueue()]);
+  assert.equal(a2.olvGetOfflineQueueCount(),0);
+  assert.equal(b2.olvGetOfflineQueueCount(),0);
+  assert.equal(a2.olvGetOfflineFailed().length,0);
+  assert.match(boot(deviceB).olvGetOfflineFailed()[0].reason,/جهاز ثاني/);
+  assert.equal(d.admin(`select trim_scale(qty),trim_scale(unit_price) from sale_items where id='${item}'`),"5|3");
+  assert.equal(d.admin("select count(*) from sale_edit_log"),"1");
+});

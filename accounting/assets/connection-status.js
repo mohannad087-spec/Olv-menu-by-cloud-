@@ -62,24 +62,49 @@
       <button type="button" class="btn" data-close style="width:100%; margin-top:10px;">إغلاق</button>
     </div>`;
     const close = () => back.remove();
-    back.addEventListener("click", (e) => {
+    back.addEventListener("click", async (e) => {
       if (e.target === back || e.target.closest("[data-close]")) return close();
       const row = e.target.closest(".olv-failed-row");
-      if (!row) return;
-      if (e.target.closest("[data-retry]")) { window.olvRetryOfflineFailed(row.dataset.id); row.remove(); }
-      else if (e.target.closest("[data-drop]") && confirm("حذف هالعملية نهائيًا؟ ما رح تنحفظ أبدًا.")) { window.olvDiscardOfflineFailed(row.dataset.id); row.remove(); }
+      if (!row || row.dataset.busy) return;
+      const retry = e.target.closest("[data-retry]");
+      if (!retry && (!e.target.closest("[data-drop]") || !confirm("حذف هالعملية نهائيًا؟ ما رح تنحفظ أبدًا."))) return;
+      row.dataset.busy = "1";
+      const buttons = row.querySelectorAll("button");
+      buttons.forEach(b => b.disabled = true);
+      try {
+        const id = row.dataset.id;
+        if (retry) await window.olvRetryOfflineFailed(id);
+        else await window.olvDiscardOfflineFailed(id);
+        if (storageProblem()) throw new Error(storageProblem());
+        const rejected = failedList().find(x => x.id === id);
+        if (rejected) row.querySelector(".olv-failed-reason").textContent = rejected.reason || "العملية ما زالت مرفوضة";
+        else row.remove();
+      } catch (err) {
+        row.querySelector(".olv-failed-reason").textContent = storageProblem() || "تعذّر إتمام العملية. راجع حالتها قبل المحاولة من جديد.";
+      } finally {
+        delete row.dataset.busy;
+        buttons.forEach(b => b.disabled = false);
+      }
       if (!back.querySelector(".olv-failed-row")) close();
     });
     document.body.appendChild(back);
   }
 
+  const storageProblem = () => window.olvOfflineStorageError ? window.olvOfflineStorageError() : "";
   function render() {
     const el = ensureBanner();
     const n = queueCount();
     const failed = failedList().length;
     el.onclick = null;
     el.style.cursor = "";
-    if (failed && !isOffline) {
+    if (storageProblem()) {
+      el.textContent = storageProblem() + (failed ? " اضغط لمراجعة المرفوضات." : "");
+      el.className = "olv-connection-banner show offline";
+      if (failed) {
+        el.style.cursor = "pointer";
+        el.onclick = openFailedDialog;
+      }
+    } else if (failed && !isOffline) {
       el.textContent = `⚠️ ${failed} عملية محفوظة من وقت انقطاع النت ما انحفظت (السيرفر رفضها) — اضغط هون لتشوفها`;
       el.className = "olv-connection-banner show offline";
       el.style.cursor = "pointer";
@@ -87,7 +112,7 @@
     } else if (isOffline) {
       el.textContent = n > 0
         ? `⚠️ لا يوجد اتصال بالإنترنت — ${n} عملية محفوظة محليًا وستُرفع تلقائيًا عند رجوع الاتصال`
-        : "⚠️ لا يوجد اتصال بالإنترنت — أي عملية جديدة (بيع، حفظ...) ستُحفظ محليًا وتُرفع تلقائيًا عند رجوع الاتصال";
+        : "⚠️ لا يوجد اتصال بالإنترنت — تأكّد من حفظ الطلب على الجهاز. المشتريات وتقسيم الحساب بحاجة لاتصال";
       el.className = "olv-connection-banner show offline";
     } else if (n > 0) {
       el.textContent = `⏳ جاري رفع ${n} عملية محفوظة محليًا...`;
@@ -101,7 +126,7 @@
     const el = ensureBanner();
     el.textContent = "✓ رجع الاتصال بالإنترنت";
     el.className = "olv-connection-banner show online";
-    setTimeout(() => { if (queueCount() === 0 && !failedList().length) el.classList.remove("show"); else render(); }, 2000);
+    setTimeout(() => { if (queueCount() === 0 && !failedList().length && !storageProblem()) el.classList.remove("show"); else render(); }, 2000);
   }
 
   // فحص اتصال حقيقي وخفيف: طلب HEAD بوضع no-cors لرابط مشروع Supabase
@@ -137,13 +162,14 @@
       if (reachable && window.olvMarkOnline) window.olvMarkOnline();
       if (reachable && typeof olvAuthRelease === "function") await olvAuthRelease();
       if (reachable && window.olvFlushOfflineQueue) await window.olvFlushOfflineQueue();
-      if (wasOffline && reachable && queueCount() === 0) flashBackOnline();
+      if (wasOffline && reachable && queueCount() === 0 && !failedList().length && !storageProblem()) flashBackOnline();
       else render();
     } finally {
       checking = false;
     }
   }
 
+  window.addEventListener("olv-offline-storage-error", render);
   window.addEventListener("online", checkNow);
   window.addEventListener("offline", checkNow);
   window.addEventListener("olv-offline-queue-change", render);
