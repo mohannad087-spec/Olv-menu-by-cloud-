@@ -9,6 +9,9 @@ do $$ begin
     raise exception 'في أصناف أو مشتريات تحوّلت وحدتها بعد التفعيل؛ الرجوع لهالنقطة غير آمن';
   end if;
 end $$;
+drop trigger if exists trg_card_price on public.supplies;
+drop trigger if exists trg_card_price on public.ingredients;
+drop function if exists public._remember_card_price();
 drop trigger if exists trg_product_supply_qty on public.products;
 drop trigger if exists trg_sale_item_version on public.sale_items;
 drop function if exists public._tg_product_supply_qty();

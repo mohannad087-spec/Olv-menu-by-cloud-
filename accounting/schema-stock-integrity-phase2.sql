@@ -82,6 +82,48 @@ select p.id, p.ingredient_id, p.supply_id, p.item_name,
  where p.invoice_id is null or i.status = 'active';
 
 
+-- سعر البطاقة قبل أول شراء. NULL تكلفة غير معروفة، والصفر قيمة مستقلة.
+-- ما منعبّي أي بيانات تاريخية وقت الترحيل.
+alter table public.supplies add column if not exists price_before_buy numeric(14,5);
+alter table public.supplies add column if not exists price_before_buy_unit text;
+alter table public.ingredients add column if not exists price_before_buy numeric(14,5);
+alter table public.ingredients add column if not exists price_before_buy_unit text;
+
+-- record_purchase_invoice بيحدّث الرصيد والسعر قبل إدخال سطر الشراء.
+-- التعديل اليدوي للسعر بدون حركة مخزون بيصير هو المرجع الجديد.
+create or replace function public._remember_card_price() returns trigger
+language plpgsql security definer set search_path to 'public' as $$
+begin
+  if current_setting('olv.moving_card_price', true) = '1' then return new; end if;
+  if new.unit is distinct from old.unit then
+    new.price_before_buy := null;
+    new.price_before_buy_unit := null;
+  elsif new.current_stock is not distinct from old.current_stock then
+    if new.unit_price is distinct from old.unit_price then
+      new.price_before_buy := new.unit_price;
+      new.price_before_buy_unit := new.unit;
+    end if;
+  elsif new.current_stock > old.current_stock and old.price_before_buy_unit is null then
+    -- سعر شراء قديم ما بصير نعتبره سعر بطاقة يدوي.
+    if not exists (
+      select 1 from public.purchases_active a
+      where (case when tg_table_name = 'supplies' then a.supply_id else a.ingredient_id end) = old.id
+        and a.unit = old.unit and a.unit_price > 0
+    ) then
+      new.price_before_buy := old.unit_price;
+      new.price_before_buy_unit := old.unit;
+    end if;
+  end if;
+  return new;
+end $$;
+revoke all on function public._remember_card_price() from public, anon, authenticated;
+drop trigger if exists trg_card_price on public.supplies;
+create trigger trg_card_price before update of unit_price, unit on public.supplies
+  for each row execute function public._remember_card_price();
+drop trigger if exists trg_card_price on public.ingredients;
+create trigger trg_card_price before update of unit_price, unit on public.ingredients
+  for each row execute function public._remember_card_price();
+
 create or replace function public._tg_sale_item_cup() returns trigger
 language plpgsql security definer set search_path to 'public' as $$
 begin
@@ -516,6 +558,12 @@ begin
     raise exception 'ما بقدر أدمج بمعامل %: كمية استهلاك أحد الأصناف بتطلع كسر غير دقيق', trim_scale(p_rate);
   end if;
   perform public._merge_check_precision('supply', p_from, p_rate);
+  -- احفظ مرجع الوجهة قبل نقل المشتريات، حتى لو كان معامل التحويل مختلفًا.
+  if t.price_before_buy_unit is null and not exists (
+    select 1 from public.purchases_active where supply_id = p_into and unit = t.unit and unit_price > 0
+  ) then
+    update public.supplies set price_before_buy = t.unit_price, price_before_buy_unit = t.unit where id = p_into;
+  end if;
   v_moved := round(coalesce(f.current_stock, 0) * p_rate, 3);
   perform set_config('olv.supply_merge', '1', true);
   update public.products set cup_supply_id = p_into, supply_qty = supply_qty * p_rate where cup_supply_id = p_from;
@@ -534,11 +582,13 @@ begin
    where item_kind = 'supply' and item_id = p_from;
   perform public._merge_stock_documents('supply', p_from, p_into, p_rate, f.unit, t.name, t.unit);
   perform public._merge_sale_item_stock('supply', p_from, p_into, p_rate, t.name, t.unit);
+  perform set_config('olv.moving_card_price', '1', true);
   update public.supplies set
   current_stock = coalesce(current_stock, 0) + v_moved,
   unit_price = case when coalesce(unit_price, 0) > 0 then unit_price when coalesce(f.unit_price, 0) > 0 then f.unit_price / p_rate else unit_price end,
   low_stock_threshold = greatest(coalesce(low_stock_threshold, 0), round(coalesce(f.low_stock_threshold, 0) * p_rate, 3))
     where id = p_into;
+  perform set_config('olv.moving_card_price', '0', true);
   insert into public.stock_movements (item_kind, item_id, item_name, delta, stock_after, reason, note)
   select 'supply', p_into, t.name, v_moved - v_hist, current_stock, 'adjust', left('دمج «' || f.name || '» بهالمستلزم', 300)
     from public.supplies where id = p_into;
@@ -569,6 +619,12 @@ begin
     raise exception 'ما بقدر أدمج بمعامل %: كمية مادة بإحدى الوصفات بتضيع بالتقريب (3 منازل)', trim_scale(p_rate);
   end if;
   perform public._merge_check_precision('ingredient', p_from, p_rate);
+  -- احفظ مرجع الوجهة قبل نقل المشتريات، حتى لو كان معامل التحويل مختلفًا.
+  if t.price_before_buy_unit is null and not exists (
+    select 1 from public.purchases_active where ingredient_id = p_into and unit = t.unit and unit_price > 0
+  ) then
+    update public.ingredients set price_before_buy = t.unit_price, price_before_buy_unit = t.unit where id = p_into;
+  end if;
   v_moved := round(coalesce(f.current_stock, 0) * p_rate, 3);
   for r in select * from public.product_ingredients where ingredient_id = p_from loop
     if exists (select 1 from public.product_ingredients where product_id = r.product_id and ingredient_id = p_into) then
@@ -601,11 +657,13 @@ begin
    where item_kind = 'ingredient' and item_id = p_from;
   perform public._merge_stock_documents('ingredient', p_from, p_into, p_rate, f.unit, t.name, t.unit);
   perform public._merge_sale_item_stock('ingredient', p_from, p_into, p_rate, t.name, t.unit);
+  perform set_config('olv.moving_card_price', '1', true);
   update public.ingredients set
   current_stock = coalesce(current_stock, 0) + v_moved,
   unit_price = case when coalesce(unit_price, 0) > 0 then unit_price when coalesce(f.unit_price, 0) > 0 then f.unit_price / p_rate else unit_price end,
   low_stock_threshold = greatest(coalesce(low_stock_threshold, 0), round(coalesce(f.low_stock_threshold, 0) * p_rate, 3))
     where id = p_into;
+  perform set_config('olv.moving_card_price', '0', true);
   insert into public.stock_movements (item_kind, item_id, item_name, delta, stock_after, reason, note)
   select 'ingredient', p_into, t.name, v_moved - v_hist, current_stock, 'adjust', left('دمج «' || f.name || '» بهالمادة', 300)
     from public.ingredients where id = p_into;
@@ -650,7 +708,7 @@ begin
     set status = 'voided', void_reason = left(trim(p_reason), 300), voided_by = auth.uid(), voided_at = now(), expense_id = null
     where id = p_invoice_id;
   for v_p in select * from public.purchases where invoice_id = p_invoice_id loop
-    -- التكلفة بترجع لآخر شراء فعّال لنفس الصنف (أو بتضل زي ما هي لو ما في غيره)
+    -- التكلفة بترجع لآخر شراء فعّال لنفس الصنف (أو لسعر البطاقة المحفوظ بنفس الوحدة)
     if v_p.ingredient_id is not null then
       update public.ingredients i
         set current_stock = i.current_stock - v_p.quantity * v_p.stock_factor,
@@ -660,7 +718,15 @@ begin
         where p.ingredient_id = v_p.ingredient_id and coalesce(p.stock_unit, p.unit) = i.unit and p.invoice_id is distinct from p_invoice_id
         and (p.invoice_id is null or pi.status = 'active') and p.unit_price > 0
         order by p.purchase_date desc, p.created_at desc limit 1
-      ), i.unit_price)
+      ), case
+        when i.price_before_buy_unit = i.unit then i.price_before_buy
+        -- فاتورة أقدم من الترحيل: لا نعيد استعمال سعر السطر الملغى.
+        when not exists (
+          select 1 from public.purchases x where x.invoice_id = p_invoice_id
+            and x.ingredient_id = i.id and x.unit_price > 0
+            and round(x.unit_price / x.stock_factor, 5) = i.unit_price
+        ) then i.unit_price
+      end)
         where i.id = v_p.ingredient_id;
     elsif v_p.supply_id is not null then
       update public.supplies s
@@ -671,7 +737,15 @@ begin
         where p.supply_id = v_p.supply_id and coalesce(p.stock_unit, p.unit) = s.unit and p.invoice_id is distinct from p_invoice_id
         and (p.invoice_id is null or pi.status = 'active') and p.unit_price > 0
         order by p.purchase_date desc, p.created_at desc limit 1
-      ), s.unit_price)
+      ), case
+        when s.price_before_buy_unit = s.unit then s.price_before_buy
+        -- فاتورة أقدم من الترحيل: لا نعيد استعمال سعر السطر الملغى.
+        when not exists (
+          select 1 from public.purchases x where x.invoice_id = p_invoice_id
+            and x.supply_id = s.id and x.unit_price > 0
+            and round(x.unit_price / x.stock_factor, 5) = s.unit_price
+        ) then s.unit_price
+      end)
         where s.id = v_p.supply_id;
     end if;
   end loop;

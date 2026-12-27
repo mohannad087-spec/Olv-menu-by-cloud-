@@ -149,3 +149,78 @@ test("two copies of one tab cannot substitute for two distinct selected tabs",as
 test("amount change after selecting two tabs cancels checkout",async()=>{
   assert.deepEqual(await payment([{id:a,total:4},{id:b,total:7}],10),[]);
 });
+
+const priceOf = (d, key, table = "supplies") => d.admin(
+  `select coalesce(trim_scale(unit_price)::text,'unknown') from ${table} where id='${key}'`);
+const supplyLine = (key, cost) => ({supply_id:key, qty:2, unit_price:cost});
+
+test("last void restores a manual price and leaves unpriced packaging unknown", () => {
+  const d = pg.db(2);
+  const inv = buy(d, [supplyLine(paper, 0.05), supplyLine(bag, 0.08),
+    {ingredient_id:id(201),qty:1,unit_price:12}]);
+  cancel(d, inv);
+  assert.deepEqual([priceOf(d,paper), priceOf(d,bag), priceOf(d,id(201),"ingredients")],
+    ["unknown","0.01","7"]);
+});
+
+test("repeated lines and out-of-order voids preserve the original cost", () => {
+  const d = pg.db(2);
+  const first = buy(d,[supplyLine(bag,0.02),supplyLine(bag,0.03)]);
+  const second = buy(d,[supplyLine(bag,0.04)]);
+  cancel(d,first);
+  assert.equal(priceOf(d,bag),"0.04");
+  cancel(d,second);
+  assert.equal(priceOf(d,bag),"0.01");
+  assert.equal(stock(d),100);
+});
+
+test("manual repricing after a purchase survives cancellation", () => {
+  const d = pg.db(2);
+  const inv = buy(d,[supplyLine(bag,0.05)]);
+  d.admin(`update supplies set unit_price=0.035 where id='${bag}'`);
+  cancel(d,inv);
+  assert.equal(priceOf(d,bag),"0.035");
+});
+
+test("edited converted purchase restores destination price after cancellation", () => {
+  const d = pg.db(2);
+  const inv = buy(d,[supplyLine(paper,0.02)]);
+  merge(d,2);
+  const lines = json([{supply_id:bag,qty:4,unit_price:0.015,converted:true}]);
+  d.run(`select edit_purchase_invoice('${inv}','${vendor}',null,current_date,0,null,null,${lines})`);
+  const active = d.admin("select id from purchase_invoices where status='active'");
+  assert.equal(priceOf(d,bag),"0.015");
+  cancel(d,active);
+  assert.equal(priceOf(d,bag),"0.01");
+  assert.equal(stock(d),300);
+});
+
+test("unverified legacy invoice price is not retained or backfilled on migration", () => {
+  const d = pg.db(1);
+  const inv = buy(d,[supplyLine(paper,0.08)]);
+  d.admin(readFileSync(new URL("../accounting/schema-stock-integrity-phase2.sql",import.meta.url),"utf8"));
+  assert.equal(priceOf(d,paper),"0.08");
+  cancel(d,inv);
+  assert.equal(priceOf(d,paper),"unknown");
+});
+
+test("zero-stock merge is not a manual price override", () => {
+  const d = pg.db(2);
+  d.admin(`update supplies set unit_price=null where id='${bag}'`);
+  const inv = buy(d,[supplyLine(paper,0.08)]);
+  d.admin(`update supplies set current_stock=0 where id='${paper}'`);
+  merge(d,2);
+  assert.equal(priceOf(d,bag),"0.04");
+  cancel(d,inv);
+  assert.equal(priceOf(d,bag),"unknown");
+});
+
+test("last remaining active purchase wins before reverting to the card", () => {
+  const d = pg.db(2);
+  const a = buy(d,[supplyLine(bag,0.025)]);
+  const b = buy(d,[supplyLine(bag,0.07)]);
+  cancel(d,b);
+  assert.equal(priceOf(d,bag),"0.025");
+  cancel(d,a);
+  assert.equal(priceOf(d,bag),"0.01");
+});
