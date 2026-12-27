@@ -769,7 +769,7 @@
             // الأسبوع الأول بيبدأ من أول يوم دوام للموظف
             const days = attended.get(profileId) || new Set();
             const firstWork = days.size ? [...days].sort()[0] : null;
-            const weeks = olvBonusWeeks(from, range.to, firstWork);
+            const weeks = olvBonusWeeksWorked(from, range.to, days);
             const adjTotal = adjTotalFor(profileId);
             const carry = ledger.has(profileId) ? ledger.get(profileId).carry : 0;
             const advancesTotal = advancesTotalFor(profileId);
@@ -787,7 +787,7 @@
         // حضور آخر 31 يوم لملف كل موظف (إذا فشل ما بنوقف الصفحة)
         // (بصمات الملف والإضافي بيتجيبوا مع بعض)
         const punchDaysJob = loadPunchDays(previewRows.map((x) => x.profileId), addDays(range.to, -48), range.to).catch(() => { punchDays = new Map(); });
-        // الإضافي (ساعات الشفت فوق 9) ضمن فترة كل موظف: عرض بس، الأجر ما بيتغير لأن الساعات محسوبة كلها
+        // الإضافي (ساعات الشفت فوق 10) ضمن فترة كل موظف: عرض بس، الأجر ما بيتغير لأن الساعات محسوبة كلها
         previewRows.forEach((r) => { r.ot = 0; });
         const otJob = (async () => {
           const minFrom = previewRows.reduce((m, r) => (r.from < m ? r.from : m), range.to);
@@ -1408,7 +1408,7 @@ ${L.pending > 0.005 ? `<div class="tot"><span>خصم لسا ما اعتُمد</s
       const firstReal = rows.find((x) => x.h === null || x.hp > 0);
       const firstWork = firstReal ? firstReal.day : null;
       const lastDone = addDays(olvWorkDay(new Date().toISOString()), -1), end = st.to > lastDone ? lastDone : st.to;
-      const weeks = olvBonusWeeks(st.from, end, firstWork);
+      const weeks = olvBonusWeeksWorked(st.from, end, new Set(rows.filter((x) => x.h === null || x.hp > 0).map((x) => x.day)));
       const bonus = olvWeeklyBonus(hours, weeks);
       return { hours, cut, ot, wage, weeks, bonus, amount: wage == null ? null : hours * wage + bonus, open: rows.filter((x) => x.h === null).length };
     }

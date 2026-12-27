@@ -212,6 +212,20 @@ function olvBonusWeeks(periodFrom, periodTo, firstWorkDay) {
   return from <= periodTo ? olvCountFridays(from, periodTo) : 0;
 }
 
+// مكافأة أسبوعية لكل أسبوع لحاله (قرار المالك 2026-12-27): الجمعة بتنحسب إذا الموظف داوم يوم واحد على الأقل بالأسبوع (السبت-الجمعة)،
+// بغض النظر عن موعد الدفعة أو انقسام الفترة. workedDays = Set تواريخ الدوام (YYYY-MM-DD) اللي بالفترة.
+function olvBonusWeeksWorked(periodFrom, periodTo, workedDays) {
+  const worked = workedDays instanceof Set ? workedDays : new Set(workedDays || []);
+  let n = 0;
+  for (let d = new Date(periodFrom + "T00:00:00Z"), end = new Date(periodTo + "T00:00:00Z"); d <= end; d = new Date(d.getTime() + 864e5)) {
+    if (d.getUTCDay() !== 5) continue;
+    for (let k = 0; k < 7; k++) {
+      if (worked.has(new Date(d.getTime() - k * 864e5).toISOString().slice(0, 10))) { n++; break; }
+    }
+  }
+  return n;
+}
+
 // المكافأة تنحسب بس لو الموظف اشتغل ساعات بالفترة
 function olvWeeklyBonus(hours, weeks, perWeek = OLV_WEEKLY_BONUS) {
   return hours > 0 ? perWeek * weeks : 0;
@@ -350,8 +364,13 @@ function olvItemMonthly(lines, months, keyOf = (d) => String(d).slice(0, 7)) {
 const OLV_LATE_MAX_MIN = 120;
 // القانون بيسري من 2026-12-01 (قرار المالك، كان 17/12 وتعدّل)، وأي يوم قبله ما بينخصم عليه تأخير
 const OLV_LATE_FROM = "2026-12-01";
+// مهلة السماح (قرار المالك 2026-12-27): الخصم بس عن الدقائق اللي بعد أول 15 دقيقة، مش من بداية الشفت
+const OLV_LATE_GRACE_MIN = 15;
+function olvLateBillable(min) {
+  return Math.max(0, (Number(min) || 0) - OLV_LATE_GRACE_MIN);
+}
 function olvLateDeduction(min, wage) {
-  const m = Number(min), w = Number(wage);
+  const m = olvLateBillable(min), w = Number(wage);
   if (!Number.isFinite(m) || !Number.isFinite(w) || m <= 0 || w <= 0) return 0;
   return olvRound2((m / 60) * w);
 }
@@ -364,11 +383,11 @@ function olvLatePlan({ rows, wage, from, to, done = new Set(), maxMin = OLV_LATE
     if (min <= 0 || d < from || d > to || done.has(d)) return;
     if (min > maxMin) { review.push({ date: d, min }); return; }
     const amount = olvLateDeduction(min, wage);
-    if (amount > 0) items.push({ date: d, min, amount });
+    if (amount > 0) items.push({ date: d, min, bill: olvLateBillable(min), amount });
   });
   const byDate = (a, b) => a.date.localeCompare(b.date);
   items.sort(byDate); review.sort(byDate);
-  return { items, review, total: olvRound2(items.reduce((t, i) => t + i.amount, 0)), minutes: items.reduce((t, i) => t + i.min, 0) };
+  return { items, review, total: olvRound2(items.reduce((t, i) => t + i.amount, 0)), minutes: items.reduce((t, i) => t + i.bill, 0) };
 }
 
 // كشف التأخير لموظف (للإرسال له): كل يوم تأخر فيه مع حالته. adjs = بنود الخصم المعتمدة (late_date, amount)، waived = Set أيام مسامحة،
@@ -396,6 +415,6 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     olvSaleTotal, olvStaffAcct, olvIsMeal, olvSummarizeSales, olvItemSaleLines, olvItemMonthly, olvWeekStart, olvDayNet, olvDrawerTotal, olvCombineExpensesPaid,
     OLV_WEEKLY_BONUS, olvCountFridays, olvBonusWeeks, olvWeeklyBonus, olvCapCut, olvCappedHours, olvPayrollRow, olvPayrollCarry, olvRound2, olvReconcileHours, OLV_RECON_FROM,
-    OLV_LATE_MAX_MIN, OLV_LATE_FROM, olvLateDeduction, olvLatePlan, olvLateStatement,
+    OLV_LATE_MAX_MIN, OLV_LATE_FROM, OLV_LATE_GRACE_MIN, olvLateBillable, olvBonusWeeksWorked, olvLateDeduction, olvLatePlan, olvLateStatement,
   };
 }
