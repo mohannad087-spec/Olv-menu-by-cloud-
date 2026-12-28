@@ -1767,6 +1767,7 @@
       if (paper !== "" && Math.abs(Number(paper) - total) > ROUND_TOL && !confirm(`إجمالي الفاتورة الورقية ${money(Number(paper))} مختلف عن المدخل ${money(total)}. تحفظ رغم الفرق؟`)) return;
 
       // تنبيه تغيّر كبير بالسعر (للأعلى أو للأسفل): تأكيد واحد بدل ما تنسى، مع أثره على سعر المنيو
+      if (!confirmFreeLines(active)) return;
       const jumps = active.filter((l) => isJump(l, itemOf(l)));
       if (jumps.length) {
         const rows = jumps.slice(0, 6).map((l) => {
@@ -2423,6 +2424,17 @@
       renderLines();
     }
     // افحص السطور قبل مسح المسودة. السعر المحفوظ قد يكون تكلفة شاملة الضريبة.
+    function confirmFreeLines(active) {
+      const free = active.filter(l => Number(l.price) === 0 && Number(l.qty)>0);
+      if (!free.length) return true;
+      const detail = free.map(l => {
+        const it = itemOf(l);
+        const qty = Math.round(Number(l.qty) * factorOf(l,it) * 1000) / 1000;
+        return it.name + " — " + qty + " " + it.unit;
+      });
+      return confirm("سطور بسعر صفر ستزيد المخزون بدون تكلفة. راجع الكمية والوحدة مع صورة المورد قبل الحفظ.\n" +
+        detail.join("\n") + "\nهل تأكدت أن هذه الكميات مجانية؟");
+    }
     function verifyOriginal(inv, stored, rows) {
       stored.forEach((p, index) => {
         const card = itemOf(rows[index]);
