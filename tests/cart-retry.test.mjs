@@ -66,3 +66,28 @@ test('quantity added while waiting remains in the cart',async()=>{
   await first;
   assert.equal(c.all()[0].qty,2);
 });
+
+import {BIN,startPg} from './db/pg.mjs';
+test('PostgreSQL: dropped receipt cannot charge or consume stock twice', {skip:!BIN},async()=>{
+  const pg=startPg();
+  try {
+    for (const method of ['checkout','sendToTab']) {
+      const d=pg.db(2);
+      let lost=true;
+      const cart=setup(async(fn,params)=>{
+        const args=Object.entries(params).map(([k,v])=>k+' => '+(v==null?'NULL':
+          "'"+String(typeof v==='object'?JSON.stringify(v):v).replaceAll("'","''")+"'")).join(',');
+        const data=d.run('select '+fn+'('+args+')');
+        if (lost) { lost=false; throw Error('response lost'); }
+        return {data};
+      });
+      cart.clear();
+      cart.add({id:'00000000-0000-4000-8000-000000000301',name:'اختبار',price:2},[],1);
+      await assert.rejects(cart[method](options),/lost/);
+      await cart[method](options);
+      assert.equal(d.admin('select count(*) from sales_entries'),'1');
+      assert.equal(d.admin('select trim_scale(sum(qty)) from sale_items'),'1');
+      assert.equal(d.admin("select trim_scale(current_stock) from supplies where id='00000000-0000-4000-8000-000000000101'"),'99');
+    }
+  } finally { pg.stop(); }
+});
