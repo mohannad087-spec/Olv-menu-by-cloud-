@@ -1178,7 +1178,7 @@
       // قبل كان بسعر التكلفة، بس تكلفة أصناف كتير مش مسجّلة فكانت تنحسب قروش. المبلغ ثابت وما بيتعدّل بالإيد
       const STAFF_DISCOUNT = 0.15;
       let staffList = null, staffId = "", staffErr = "";
-      const staffAmount = (Math.round(exact * (1 - STAFF_DISCOUNT) * 100) / 100).toFixed(2);
+      const staffAmount = (Math.round(Math.round(exact * 100) * 85 / 100) / 100).toFixed(2);
       async function loadStaffInfo() {
         if (staffList) return;
         try {
@@ -1323,8 +1323,9 @@
             extraNotes += ` — مستلم ${olvFormatMoney(cashReceived)}، الباقي ${olvFormatMoney(changeDue)}`;
           }
           const queuedBefore = window.olvGetOfflineQueueCount ? window.olvGetOfflineQueueCount() : 0;
-          let staffSaleId = null;
+
           if (method === "staff") {
+            if (!OlvCart.atomicStaffSale || (window.olvOfflineFetch && !window.olvStaffSaleOnlineOnly)) throw new Error("تحديث حساب الموظف غير مكتمل، حدّث الصفحة قبل البيع");
             if (!navigator.onLine) throw new Error("الحساب على الموظف بيحتاج اتصال بالإنترنت. اختار كاش أو حاول لما يرجع النت");
             const who = (staffList || []).find((u) => u.id === staffId);
             if (!who || !(Number(staffAmount) > 0)) throw new Error("اختار الموظف");
@@ -1332,32 +1333,12 @@
           }
           // خصم فوق حد الكاشير: السيرفر بيرفض، فبنسأل عن رمز المدير وبنعيد نفس البيع (client_ref بيمنع التكرار)
           const itemsNote = cartSnapshot.map((i) => `${i.qty}× ${i.name}`).join("، ");
-          if (method === "staff" && window.olvRole === "staff") {
-            // الكاشير بيبيع على حساب موظف بدون رمز المدير: موافقة تلقائية لبيعة وحدة (الذمة بتنسجّل على الموظف)
-            const { error: apErr } = await window.supabaseClient.rpc("staff_account_approval");
-            if (apErr) {
-              const m = String(apErr.message || "");
-              if (/staff_account_approval/.test(m) && /function|schema cache/i.test(m)) throw new Error("البيع على حساب الموظف بدون رمز لسا ما تفعّل بقاعدة البيانات");
-              throw apErr;
-            }
-          }
-          staffSaleId = await olvWithApproval("discount", () => OlvCart.checkout({
+          await olvWithApproval("discount", () => OlvCart.checkout({
             paymentMethod: method, entryDate: olvToday(), extraNotes, orderType, cashReceived, changeDue,
             tableNumber: tableNumber || null, customerPhone: customerPhone || null, customerName: customerName || null,
             discountAmount, deliveryFee: deliveryFeeNow,
+            staffCharge: method === "staff" ? {id: staffId, amount: Number(staffAmount), note: "طلب على الحساب: " + itemsNote} : null,
           }));
-          if (method === "staff") {
-            // البيعة انحفظت؛ هلأ منسجّل الذمة على الموظف. لو فشلت لازم الكاشير يعرف حتى ما تضيع
-            const { error: chErr } = await window.supabaseClient.rpc("add_staff_charge", {
-              p_profile_id: staffId, p_sale_id: staffSaleId, p_amount: Number(staffAmount), p_note: "طلب على الحساب: " + itemsNote,
-            });
-            if (chErr) {
-              clearDraft(); resetDiscount(); renderCart(); refreshPopularityAndGrid();
-              isSubmitting = false; close();
-              olvShowError(errBox, new Error("البيعة انحفظت بس الذمة على الموظف ما انسجلت (" + (chErr.message || "خطأ") + "). بلّغ المدير يسجّلها يدويًا من الرواتب > سلف: " + olvFormatMoney(Number(staffAmount))));
-              return;
-            }
-          }
           clearDraft();
           resetDiscount();
           // بعد كل بيع: فضّي الاسم ورقم الصالة والتلفون حتى الطلب الجاي يبدأ فاضي
@@ -1367,7 +1348,7 @@
           // لو النت مقطوع، الطلب انحفظ محليًا بس (offline-queue.js) وما وصل لقاعدة
           // البيانات — فما رح ينطبع للمطبخ/البار قبل رجوع النت. لازم الكاشير يعرف
           // بوضوح ويبلّغ المطبخ شفهيًا، مو يفكر إن كل شي تمام
-          const queued = window.olvGetOfflineQueueCount && window.olvGetOfflineQueueCount() > queuedBefore;
+          const queued = method !== "staff" && window.olvGetOfflineQueueCount && window.olvGetOfflineQueueCount() > queuedBefore;
           const viaLocal = queued && OlvCart.lastOffline().sentToKitchen;
           if (viaLocal) {
             // كمبيوتر المحل استلم الطلب: وصل لشاشات المطبخ والبارات، بس الطابعة بتستنى النت

@@ -103,7 +103,7 @@ const OlvCart = (function () {
     return items.reduce((s, item) => s + lineTotal(item), 0);
   }
 
-  async function checkout({ paymentMethod, entryDate, extraNotes, orderType, cashReceived, changeDue, tableNumber, customerPhone, customerName, discountAmount, deliveryFee }) {
+  async function checkout({ paymentMethod, entryDate, extraNotes, orderType, cashReceived, changeDue, tableNumber, customerPhone, customerName, discountAmount, deliveryFee, staffCharge }) {
     if (!items.length) throw new Error("السلة فاضية");
     setMode(orderType);
     const subtotal = total();
@@ -145,14 +145,24 @@ const OlvCart = (function () {
       p_customer_name: customerName ?? null,
     };
     const queuedBefore = window.olvGetOfflineQueueCount ? window.olvGetOfflineQueueCount() : 0;
-    const ref = referenceFor("record_sale", args);
+    const staff = paymentMethod === "staff";
+    const operation = staff ? "record_staff_sale_checked" : "record_sale";
+    if (staff) {
+      if (!staffCharge?.id || !(staffCharge.amount > 0)) throw new Error("اختار الموظف");
+      if (discount > 0) throw new Error("ألغِ الخصم الإضافي أولاً، خصم الموظف محسوب تلقائياً");
+      for (const key of ["p_cash","p_card","p_delivery","p_cash_received","p_change_due"]) delete args[key];
+      Object.assign(args, {p_profile_id:staffCharge.id,p_amount:staffCharge.amount,p_note:staffCharge.note,p_fee:fee});
+    }
+    const ref = referenceFor(operation, args);
     const sent = new Map(items.map(item => [item, item.qty]));
     const sentItems = items.map(item => ({...item, frozenUnit:unit(item), addons:item.addons.map(a=>({...a}))}));
-    const {data,error} = await window.supabaseClient.rpc("record_sale", { ...args, p_client_ref: ref });
+    const {data,error} = await window.supabaseClient.rpc(operation, { ...args, p_client_ref: ref });
     // لا نعيد إرسال بيع بدون مرجع حتى لو رفض الخادم التوقيع الجديد.
+    if (staff && error?.code === "PGRST202") throw new Error("يلزم تفعيل حفظ البيع والذمة معاً قبل استخدام حساب الموظف");
     if (error) throw error;
+    if (staff && !data) throw new Error("ما وصل تأكيد البيع والذمة، أعد المحاولة بنفس السلة والموظف");
     // النت مقطوع والبيع انحفظ بطابور الكاشير: منبعت نسخة لكمبيوتر المحل حتى توصل للمطبخ والبارات هلق
-    const queued = !!(window.olvGetOfflineQueueCount && window.olvGetOfflineQueueCount() > queuedBefore);
+    const queued = !staff && !!(window.olvGetOfflineQueueCount && window.olvGetOfflineQueueCount() > queuedBefore);
     lastOffline = { queued, sentToKitchen: false, orderNo: null };
     if (queued && window.OlvLocal && window.OlvLocal.enabled) {
       try {
@@ -268,5 +278,5 @@ const OlvCart = (function () {
     finish(sent);
     return data;
   }
-  return { sendToTab:singleFlight(sendToTab), setMode, unitPrice: unit, add, removeAt, updateAt, incrementQtyAt, clear, all, restore, lineTotal, total, checkout:singleFlight(checkout), lastOffline: () => lastOffline };
+  return { atomicStaffSale:true, sendToTab:singleFlight(sendToTab), setMode, unitPrice: unit, add, removeAt, updateAt, incrementQtyAt, clear, all, restore, lineTotal, total, checkout:singleFlight(checkout), lastOffline: () => lastOffline };
 })();
