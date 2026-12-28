@@ -84,7 +84,7 @@ test('preview has no auto-close, payroll uses one RPC and no insert fallback',()
 test('offline payroll and deductions never return fake success',async()=>{
   const window={OLV_LOCAL_OFFLINE:true,addEventListener(){},dispatchEvent(){}};
   vm.runInNewContext(read('assets/offline-queue.js'),{window,localStorage:{getItem:()=>null},CustomEvent,Headers,Response});
-  for(const path of ['rpc/post_payroll_checked','rpc/split_advance_installment','payroll_adjustments','salary_advances'])
+  for(const path of ['rpc/hr_create_record','rpc/hr_set_evidence','rpc/post_payroll_checked','rpc/split_advance_installment','payroll_adjustments','salary_advances'])
     await assert.rejects(window.olvOfflineFetch('/rest/v1/'+path,{method:'POST'}),/fetch/);
 });
 test('estimated or missing entry is excluded, including timestamps in different time zones',()=>{
@@ -104,4 +104,19 @@ test('failed auto-punch lookup stops late approval before inserting',async()=>{
     estimatedPunches:async()=>{throw Error('missing punches')},errBox:{},olvShowError:(_,err)=>error=err});
   await approve('s',{});
   assert.equal(error.message,'missing punches');
+});
+test('HR evidence excludes estimated punches and fails closed on lookup error',async()=>{
+  const window={};
+  vm.runInNewContext(read('assets/hr-common.js'),{window});
+  const chain=result=>new Proxy({},{get:(_,key)=>key==='range'?async()=>result:()=>chain(result)});
+  const first='2026-12-10T07:00:00Z';
+  const event={first_punch:first,work_date:'2026-12-10',profile_id:'s',status:'late',late_min:15};
+  const punches={data:[{profile_id:'s',punched_at:first}]};
+  window.supabaseClient={rpc:()=>chain({data:[event]}),from:()=>chain(punches)};
+  const readRows=()=>window.OLV_HR.loadAttendance('s','2026-12-01','2026-12-20');
+  assert.equal((await readRows()).length,0);
+  punches.data=[];
+  assert.equal((await readRows()).length,1);
+  punches.error=new Error('unavailable');
+  await assert.rejects(readRows(),/unavailable/);
 });
