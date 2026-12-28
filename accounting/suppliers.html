@@ -283,6 +283,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3"></script>
   <script defer src="config.js"></script>
   <script defer src="assets/offline-queue.js"></script>
+  <script defer src="assets/supplier-payment.js"></script>
   <script defer src="assets/supabase-client.js"></script>
   <script defer src="assets/finance-calc.js"></script>
   <script defer src="assets/auth-guard.js"></script>
@@ -525,16 +526,29 @@
       });
     });
 
+    let accountVersion=0, loadedSupplier=null, posting=false;
     async function loadTransactions() {
+      const version=++accountVersion;
+      loadedSupplier=null;
+      $("payment-form").querySelector('[type="submit"]').disabled=true;
+      $("d-balance").textContent="…";
       const id = selectedSupplier;
       try {
-        const { data, error } = await sb()
-          .from("supplier_transactions").select("*")
-          .eq("supplier_id", id)
-          .order("transaction_date", { ascending: true })
-          .order("created_at", { ascending: true });
-        if (error) throw error;
-        if (id !== selectedSupplier) return;
+        const data=[];
+        let expected=null;
+        do {
+          const page=await sb().from("supplier_transactions").select("*",{count:"exact"})
+            .eq("supplier_id",id).order("transaction_date").order("created_at").order("id")
+            .range(data.length,data.length+499);
+          if (id!==selectedSupplier || version!==accountVersion) return;
+          if (page.error) throw page.error;
+          if (expected===null) expected=page.count;
+          if (expected==null || expected!==page.count || (!page.data?.length && expected>data.length))
+            throw new Error("تغيّر كشف المورد أثناء التحميل، حدّث الصفحة");
+          data.push(...page.data);
+        } while(data.length<expected);
+        if(data.length!==expected || new Set(data.map(row=>row.id)).size!==expected)
+          throw new Error("كشف المورد غير مكتمل، حدّث الصفحة");
         let run = 0;
         lastTransactions = (data || []).map((t) => {
           run += (t.type === "invoice" ? 1 : -1) * Number(t.amount);
@@ -544,7 +558,9 @@
         const totalInvoiced = lastTransactions.filter((t) => t.type === "invoice").reduce((s, t) => s + Number(t.amount), 0);
         const totalPaid = lastTransactions.filter((t) => t.type === "payment").reduce((s, t) => s + Number(t.amount), 0);
         const totalCredit = lastTransactions.filter((t) => t.type === "credit").reduce((s, t) => s + Number(t.amount), 0);
-        currentBalance = totalInvoiced - totalPaid - totalCredit;
+        currentBalance = Math.round((totalInvoiced - totalPaid - totalCredit)*100)/100;
+        loadedSupplier=id;
+        $("payment-form").querySelector('[type="submit"]').disabled=false;
         $("d-invoiced").textContent = olvFormatMoney(totalInvoiced);
         $("d-paid").textContent = olvFormatMoney(totalPaid) + (totalCredit > 0 ? " + مرتجعات " + olvFormatMoney(totalCredit) : "");
         const v = balanceView(currentBalance);
@@ -702,9 +718,12 @@ tr.payment td.m:nth-child(6){color:#0f7d68; font-weight:700}
     });
 
     async function addTransaction(type, prefix) {
-      if (!selectedSupplier) return;
+      if (!selectedSupplier || posting) return;
+      const supplier=selectedSupplier;
+      posting=true;
       errBox.style.display = "none";
       try {
+        if(type==="payment" && loadedSupplier!==supplier) throw new Error("حدّث كشف المورد قبل التسديد");
         const amount = positiveAmount(prefix + "-amount");
         if (type === "payment" && amount > Math.max(currentBalance, 0) + 0.004) {
           const msg = currentBalance > 0.004
@@ -721,12 +740,14 @@ tr.payment td.m:nth-child(6){color:#0f7d68; font-weight:700}
         };
         let method = null;
         if (type === "payment") method = (document.querySelector("#pay-method input:checked") || {}).value || "cash";
-        let { error } = await sb().from("supplier_transactions").insert(method ? { ...payload, payment_method: method } : payload);
-        // لو عمود طريقة السداد لسا ما انضاف: نسجّل بدونه ونكتب الطريقة بالبيان
-        if (error && method && /payment_method/.test(error.message || "")) {
-          ({ error } = await sb().from("supplier_transactions").insert({ ...payload, description: ((payload.description || "") + " [" + ({ cash: "كاش", bank: "بنك", click: "كليك" }[method]) + "]").trim() }));
+        if (type==="payment") {
+          await window.olvPaySupplier(sb(),{...payload,payment_method:method},currentBalance,
+            amount>Math.max(currentBalance,0)+0.004);
+        } else {
+          const {error}=await sb().from("supplier_transactions").insert(payload);
+          if(error) throw error;
         }
-        if (error) throw error;
+        if(supplier!==selectedSupplier) {await loadSuppliers();return;}
         $(prefix === "pay" ? "payment-form" : "invoice-form").reset();
         document.querySelectorAll("#pay-method label").forEach((l) => l.classList.toggle("on", l.dataset.m === "cash"));
         $(prefix + "-date").value = olvToday();
@@ -736,7 +757,8 @@ tr.payment td.m:nth-child(6){color:#0f7d68; font-weight:700}
         await loadSuppliers();
       } catch (err) {
         olvShowError(errBox, err);
-      }
+        if(type==="payment" && supplier===selectedSupplier && err.code==="P0001") await loadTransactions();
+      } finally {posting=false;}
     }
 
     // ---------- مرتجع بضاعة / إشعار دائن ----------
