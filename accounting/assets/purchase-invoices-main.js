@@ -56,9 +56,9 @@
     const lineGross = (line) => round2((Number(line.qty) || 0) * (Number(line.price) || 0));
     const lineDiscOf = (line) => round2(lineGross(line) * Math.min(Math.max(Number(line.disc) || 0, 0), 100) / 100);
     const lineTotal = (line) => round2(lineGross(line) - lineDiscOf(line));
-    const lineDiscSum = () => round2(lines.reduce((s, l) => s + lineDiscOf(l), 0));
+    const lineDiscSum = rows => round2(rows.reduce((s, l) => s + lineDiscOf(l), 0));
     // كل سطر فيه كمية وسعر بينحسب، حتى لو لسا مش مربوط بصنف — هيك الإجمالي بيطابق الورقة من أول ما تنقرا
-    const subtotalOf = () => round2(lines.reduce((s, l) => s + lineTotal(l), 0));
+    const subtotalOf = rows => round2(rows.reduce((s, l) => s + lineTotal(l), 0));
     // نفس حساب السيرفر بالضبط (record_purchase_invoice): الخصم ثم الضريبة، والسيرفر هو المرجع
     function discountInputs() {
       const v = Number(document.getElementById("pi-discount").value) || 0;
@@ -66,18 +66,18 @@
       return { pct: pct ? Math.min(Math.max(v, 0), 100) : null, amount: pct ? 0 : Math.max(v, 0) };
     }
     const lineRate = (l, def) => (l.tax === "" || l.tax == null || !Number.isFinite(Number(l.tax))) ? def : Math.min(Math.max(Number(l.tax), 0), 100);
-    function computeTotals() {
-      const subtotal = subtotalOf();
-      const d = discountInputs();
+    function computeTotals(rows = lines, original = null) {
+      const subtotal = subtotalOf(rows);
+      const d = original ? { pct: Number(original.discount_pct) || null, amount: Number(original.discount_amount) || 0 } : discountInputs();
       const discount = d.pct ? round2(subtotal * d.pct / 100) : Math.min(d.amount, subtotal);
       const net = round2(subtotal - discount);
-      const rate = Math.min(Math.max(Number(document.getElementById("pi-tax-rate").value) || 0, 0), 100);
-      const inclusive = document.getElementById("pi-tax-mode").value === "incl";
+      const rate = Math.min(Math.max(Number(original ? original.tax_rate : document.getElementById("pi-tax-rate").value) || 0, 0), 100);
+      const inclusive = original ? !!original.tax_inclusive : document.getElementById("pi-tax-mode").value === "incl";
       // ضريبة كل سطر: نسبته الخاصة لو انكتبت، وإلا نسبة الفاتورة (نفس حساب السيرفر؛ الخصم موزّع بالتناسب)
       let taxRaw = 0;
       if (subtotal > 0) {
         const share = net / subtotal;
-        lines.forEach((l) => {
+        rows.forEach((l) => {
           const r = lineRate(l, rate);
           const base = lineTotal(l) * share;
           taxRaw += inclusive ? base - base / (1 + r / 100) : base * r / 100;
@@ -85,7 +85,7 @@
       } else taxRaw = 0;
       const tax = round2(taxRaw);
       const total = inclusive ? net : round2(net + tax);
-      return { subtotal, discount, net, rate, inclusive, tax, total, pct: d.pct, lineDisc: lineDiscSum() };
+      return { subtotal, discount, net, rate, inclusive, tax, total, pct: d.pct, lineDisc: lineDiscSum(rows) };
     }
     const invoiceTotal = () => computeTotals().total;
     const ROUND_TOL = 0.1; // أكبر فرق تقريب مقبول بين الورقة والمدخل (دينار)
@@ -2407,6 +2407,21 @@
       syncDrawerBox();
       renderLines();
     }
+    // افحص السطور قبل مسح المسودة. السعر المحفوظ قد يكون تكلفة شاملة الضريبة.
+    function verifyOriginal(inv, stored, rows) {
+      stored.forEach((p, index) => {
+        const card = itemOf(rows[index]);
+        if (!card || (p.stock_unit || p.unit) !== card.unit || !(Number(rows[index].qty) > 0) ||
+            (p.stock_factor != null && !(Number(p.stock_factor) > 0))) {
+          throw new Error("وحدة «" + p.item_name + "» بدها مراجعة مع فاتورة المورد. ما تغيّر إشي.");
+        }
+      });
+      const totals = computeTotals(rows, inv);
+      if (inv.total_amount == null || [["subtotal_amount","subtotal"],["tax_amount","tax"],["total_amount","total"]]
+          .some(([field,key]) => inv[field] != null && Math.round(Number(inv[field])*100) !== Math.round(totals[key]*100))) {
+        throw new Error("إعادة الحساب لا تطابق الفاتورة الأصلية. راجع الكمية وسعر العبوة والضريبة قبل التعديل. ما تغيّرت المسودة.");
+      }
+    }
     async function startEdit(id) {
       const inv = invRows.find((x) => x.id === id);
       if (!inv || inv.voided) throw new Error("الفاتورة مش متاحة للتعديل");
@@ -2420,6 +2435,7 @@
         return Object.assign(newLine({ itemKey: key && items.some((i) => i.kind + ":" + i.id === key) ? key : null, typed: p.item_name, unmatchedName: (key && items.some((i) => i.kind + ":" + i.id === key)) ? "" : p.item_name, unitMode: "stock", qty: String(Math.round(Number(p.quantity) * f * 1000) / 1000), price: String(Math.round(price * 1e8) / 1e8), tax: p.line_tax_rate != null ? String(Number(p.line_tax_rate)) : "" }), { converted: f !== 1 });
       });
       if (!newLines.length) throw new Error("ما لقيت أصناف لهالفاتورة");
+      verifyOriginal(inv, data, newLines);
       endEdit();
       resetForm();
       editingId = id; editingAttach = inv.attachment_path || null;
