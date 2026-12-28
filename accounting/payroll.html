@@ -474,7 +474,7 @@
       let { data, error } = await window.supabaseClient
         .from("profiles").select("id, full_name, role, job_title, phone, device_user_id, hourly_wage, max_daily_hours, photo_path").order("full_name");
       capSupported = !error;
-      if (error) ({ data, error } = await window.supabaseClient
+      if (error && /max_daily_hours/.test(error.message || "")) ({ data, error } = await window.supabaseClient
         .from("profiles").select("id, full_name, role, job_title, phone, device_user_id, hourly_wage, photo_path").order("full_name"));
       if (error) throw error;
       employees = data || [];
@@ -509,12 +509,8 @@
     // السلف
     // ---------------------------------------------------------------
     async function loadUnsettledAdvances() {
-      // الذمم اللي انسدّدت مباشرة (paid_at) ما بتنخصم من الراتب. لو العمود لسا ما انضاف بنكمل بدون الفلتر
-      let { data, error } = await window.supabaseClient
-        .from("salary_advances").select("*").is("settled_payroll_id", null).is("paid_at", null).order("advance_date");
-      if (error && /paid_at/.test(error.message || "")) {
-        ({ data, error } = await window.supabaseClient.from("salary_advances").select("*").is("settled_payroll_id", null).order("advance_date"));
-      }
+      const {data,error} = await olvFetchAll(() => window.supabaseClient.from("salary_advances")
+        .select("*").is("settled_payroll_id", null).is("paid_at", null).order("advance_date").order("id"));
       if (error) throw error;
       unsettledAdvances = data || [];
       renderAdvances();
@@ -525,9 +521,8 @@
       .filter((a) => a.profile_id === profileId).reduce((s, a) => s + advDue(a), 0));
 
     async function loadAdjustments() {
-      const { data, error } = await window.supabaseClient
-        .from("payroll_adjustments").select("*").order("adj_date");
-      if (error) { adjMissing = true; unsettledAdj = []; allAdj = []; return; }
+      const {data,error} = await olvFetchAll(() => window.supabaseClient.from("payroll_adjustments").select("*").order("adj_date").order("id"));
+      if (error) throw error;
       adjMissing = false;
       allAdj = data || [];
       unsettledAdj = allAdj.filter((a) => a.settled_payroll_id == null);
@@ -671,15 +666,18 @@
 
     // آخر دفعة لكل موظف: منها بنعرف لأي يوم انحسب راتبه وكم باقي له/عليه (الإجمالي المسجّل − السلف − المدفوع)
     async function loadLedger() {
-      const { data, error } = await window.supabaseClient
-        .from("payroll_payments").select("profile_id, period_start, period_end, hours_worked, gross_amount, advances_deducted, net_amount, paid_at").order("paid_at", { ascending: false });
+      const { data,error } = await olvFetchAll(() => window.supabaseClient.from("payroll_payments")
+        .select("*").order("paid_at",{ascending:false}).order("id",{ascending:false}));
       if (error) throw error;
+      history = data;
+      renderHistory();
       ledger = new Map();
-      (data || []).forEach((p) => {
-        if (ledger.has(p.profile_id)) return;
-        const carry = olvPayrollCarry(p);
-        ledger.set(p.profile_id, { lastEnd: fmtDate(p.period_end), lastStart: fmtDate(p.period_start), lastHours: Number(p.hours_worked) || 0, carry });
-      });
+      for (const p of data) {
+        const current = ledger.get(p.profile_id);
+        if (current) { current.count++; continue; }
+        ledger.set(p.profile_id, {id:p.id,count:1,lastEnd:fmtDate(p.period_end),lastStart:fmtDate(p.period_start),
+          lastHours:Number(p.hours_worked)||0,carry:olvPayrollCarry(p)});
+      }
     }
 
     // حضور الموظفين اليومي (للملف): بصمات الفترة → ساعات كل يوم دوام
@@ -707,7 +705,17 @@
 
     // runCompute بيستنّى تحميل الموظفين/السلف/السجل (أول فتح للصفحة) قبل ما يحسب
     let bootReady = Promise.resolve();
+    let computing = false, requested = false, verified = false;
     async function runCompute() {
+      verified = false;
+      if (computing) { requested = true; return; }
+      computing = true;
+      renderPreview();
+      try {
+        do { requested = false; await computePreview(); } while (requested);
+      } finally { computing = false; }
+    }
+    async function computePreview() {
       if (!canManage) return;
       errBox.style.display = "none";
       range = rangeFor(period);
@@ -718,12 +726,12 @@
       $("py-sub").textContent = `لحد ${shortDate(range.to)} (آخر يوم دوام مكتمل، من آخر دفعة لكل موظف)`;
       const employeeId = $("f-employee").value;
       try {
-        // تسكير تلقائي لأيام نسي فيها الموظف البصمة (قبل ما نحسب الساعات)، schema-auto-close-punches.sql
-        if (canManage) { try { await window.supabaseClient.rpc("auto_close_missing_punches"); } catch (e) { /* ما بيوقف الحساب */ } }
-        // الطلبات المستقلة بتنبعت مع بعض (بدل وحدة ورا وحدة) — نفس البيانات، بس الصفحة بتفتح أسرع
-        // الموظف اللي ما إله دفعة بيبدأ حسابه من أول بصمة بالنظام (مش من أول الشهر المختار)، حتى ما تضيع ساعات الشهر اللي قبل
-        const [, , { data: first }] = await Promise.all([loadLedger(), loadAdjustments(),
-          window.supabaseClient.from("employee_punches").select("punched_at").neq("source", "excluded").order("punched_at", { ascending: true }).limit(1)]);
+        verified = false;
+        previewRows = [];
+        const [, , {data:first,error:firstError}] = await Promise.all([loadLedger(),loadAdjustments(),
+          window.supabaseClient.from("employee_punches").select("punched_at").neq("source","excluded").order("punched_at",{ascending:true}).limit(1),
+          loadUnsettledAdvances(),bootReady]);
+        if (firstError) throw firstError;
         const firstDay = first && first[0] ? olvWorkDay(first[0].punched_at) : range.from;
         const noPayStart = firstDay < range.from ? firstDay : range.from;
         const startOf = (id) => { const l = ledger.get(id); return l ? addDays(l.lastEnd, 1) : noPayStart; };
@@ -734,7 +742,7 @@
         const [sums, daily] = await Promise.all([
           Promise.all([...starts].map((from) => (from > range.to ? Promise.resolve({ data: null, skip: true })
             : window.supabaseClient.rpc("attendance_summary", { p_from: from, p_to: range.to })).then((r) => [from, r]))),
-          window.supabaseClient.rpc("attendance_daily", { p_from: noPayStart, p_to: range.to }),
+          olvFetchAll(() => window.supabaseClient.rpc("attendance_daily", { p_from: noPayStart, p_to: range.to }).order("profile_id").order("work_date")),
           bootReady,
         ]);
         for (const [from, r] of sums) {
@@ -811,26 +819,21 @@
           // من تاريخ سريان القانون لكل الموظفين، حتى لو أيامهم اندفعت بدفعة قبل (بينخصم من دفعتهم الجاية)
           const minFrom = OLV_LATE_FROM;
           if (!previewRows.length || minFrom > range.to) return;
-          const { data: rep, error: repErr } = await window.supabaseClient.rpc("attendance_report", { p_from: minFrom, p_to: range.to });
+          const { data: rep, error: repErr } = await olvFetchAll(() => window.supabaseClient.rpc("attendance_report", { p_from: minFrom, p_to: range.to }).order("profile_id").order("work_date"));
           if (repErr) throw repErr;
           const done = new Map();
           allAdj.forEach((a) => { if (a.late_date) { if (!done.has(a.profile_id)) done.set(a.profile_id, new Set()); done.get(a.profile_id).add(fmtDate(a.late_date)); } });
-          // الأيام اللي المالك سامحها (جدول late_waivers، لو لسا مش منشأ بنكمل بدونه)
-          try {
-            const { data: wv } = await window.supabaseClient.from("late_waivers").select("profile_id, late_date");
-            (wv || []).forEach((w) => { if (!done.has(w.profile_id)) done.set(w.profile_id, new Set()); done.get(w.profile_id).add(fmtDate(w.late_date)); });
-          } catch (e) { /* بدون مسامحات */ }
-          // دخول تقديري (source=auto) ما بيثبت وقت التأخر: ما بنخصم عليه، بنعرضه للمراجعة (تدقيق 2026-12-26)
-          const autoIn = new Set();
-          try {
-            const { data: ap } = await window.supabaseClient.from("employee_punches").select("profile_id, punched_at").eq("source", "auto").gte("punched_at", minFrom).limit(5000);
-            (ap || []).forEach((x) => autoIn.add(x.profile_id + "|" + new Date(x.punched_at).getTime()));
-          } catch (e) { /* بدون فحص التقدير */ }
+          const wv = await readWaivers();
+          wv.forEach(w => {
+            if (!done.has(w.profile_id)) done.set(w.profile_id,new Set());
+            done.get(w.profile_id).add(fmtDate(w.late_date));
+          });
+          const autoIn = await estimatedPunches(minFrom,range.to);
           previewRows.forEach((r) => {
             const mine = (rep || []).filter((x) => x.profile_id === r.profileId);
             const est = [];
             const clean = mine.map((x) => {
-              if (x.first_punch && Number(x.late_min) > 0 && autoIn.has(x.profile_id + "|" + new Date(x.first_punch).getTime())) {
+              if (estimatedEntry(x,autoIn)) {
                 est.push({ date: String(x.work_date).slice(0, 10), min: Number(x.late_min) });
                 return { ...x, late_min: 0 };
               }
@@ -839,11 +842,15 @@
             r.late = olvLatePlan({ rows: clean, wage: r.hourlyWage, from: OLV_LATE_FROM, to: range.to, done: done.get(r.profileId) || new Set() });
             r.late.estimatedEntry = est;
           });
-        })().catch(() => { /* خصم التأخير اقتراح بس، لو فشل ما بنوقف الصفحة */ });
+        })();
         await Promise.all([punchDaysJob, otJob, lateJob]);
+        verified = !requested;
         renderPreview();
         try { renderHealth(); } catch (e) { /* الفحص عرض بس، لو فشل ما بنوقف الصفحة */ }
       } catch (err) {
+        verified = false;
+        previewRows = [];
+        renderPreview();
         olvShowError(errBox, err);
       }
     }
@@ -970,19 +977,33 @@
     const lateLoading = new Set();
     const lateStmt = new Map(); // profileId -> نتيجة olvLateStatement
     const LATE_ST = { deducted: "انخصم", pending: "لسا ما اعتُمد", waived: "مسامَح", review: "للمراجعة (أكتر من ساعتين)", before: "قبل التفعيل (بدون خصم)" };
+    async function estimatedPunches(from,to) {
+      const bounds = olvWorkRangeBounds(from,to);
+      const {data,error} = await olvFetchAll(() => window.supabaseClient.from("employee_punches")
+        .select("id,profile_id,punched_at").eq("source","auto").gte("punched_at",bounds.gte)
+        .lt("punched_at",bounds.lt).order("punched_at").order("id"));
+      if (error) throw error;
+      return new Set(data.map(x => x.profile_id + "|" + new Date(x.punched_at).getTime()));
+    }
+    function estimatedEntry(x, auto) {
+      return Number(x.late_min) > 0 && (!Number.isFinite(Date.parse(x.first_punch)) || auto.has(x.profile_id + "|" + new Date(x.first_punch).getTime()));
+    }
+    async function readWaivers() {
+      const {data,error} = await olvFetchAll(() => window.supabaseClient.from("late_waivers")
+        .select("profile_id,late_date").order("profile_id").order("late_date"));
+      if (error) throw error;
+      return data;
+    }
     async function loadLateStmt(profileId) {
       const r = previewRows.find((x) => x.profileId === profileId);
       const to = r && range ? range.to : todayIso();
-      const { data: rep, error } = await window.supabaseClient.rpc("attendance_report", { p_from: OLV_LATE_FROM, p_to: to });
+      const { data: rep, error } = await olvFetchAll(() => window.supabaseClient.rpc("attendance_report", { p_from: OLV_LATE_FROM, p_to: to }).order("profile_id").order("work_date"));
       if (error) throw error;
-      let waived = new Set();
-      try {
-        const { data: wv } = await window.supabaseClient.from("late_waivers").select("late_date").eq("profile_id", profileId);
-        waived = new Set((wv || []).map((w) => fmtDate(w.late_date)));
-      } catch (e) { /* بدون مسامحات */ }
+      const auto = await estimatedPunches(OLV_LATE_FROM,to);
+      const waived = new Set((await readWaivers()).filter(w => w.profile_id === profileId).map(w => fmtDate(w.late_date)));
       const wage = r && r.hourlyWage != null ? r.hourlyWage : (profilesById.get(profileId) || {}).hourly_wage;
       lateStmt.set(profileId, { wage: Number(wage) || 0, to, ...olvLateStatement({
-        rows: (rep || []).filter((x) => x.profile_id === profileId), wage, from: OLV_LATE_FROM, to,
+        rows: (rep || []).filter((x) => x.profile_id === profileId && !estimatedEntry(x,auto)), wage, from: OLV_LATE_FROM, to,
         adjs: allAdj.filter((a) => a.profile_id === profileId && a.late_date), waived, unpaidFrom: OLV_LATE_FROM,
       }) });
     }
@@ -1028,11 +1049,20 @@ ${L.pending > 0.005 ? `<div class="tot"><span>خصم لسا ما اعتُمد</s
       window.open(d ? `https://wa.me/${d}?text=${text}` : `https://wa.me/?text=${text}`, "_blank", "noopener");
     }
     async function approveLate(profileId, btn) {
+      if (!verified || computing) { olvToast("حدّث الكشف وانتظر اكتمال التحقق قبل الاعتماد", {type:"error"}); return; }
       const r = previewRows.find((x) => x.profileId === profileId);
       if (!r || !r.late || !r.late.items.length) return;
       if (btn) btn.disabled = true;
       try {
         const { data: { session } } = await window.supabaseClient.auth.getSession();
+        const auto = await estimatedPunches(OLV_LATE_FROM,range.to);
+        const {data:latest,error:reportError} = await olvFetchAll(() => window.supabaseClient.rpc("attendance_report",{p_from:OLV_LATE_FROM,p_to:range.to}).order("profile_id").order("work_date"));
+        if (reportError) throw reportError;
+        const waived = await readWaivers();
+        if (!verified || computing || !previewRows.includes(r) || r.late.items.some(i =>
+          waived.some(w => w.profile_id===profileId && fmtDate(w.late_date)===i.date) ||
+          !(latest||[]).some(x => x.profile_id===profileId && fmtDate(x.work_date)===i.date &&
+            Number(x.late_min)===Number(i.min) && !estimatedEntry(x,auto)))) throw new Error("تغيّر سجل التأخير. حدّث الكشف قبل الاعتماد.");
         const recs = r.late.items.map((i) => ({
           profile_id: profileId, amount: -i.amount, adj_date: todayIso(), late_date: i.date,
           note: `خصم تأخير ${shortDate(i.date)}: ${i.min} دقيقة`, created_by: session ? session.user.id : null,
@@ -1267,6 +1297,12 @@ ${L.pending > 0.005 ? `<div class="tot"><span>خصم لسا ما اعتُمد</s
 
     function renderPreview() {
       const box = $("due-box");
+      if (!verified) {
+        $("k-due").textContent = $("k-hrs").textContent = "—";
+        $("k-due-note").textContent = $("k-hrs-note").textContent = "الكشف غير مكتمل";
+        box.textContent = "الدفع والاعتماد متوقفان لحين التحقق من البيانات.";
+        return;
+      }
       const net = previewRows.reduce((s, r) => s + r.net, 0);
       const hrs = previewRows.reduce((s, r) => s + r.hours, 0);
       $("k-due").textContent = olvFormatMoney(net);
@@ -1440,7 +1476,8 @@ ${L.pending > 0.005 ? `<div class="tot"><span>خصم لسا ما اعتُمد</s
         .eq("profile_id", profileId).gte("paid_at", b.gte).lt("paid_at", b.lt).order("paid_at");
       if (pr.error) throw pr.error;
       const ar = await window.supabaseClient.from("salary_advances").select("amount, advance_date, note").eq("profile_id", profileId).gte("advance_date", from).lte("advance_date", to).order("advance_date");
-      const advances = ar.error ? [] : (ar.data || []);
+      if (ar.error) throw ar.error;
+        const advances = ar.data || [];
       datesState.set(profileId, { from, to, days, pays: pr.data || [], advances });
     }
     function datesPaid(st) { return (st.pays || []).reduce((t, p) => t + Number(p.net_amount), 0); }
@@ -1662,6 +1699,7 @@ function onePdf(i){secs.forEach(function(s,j){s.classList.toggle("on",i===j)});d
     }
 
     async function confirmPay(profileId, btn) {
+      if (!verified || computing) { olvToast("حدّث الكشف وانتظر اكتمال التحقق قبل الاعتماد", {type:"error"}); return; }
       const row = previewRows.find((r) => r.profileId === profileId);
       if (!row) return;
       const pay = row.payAmount != null ? row.payAmount : row.net;
@@ -1681,7 +1719,6 @@ function onePdf(i){secs.forEach(function(s,j){s.classList.toggle("on",i===j)});d
       for (const a of advSorted) { const amt = advDue(a); if (r2(advSum + amt) <= pay + 0.0049) { advSum = r2(advSum + amt); advPick.push(a.id); } }
       const advLeft = r2(row.advancesTotal - advSum);
       // وقت الدفع نقسم السلفة بقسط: القسط بيصير سلفة لحاله بتنسكّر بالدفعة، والباقي بيضل سلفة مفتوحة
-      const installmentSplits = advSorted.filter((a) => advPick.includes(a.id) && advDue(a) < Number(a.amount) - 0.005);
       const diff = Math.round((row.net + advLeft - pay) * 100) / 100;
       // الإجمالي المسجّل = مستحق هالفترة + المرحّل، فالباقي بعد الدفع = الإجمالي − السلف − المدفوع بيترحّل للدفعة الجاية
       const totalOwed = row.earned + row.carry;
@@ -1692,71 +1729,38 @@ function onePdf(i){secs.forEach(function(s,j){s.classList.toggle("on",i===j)});d
       if (!confirm(msg + (pw.length ? "\n\nتنبيهات:\n" + pw.map((x) => "• " + x).join("\n") : ""))) return;
       if (btn) btn.disabled = true;
       try {
-        const { data: { session } } = await window.supabaseClient.auth.getSession();
-        const paymentId = (crypto.randomUUID ? crypto.randomUUID() : "pay-" + Date.now() + "-" + Math.random().toString(36).slice(2));
+        const paymentId = crypto.randomUUID ? crypto.randomUUID() :
+          "10000000-1000-4000-8000-100000000000".replace(/[018]/g,c=>(Number(c) ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (Number(c)/4)))).toString(16));
         const lastEnd = ledger.has(profileId) ? ledger.get(profileId).lastEnd : null;
         const pEnd = row.from > range.to && lastEnd ? lastEnd : range.to;
         const pStart = row.from > pEnd ? pEnd : (row.shown || row.from);
         const payNote = [row.carry ? `مرحّل ${row.carry.toFixed(2)}` : "", row.bonus ? `مكافأة ${row.bonus.toFixed(2)}` : "", Math.abs(row.reconDet) >= 0.02 ? `${row.reconH ? "تصحيح" : "تجاهل تصحيح"} ساعات ${row.reconDet.toFixed(2)}` : "", Math.abs(row.adjTotal) >= 0.005 ? `إضافات ${row.adjTotal.toFixed(2)}` : "", Math.abs(diff) >= 0.005 ? `باقي ${diff.toFixed(2)}` : ""].filter(Boolean).join("، ") || null;
         // تسجيل الدفعة وتسكير الإضافات والسلف بعملية وحدة بالقاعدة (record_payroll_payment): إما كلها أو ولا شي، ومع فحص إنه ما انسجلت دفعة من جهاز ثاني
-        for (const a of installmentSplits) {
-          const sp = await window.supabaseClient.rpc("split_advance_installment", { p_advance: a.id, p_part: advDue(a) });
-          if (sp.error) throw sp.error;
-          advPick[advPick.indexOf(a.id)] = sp.data;
-        }
+        const previous = ledger.get(profileId);
         const rpcArgs = {
           p_id: paymentId, p_profile: profileId, p_start: pStart, p_end: pEnd, p_hours: r2(row.hours + row.reconDet), p_wage: row.hourlyWage || 0,
           p_gross: totalOwed, p_advances: advSum, p_net: pay, p_note: payNote,
           p_adj_ids: row.adjIds, p_advance_ids: advPick, p_expected_last_end: lastEnd,
         };
-        const noFn = (e) => e && (e.code === "PGRST202" || /Could not find the function/i.test(e.message || ""));
-        // الأحدث: بتسجل الدفعة + مصروف الرواتب (من الدرج/خارجي/بنك) بعملية وحدة
-        // الأحدث: المكافأة بتتخزن بخانة لحالها (schema-payroll-bonus-separate.sql). لو الدالة لسا مش مطبقة بنكمل بالطريقة اللي قبلها (المكافأة بتنقرا من الملاحظة)
-        let rpc = await window.supabaseClient.rpc("record_payroll_payment", { ...rpcArgs, p_pay_source: pay > 0 ? paySrc : null, p_bonus: row.bonus || 0 });
-        if (noFn(rpc.error)) rpc = pay > 0 ? await window.supabaseClient.rpc("record_payroll_payment", { ...rpcArgs, p_pay_source: paySrc }) : { error: { code: "PGRST202" } };
-        if (noFn(rpc.error)) {
-          if (pay > 0) olvToast("انسجلت الدفعة بس مصروف الرواتب ما نزل تلقائياً (لسا ما انطبق ملف schema-payroll-expense.sql). سجّله من صفحة المصروفات.", { type: "error" });
-          rpc = await window.supabaseClient.rpc("record_payroll_payment", rpcArgs);
-        }
-        if (rpc.error && (rpc.error.code === "PGRST202" || /Could not find the function/i.test(rpc.error.message || ""))) {
-          // الدالة لسا ما انطبقت بالقاعدة (schema-payroll-hardening.sql): الطريقة القديمة
-        const { error: insertErr } = await window.supabaseClient.from("payroll_payments").insert({
-          id: paymentId,
-          profile_id: profileId,
-          period_start: pStart,
-          period_end: pEnd,
-          hours_worked: r2(row.hours + row.reconDet),
-          hourly_wage: row.hourlyWage || 0,
-          gross_amount: totalOwed,
-          advances_deducted: advSum,
-          net_amount: pay,
-          note: payNote,
-          paid_by: session ? session.user.id : null,
+        verified = false;
+        const rpc = await window.supabaseClient.rpc("post_payroll_checked", {
+          ...rpcArgs, p_pay_source:pay > 0 ? paySrc : null, p_bonus:row.bonus || 0,
+          p_pay_date:backdated ? payDate : null, p_expected_count:previous?.count || 0,
+          p_expected_id:previous?.id || null, p_expected_carry:previous?.carry || 0, p_expected_adj:r2(row.adjTotal)
         });
-        if (insertErr) throw insertErr;
-        if (row.adjIds.length) {
-          const { error: adjErr } = await window.supabaseClient.from("payroll_adjustments")
-            .update({ settled_payroll_id: paymentId }).in("id", row.adjIds).is("settled_payroll_id", null);
-          if (adjErr) throw adjErr;
-        }
-        if (advSum > 0) {
-          const { error: settleErr } = await window.supabaseClient.from("salary_advances")
-            .update({ settled_payroll_id: paymentId }).in("id", advPick).is("settled_payroll_id", null);
-          if (settleErr) throw settleErr;
-        }
-        } else if (rpc.error) {
+        if (rpc.error) {
+          if (rpc.error.code === "PGRST202") throw new Error("دالة الدفع الجديدة غير مفعّلة. لم تُرسل دفعة بالطريقة القديمة.");
           throw rpc.error;
         }
-        if (backdated) {
-          const dr = await window.supabaseClient.rpc("set_payroll_payment_date", { p_id: paymentId, p_date: payDate });
-          if (dr.error) olvToast("انسجلت الدفعة بتاريخ اليوم، بس تغيير التاريخ فشل: " + (dr.error.message || "") + " (ممكن ملف schema-payroll-pay-date.sql لسا ما انطبق)", { type: "error" });
-        }
+        if (rpc.data !== paymentId) throw new Error("لم يصل تأكيد الدفع. راجع السجل قبل أي محاولة جديدة.");
+        verified = false;
         payDateById.delete(profileId);
         reconApply.delete(profileId);
-        await Promise.all([loadUnsettledAdvances(), loadHistory()]);
         await runCompute();
         olvToast("انسجل دفع الراتب", { type: "ok", icon: "check" });
       } catch (err) {
+        verified = false;
+        renderPreview();
         olvShowError(errBox, err);
         if (btn) btn.disabled = false;
       }
@@ -1834,8 +1838,8 @@ function onePdf(i){secs.forEach(function(s,j){s.classList.toggle("on",i===j)});d
       $("a-date").value = t;
       try {
         // الموظفين والسلف والسجل مع بعض، وحساب الرواتب بيبلّش يجيب البصمات بنفس الوقت وبيستنّاهم قبل ما يحسب
-        const boot = Promise.all([loadProfiles(), canManage ? loadUnsettledAdvances() : null, loadHistory()]);
-        bootReady = boot.catch(() => {});
+        const boot = Promise.all([loadProfiles(), canManage ? null : loadHistory()]);
+        bootReady = boot;
         await Promise.all([boot, canManage ? runCompute() : null]);
       } catch (err) {
         olvShowError(errBox, err);

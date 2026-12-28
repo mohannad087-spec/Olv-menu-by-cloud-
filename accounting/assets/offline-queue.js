@@ -137,7 +137,9 @@
     // وكمان دوال القراءة (بتنادى بـPOST بس بترجّع بيانات: لو انحفظت بالطابور بترجع «نجاح فاضي» بدل الخطأ) والعمليات اللحظية
     // (اختبار طباعة، موافقة مدير، منطقة الخطر): ما بتنفع بعد ساعات
     // وفواتير المشتريات: ما إلها client_ref، فإعادة إرسالها بعد انقطاع الرد ممكن تسجّلها مرتين، و«نجاح فاضي» بيمسح المسودة قبل ما تنحفظ
-    const isSupabaseWrite = WRITE_METHODS.has(method) && /\/rest\/v1\//.test(urlStr)
+    // الرواتب والسلف تتطلب تأكيدًا مباشرًا ولا تدخل طابور العمليات المؤجلة.
+    const payrollWrite = /\/rest\/v1\/(?:payroll_payments|payroll_adjustments|salary_advances|late_waivers|rpc\/(?:post_payroll_checked|record_payroll_payment|split_advance_installment|set_payroll_payment_date|add_salary_advance|set_salary_advance_source|set_advance_installment|delete_salary_advance|convert_advance_to_payment|auto_close_missing_punches))(?:[?\/]|$)/.test(urlStr);
+    const isSupabaseWrite = !payrollWrite && WRITE_METHODS.has(method) && /\/rest\/v1\//.test(urlStr)
       && !/\/rpc\/(record_purchase_invoice|edit_purchase_invoice|reprint_receipt|reprint_receipt_to|staff_print_bill|waiter_print_bill|waiter_reply_nudge|dismiss_table_nudge|nudge_table|waiter_tables|waiter_menu|waiter_printers|waiter_nudges|table_nudges_active|attendance_summary|attendance_report|attendance_daily|staff_meals_report|staff_meal_candidates|staff_names|has_manager_pin|request_approval|staff_account_approval|danger_zone_action|staff_test_print|test_print|test_drawer)(\?|$|\/)/.test(urlStr);
     // النت مقطوع ومعروف (الفحص الدوري أو فشل قريب): ما منحاول نوصل أصلًا — البيع بينحفظ محليًا فورًا
     if (knownOffline() && isRestUrl(urlStr)) {
