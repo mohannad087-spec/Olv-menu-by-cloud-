@@ -145,7 +145,9 @@
 
   // بيع فيه client_ref: السيرفر بيتجاهل التكرار، فآمن نخزّنه ونعيد إرساله حتى لو الطلب الأول وصل فعلًا
   function isIdempotentSale(urlStr, body) {
-    return /\/rpc\/(record_sale|place_table_order|waiter_place_order)/.test(urlStr) && typeof body === "string" && body.indexOf("p_client_ref") !== -1;
+    if (typeof body !== "string") return false;
+    if (urlStr.includes("/rpc/settle_table_tab_checked")) return body.includes("p_payment_ref");
+    return /\/rpc\/(record_sale|place_table_order|waiter_place_order)/.test(urlStr) && body.includes("p_client_ref");
   }
 
   async function offlineAwareFetch(url, opts) {
@@ -230,23 +232,6 @@
     });
   }
 
-  // هل هاي عملية settle_table_tab رفضها السيرفر لأنه الحساب منسدّد أصلًا؟ (تكرار لعملية نجحت قبل)
-  // شرط النجاح: ولا واحد من الحسابات لسا مفتوح، وواحد على الأقل منسدّد ومكتمل
-  async function alreadySettledTab(item, reason) {
-    try {
-      if (!/\/rpc\/settle_table_tab/.test(item.url || "") || !/انسدّد|انلغى/.test(String(reason || ""))) return false;
-      const body = JSON.parse(item.body || "{}");
-      const ids = (body.p_sale_ids || []).filter((x) => /^[0-9a-f-]{36}$/i.test(String(x)));
-      if (!ids.length) return false;
-      const base = String(item.url).replace(/\/rpc\/settle_table_tab.*$/, "");
-      const r = await fetch(`${base}/sales_entries?select=id,tab_open,status&id=in.(${ids.join(",")})`, { headers: item.headers });
-      if (!r.ok) return false;
-      const rows = await r.json();
-      if (!Array.isArray(rows) || !rows.length) return false;
-      return rows.every((x) => !x.tab_open) && rows.some((x) => x.status === "completed");
-    } catch (e) { return false; }
-  }
-
   // تبويب واحد بيرفع. عند كل رد بنعدّل العملية حسب معرّفها على أحدث نسخة من الطابور.
   async function flushQueue() {
     if (flushing) return;
@@ -307,10 +292,9 @@
         const text = await res.text().catch(() => "");
         let reason = text;
         try { const j = JSON.parse(text); reason = j.message || j.hint || text; } catch (e) { /* نص عادي */ }
-        // «حاسب الطاولة» انسدّدت قبل (الطلب الأول وصل للسيرفر فعليًا ثم انقطع الرد): هاي إعادة مكررة، مش ضياع.
-        // منتأكد من السيرفر إنه الحساب فعلًا منسدّد، وبهالحالة منعتبر العملية ناجحة وبتنشال من القائمة لحالها
-        const settled = await alreadySettledTab(item, reason);
-        await finishItem(item.id, settled ? null : {
+        // إغلاق الحساب على جهاز آخر ليس إثباتاً لتسديد هذه الدفعة.
+        // الخادم يؤكد الإعادة المطابقة برقم الدفعة نفسه، وأي رفض يظل للمراجعة.
+        await finishItem(item.id, {
           failed_at: new Date().toISOString(), status: res.status, reason: String(reason).slice(0, 300),
         });
         continue;
@@ -325,6 +309,18 @@
   window.olvMarkOnline = () => { lastNetFail = 0; };
   window.olvFlushOfflineQueue = flushQueue;
   window.olvOfflineStorageError = () => storageError;
+  window.olvPendingTabPayments = () => {
+    const pending = [];
+    try {
+      const failed = new Set(loadFailed().map(x => x.id));
+      for (const item of loadQueue()) {
+        if (failed.has(item.id) || !/\/rpc\/settle_table_tab(?:_checked|_by_ref)?(?:[/?]|$)/.test(item.url)) continue;
+        const b = JSON.parse(item.body);
+        pending.push({ref:b.p_payment_ref, ids:[...(b.p_sale_ids || []), ...(b.p_client_refs || []).map(x => "local-" + x)]});
+      }
+      return pending;
+    } catch { return null; }
+  };
   window.olvGetOfflineQueueCount = () => {
     try { return loadQueue().length; } catch { return null; }
   };

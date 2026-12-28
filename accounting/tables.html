@@ -1137,7 +1137,7 @@
       const check = () => {
         const d = num(disc), need = r2(total - d), got = r2(num(cash) + num(card));
         due.textContent = olvFormatMoney(Math.max(need, 0));
-        const ok = d <= total && Math.abs(got - need) < 0.011 && need >= 0;
+        const ok = d <= total && got === need && need >= 0;
         chk.classList.toggle("bad", !ok && got > 0);
         chk.textContent = ok ? "" : got > 0 ? `الكاش + الشبكة = ${olvFormatMoney(got)} والمطلوب ${olvFormatMoney(Math.max(need, 0))}` : "";
         go.disabled = !ok;
@@ -1153,32 +1153,46 @@
         card.value = c; cash.value = r2(need - c);
         check();
       });
+      let paying = false, paymentRef = null, signature = "";
       go.addEventListener("click", async () => {
+        if (paying) return;
+        const pending = window.olvPendingTabPayments?.();
+        if (!pending || pending.some(p => p.ids.some(id => ids.includes(id)))) {
+          olvToast("راجع طابور التسديد وحدّث الصفحة قبل الدفع", { type:"danger" });
+          return;
+        }
+        const args = {
+          p_sale_ids: ids.filter(cloudId),
+          p_client_refs: ids.filter(x => !cloudId(x)).map(x => x.slice(6)),
+          p_cash: num(cash), p_card: num(card), p_discount: num(disc), p_entry_date: olvToday()
+        };
+        if (signature !== JSON.stringify(args)) {
+          paymentRef = newRef();
+          signature = JSON.stringify(args);
+        }
+        paying = true;
         go.disabled = true;
-        let error = null;
-        // حساب انفتح بدون نت (لسا ما وصل للسحابة) إلو رقم محلي "local-<client_ref>": بنسدّده بالـ client_ref
-        const cloudIds = ids.filter(cloudId);
-        const refs = ids.filter((x) => !cloudId(x)).map((x) => x.slice(6));
+        let savedOffline = false;
         try {
           await olvWithApproval("discount", async () => {
-            const base = { p_cash: num(cash), p_card: num(card), p_discount: num(disc), p_entry_date: olvToday() };
-            const r = refs.length
-              ? await db.rpc("settle_table_tab_by_ref", { ...base, p_sale_ids: cloudIds, p_client_refs: refs })
-              : await db.rpc("settle_table_tab", { ...base, p_sale_ids: cloudIds });
+            const r = await db.rpc("settle_table_tab_checked", { ...args, p_payment_ref: paymentRef });
             if (r.error) throw r.error;
+            savedOffline = !r.data && !!window.olvPendingTabPayments()?.some(p => p.ref === paymentRef);
+            if (!r.data && !savedOffline) throw new Error("لم يصل تأكيد التسديد، راجع الفاتورة قبل إعادة المحاولة");
           });
-        } catch (e) { error = e; }
-        if (error) {
+        } catch (error) {
           olvToast(/settle_table_tab/.test(error.message || "") && /function|schema cache/i.test(error.message || "")
-            ? "ميزة الحساب المفتوح لسا ما تفعّلت بقاعدة البيانات" : error.message, { type: "danger", icon: "warning", ms: 6000 });
-          go.disabled = false; return;
+            ? "ميزة تأكيد التسديد لسا ما تفعّلت بقاعدة البيانات" : error.message, { type: "danger", icon: "warning", ms: 6000 });
+          paying = false;
+          check();
+          return;
         }
         payKey = null; payIds = null;
         sheet.close();
-        const savedOffline = markSettledLocally(ids); // ids محلية ("local-...") بتنخبّى كمان لحد ما يرجع النت
+        const paid = olvFormatMoney(args.p_cash + args.p_card);
         olvToast(savedOffline
-          ? `طاولة ${t.label}: انحفظ الحساب ${olvFormatMoney(total - num(disc))} وبينرفع لما يرجع النت`
-          : `طاولة ${t.label}: انسدّد الحساب ${olvFormatMoney(total - num(disc))}`, { type: "ok", icon: "check", ms: 5000 });
+          ? `طاولة ${t.label}: دفعة ${paid} محفوظة محلياً بانتظار تأكيد المزامنة`
+          : `طاولة ${t.label}: انسدّد الحساب ${paid}`, { type: "ok", icon: "check", ms: 5000 });
         load();
       });
       check();
@@ -1547,7 +1561,7 @@
     // ---------- وضع بدون نت ----------
     // بعد كل قراءة ناجحة بنحفظ نسخة محلية. لما ينقطع النت بنعرضها (مع طلبات كمبيوتر المحل)، والصفحة بتضل شغّالة.
     // «حاسب الطاولة» بينحفظ بطابور offline-queue.js وبينشال الحساب من الشاشة محليًا لحد ما يرجع النت.
-    const CACHE_KEY = "olv_tables_cache_v1", SETTLED_KEY = "olv_tables_settled_v1";
+    const CACHE_KEY = "olv_tables_cache_v1";
     const lsGet = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k) || "null"); return v == null ? d : v; } catch (_) { return d; } };
     const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) { /* خزنة ممتلئة */ } };
     const banner = document.getElementById("off-banner");
@@ -1565,14 +1579,10 @@
     }
     // حسابات انسدّدت بدون نت: بنخبّيها لحد ما الطابور يرفعها للسحابة
     function hideSettledLocally() {
-      let ids = lsGet(SETTLED_KEY, []);
-      if (ids.length && queueCount() === 0) { lsSet(SETTLED_KEY, []); ids = []; }
-      if (ids.length) { const s = new Set(ids); sales = sales.filter((x) => !s.has(x.id)); }
-    }
-    function markSettledLocally(ids) {
-      if (queueCount() === 0) return false; // انسدّد فعليًا على السحابة
-      lsSet(SETTLED_KEY, Array.from(new Set(lsGet(SETTLED_KEY, []).concat(ids))));
-      return true;
+      const pending = window.olvPendingTabPayments?.();
+      if (!pending) return;
+      const ids = new Set(pending.flatMap(p => p.ids));
+      sales = sales.filter(x => !ids.has(x.id) && !(x.client_ref && ids.has("local-" + x.client_ref)));
     }
     // offlineMode: بنعرض النسخة المحفوظة؛ فحص خفيف كل 5 ثواني لحد ما يرجع الاتصال فنحدّث فورًا (مش ننتظر مؤقت الـ30 ثانية)
     let offlineMode = false;
