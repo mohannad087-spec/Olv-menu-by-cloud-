@@ -12,6 +12,7 @@ declare
   a record;
   selected_ids uuid[] := '{}';
   receipt uuid;
+  part_id uuid;
 begin
   if coalesce(public.auth_role(),'') not in ('owner','manager') then raise exception 'غير مصرح'; end if;
   if p_id is null or p_profile is null or p_net is null or p_net < 0 or
@@ -37,7 +38,13 @@ begin
   for a in select * from salary_advances where profile_id=p_profile and id=any(p_advance_ids)
       and paid_at is null and settled_payroll_id is null order by id for update loop
     if a.installment > 0 and a.installment < a.amount then
-      selected_ids := array_append(selected_ids, public.split_advance_installment(a.id,a.installment));
+      part_id := public.split_advance_installment(a.id,a.installment);
+      if a.kind='purchase' and a.sale_id is not null then
+        update salary_advances set sale_id=a.sale_id
+          where id=part_id and profile_id=p_profile and kind='purchase' and (sale_id is null or sale_id=a.sale_id);
+        if not found then raise exception 'تعذّر ربط القسط بفاتورة الموظف'; end if;
+      end if;
+      selected_ids := array_append(selected_ids, part_id);
     else
       selected_ids := array_append(selected_ids,a.id);
     end if;

@@ -120,3 +120,45 @@ test('HR evidence excludes estimated punches and fails closed on lookup error',a
   punches.error=new Error('unavailable');
   await assert.rejects(readRows(),/unavailable/);
 });
+
+function linkedPurchase(d,amount=1.70) {
+  d.admin(sql('staff-void-net'));
+  d.admin(sql('staff-edit-integrity'));
+  const sale=d.admin("insert into sales_entries(cash_amount,card_amount,delivery_amount,discount_amount) values (0,0,0,2) returning id");
+  const line=d.admin(`insert into sale_items(sale_id,product_name,qty,unit_price) values ('${sale}','test',1,2) returning id`);
+  const debt=d.admin(`insert into salary_advances(profile_id,sale_id,kind,amount) values ('${STAFF}','${sale}','purchase',${amount}) returning id`);
+  return {sale,line,debt};
+}
+dbtest('staff purchase: price and qty revise the open debt, paid edits roll back',()=>{
+  const d=fixture(),{sale,line,debt}=linkedPurchase(d);
+  d.admin(`update sale_items set unit_price=3 where id='${line}'`);
+  assert.equal(d.admin("select amount from salary_advances"),'2.55');
+  d.admin(`update sale_items set qty=2 where id='${line}'`);
+  assert.equal(d.admin("select amount from salary_advances"),'5.10');
+  assert.throws(()=>d.admin(`insert into sale_items(sale_id,product_name,qty,unit_price) values ('${sale}','other',1,3)`),/ذمة قائمة/);
+  d.admin(`update salary_advances set paid_at=now() where id='${debt}'`);
+  assert.throws(()=>d.admin(`update sale_items set qty=1 where id='${line}'`),/مسددة/);
+  assert.equal(d.admin("select trim_scale(qty) from sale_items"),'2');
+  d.admin(read('rollback-staff-edit-integrity.sql'));
+  assert.equal(d.admin("select amount from salary_advances"),'5.10');
+});
+dbtest('legacy or exceptional employee amount cannot be silently repriced',()=>{
+  const d=fixture(),{line}=linkedPurchase(d,1.60);
+  assert.throws(()=>d.admin(`update sale_items set unit_price=4 where id='${line}'`),/غير مطابقة/);
+  assert.equal(d.admin('select amount from salary_advances'),'1.60');
+  assert.equal(d.admin('select trim_scale(unit_price) from sale_items'),'2');
+});
+dbtest('purchase installment links both parts to the sale and prevents partial cancellation',()=>{
+  const d=fixture(),{sale,line,debt}=linkedPurchase(d);
+  d.admin("update salary_advances set installment=1");
+  d.run(pay(randomUUID(),'{'+debt+'}',1));
+  assert.equal(d.admin(`select count(*),count(settled_payroll_id),sum(amount) from salary_advances where sale_id='${sale}'`),'2|1|1.70');
+  assert.throws(()=>d.run(`select void_sale_item('${line}','test')`),/مقسّمة/);
+  assert.throws(()=>d.run(`select void_sale('${sale}','test')`),/مقسّمة/);
+  assert.equal(d.admin("select status from sales_entries"),'completed');
+});
+dbtest('unchanged single debt still follows cancellation',()=>{
+  const d=fixture(),{line}=linkedPurchase(d);
+  d.run(`select void_sale_item('${line}','test')`);
+  assert.equal(d.admin("select count(*) from salary_advances"),'0');
+});
