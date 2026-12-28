@@ -1838,19 +1838,10 @@
         if (error) throw error;
         if (!savedId) throw new Error("Failed to fetch"); // بدون رقم من السيرفر ما منعتبرها محفوظة
         sent = false;
-        if (fromDrawer) {
-          // الفاتورة انحفظت؛ بنعلّم مصروفها «طلع من الدرج» (فشلها ما بيضيّع الفاتورة)
-          const { data: inv2 } = await window.supabaseClient.from("purchase_invoices").select("expense_id").eq("id", savedId).maybeSingle();
-          if (inv2 && inv2.expense_id) {
-            const { error: dErr } = await window.supabaseClient.from("expenses").update({ from_drawer: true }).eq("id", inv2.expense_id);
-            if (dErr && window.olvToast) olvToast("انحفظت الفاتورة بس ما انعلّمت من الدرج، علّمها من السجل", { type: "warn" });
-          }
-        }
-        if (fromOrderId) {
-          // الفاتورة انحفظت: بنعلّم الطلبية مستلمة (لو فشلت ما بنوقف شي، الفاتورة أهم)
-          const { error: poErr } = await window.supabaseClient.rpc("set_purchase_order_status", { p_order_id: fromOrderId, p_status: "received" });
-          if (!poErr) { const b = document.getElementById("pi-from-order"); if (b) b.remove(); fromOrderId = null; if (window.olvToast) olvToast("انعلّمت الطلبية كمستلمة"); }
-        }
+        const receivedOrder = fromOrderId;
+        fromOrderId = null;
+        const orderBanner = document.getElementById("pi-from-order");
+        if (orderBanner) orderBanner.remove();
         learnAliases();
         const wasEdit = !!editingId;
         endEdit();
@@ -1865,12 +1856,19 @@
         document.querySelectorAll("#pi-pay label").forEach((l) => l.classList.remove("on"));
         document.getElementById("pi-partial-wrap").hidden = true;
         syncDrawerBox();
-        await Promise.all([loadItems(), loadHistory()]);
+        // A confirmed invoice must never remain available for resubmission while follow-ups run.
         renderLines();
-        if (typeof OlvSound !== "undefined") OlvSound.playSuccess();
         openForm(false);
+        const pending = await finishConfirmedInvoice(savedId,fromDrawer,receivedOrder);
+        try { await Promise.all([loadItems(), loadHistory()]); }
+        catch (_) { pending.push("تحديث السجل"); }
+        if (typeof OlvSound !== "undefined") OlvSound.playSuccess();
         window.scrollTo({ top: 0, behavior: "smooth" });
-        if (window.olvToast) olvToast(wasEdit ? "انعدّلت الفاتورة" : "انحفظت الفاتورة", { type: "ok", icon: "check" });
+        if (pending.length) {
+          olvShowError(errBox,new Error("الفاتورة محفوظة. لا تعيد تسجيلها. راجع " + pending.join(" و") + " من السجل."));
+        } else if (window.olvToast) {
+          olvToast(wasEdit ? "انعدّلت الفاتورة" : "انحفظت الفاتورة", { type: "ok", icon: "check" });
+        }
       } catch (err) {
         // النت انقطع: ممكن الطلب وصل والرد ضاع، فما منقول «ما انسجلت» — منطلب يتأكد من السجل قبل الإعادة
         olvShowError(errBox, sent && olvIsNetworkError(err) ? new Error("النت مقطوع وما تأكدنا إن الفاتورة انحفظت. اللي كتبته لسا قدامك، لا تسكّر الصفحة. لما يرجع النت شوف السجل: إذا الفاتورة مش موجودة اضغط حفظ مرة ثانية.") : err);
@@ -1878,6 +1876,28 @@
         btn.disabled = false;
       }
     });
+
+    async function finishConfirmedInvoice(savedId,fromDrawer,receivedOrder) {
+      const pending=[];
+      if (fromDrawer) {
+        try {
+          const {data:invoice,error}=await window.supabaseClient.from("purchase_invoices")
+            .select("expense_id").eq("id",savedId).maybeSingle();
+          if(error || !invoice?.expense_id) throw new Error("expense");
+          const result=await window.supabaseClient.from("expenses").update({from_drawer:true})
+            .eq("id",invoice.expense_id).select("id,from_drawer").single();
+          if(result.error || result.data?.from_drawer!==true) throw new Error("drawer");
+        } catch (_) { pending.push("مصدر الدفع من الدرج"); }
+      }
+      if(receivedOrder) {
+        try {
+          const result=await window.supabaseClient.rpc("set_purchase_order_status",{
+            p_order_id:receivedOrder,p_status:"received"});
+          if(result.error) throw result.error;
+        } catch (_) { pending.push("استلام الطلبية"); }
+      }
+      return pending;
+    }
 
     // ---------- السجل ----------
     const PAY_LABELS = { cash: "كاش", credit: "ذمة", partial: "جزء ذمة" };

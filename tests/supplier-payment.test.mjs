@@ -188,3 +188,33 @@ test('cashier double click does not submit a second request',async()=>{
  await assert.rejects(pay(),/قيد التأكيد/);
  release();await first;
 });
+
+test('invoice draft is cleared only after confirmation, before drawer and order follow-ups',async()=>{
+ const src=read('assets/purchase-invoices-main.js');
+ const tail=src.slice(src.indexOf('        sent = true;\n        const { data: savedId'),src.indexOf('      } catch (err) {\n        // النت انقطع: ممكن الطلب وصل'));
+ assert.ok(tail.includes('clearDraft()'));
+ const finish=src.slice(src.indexOf('    async function finishConfirmedInvoice'),src.indexOf('    // ---------- السجل ----------'));
+ const events=[],messages=[];
+ const noop=()=>{};
+ let reply=null;
+ const window={scrollTo:noop,supabaseClient:{
+  rpc:async fn=>{events.push(fn);if(fn==='set_purchase_order_status')throw Error('offline');return {data:reply}},
+  from(){events.push('drawer');throw Error('offline')}
+ }};
+ const ctx={window,editingId:null,fromOrderId:'order',fromDrawer:true,T:{},paid:2,attachment:null,payloadLines:[],
+  supplierId:sid,document:{getElementById:()=>({remove:noop,value:''}),querySelectorAll:()=>[]},
+  olvToday:noop,learnAliases:noop,clearDraft:()=>events.push('clear'),endEdit:noop,clearPages:noop,
+  syncDrawerBox:noop,renderLines:noop,openForm:noop,loadItems:noop,loadHistory:noop,newLine:()=>({}),errBox:{},
+  olvShowError:(_,err)=>messages.push(err.message)};
+ const submit=vm.runInNewContext(finish+'; (async()=>{'+tail+'})',ctx);
+ await assert.rejects(submit(),/Failed to fetch/);
+ assert.deepEqual(events,['record_purchase_invoice']);
+ assert.equal(ctx.fromOrderId,'order');
+ reply=invoice;events.length=0;
+ await submit();
+ assert.deepEqual(events,['record_purchase_invoice','clear','drawer','set_purchase_order_status']);
+ assert.equal(ctx.fromOrderId,null);
+ assert.match(messages[0],/لا تعيد تسجيلها/);
+ assert.match(messages[0],/الدرج/);
+ assert.match(messages[0],/الطلبية/);
+});
