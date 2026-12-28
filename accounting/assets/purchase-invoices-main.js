@@ -46,6 +46,16 @@
     const lastPriceOf = (it) => { const v = it ? lastEntry.get(it.kind + ":" + it.id) : null; return v > 0 ? v : (it && Number(it.unit_price) > 0 ? Number(it.unit_price) : 0); };
     const round2 = (n) => Math.round(n * 100) / 100;
 
+    // Preserve individual fils when switching between packs and pieces.
+    const roundUnit = n => Math.round(n * 1e8) / 1e8;
+    function stockListPrice(row, item) {
+      if (!item) return null;
+      if (row.unit === item.unit) return Number(row.list_price);
+      if (row.unit && row.unit === item.purchase_unit && Number(item.purchase_unit_factor) > 0)
+        return roundUnit(Number(row.list_price) / Number(item.purchase_unit_factor));
+      return null;
+    }
+
     function newLine(over) {
       return Object.assign({ itemKey: null, typed: "", unitMode: "stock", qty: "", price: "", bonus: "", bonusOpen: false, tax: "", taxOpen: false, disc: "", discOpen: false, bMode: "total", bPct: "", bGet: "", bPer: "", bGetUnit: "", bFactor: "", bOther: "", unmatchedName: "" }, over || {});
     }
@@ -115,9 +125,14 @@
       } catch (_) { aliases = aliases || {}; }
       barcodes = new Map((bc.data || []).map((b) => [b.code, b]));
       try {
-        const { data: lp } = await window.supabaseClient.from("purchases_active").select("ingredient_id,supply_id,list_price").not("list_price", "is", null).gt("list_price", 0).order("purchase_date", { ascending: false }).order("created_at", { ascending: false }).limit(1000);
+        const { data: lp } = await window.supabaseClient.from("purchases_active").select("ingredient_id,supply_id,list_price,unit").not("list_price", "is", null).gt("list_price", 0).order("purchase_date", { ascending: false }).order("created_at", { ascending: false }).limit(1000);
         const m = new Map();
-        (lp || []).forEach((r) => { const k = (r.ingredient_id ? "ingredient:" + r.ingredient_id : "supply:" + r.supply_id); if (!m.has(k)) m.set(k, Number(r.list_price)); });
+        const byKey = new Map(items.map(i => [i.kind + ":" + i.id, i]));
+        (lp || []).forEach(r => {
+          const k = r.ingredient_id ? "ingredient:" + r.ingredient_id : "supply:" + r.supply_id;
+          const price = stockListPrice(r, byKey.get(k));
+          if (!m.has(k) && price > 0) m.set(k, price);
+        });
         lastEntry = m;
       } catch (_) { lastEntry = new Map(); }
     }
@@ -633,10 +648,10 @@
           const fresh = itemOf(line);
           if (res.name) {
             // نحوّل السعر المعروض لوحدة الشراء الجديدة (سعر الكرتونة = سعر القطعة × المعامل)
-            if (line.price !== "") line.price = String(round2(Number(line.price) / before * res.factor));
+            if (line.price !== "") line.price = String(roundUnit(Number(line.price) / before * res.factor));
             line.unitMode = "purchase";
           } else {
-            if (line.price !== "" && fresh) line.price = String(round2(Number(line.price) / before));
+            if (line.price !== "" && fresh) line.price = String(roundUnit(Number(line.price) / before));
             line.unitMode = "stock";
           }
           renderLines();
@@ -651,7 +666,7 @@
         const before = factorOf(line, it);
         line.unitMode = e.target.value;
         // نحوّل السعر المعروض للوحدة الجديدة (سعر الكرتونة = سعر الكيلو × المعامل)
-        if (line.price !== "" && it) line.price = String(round2(Number(line.price) / before * factorOf(line, it)));
+        if (line.price !== "" && it) line.price = String(roundUnit(Number(line.price) / before * factorOf(line, it)));
         renderLines();
       }
     });
@@ -898,7 +913,7 @@
       if (idx >= 0) {
         lines[idx].qty = String(round2((Number(lines[idx].qty) || 0) + 1));
       } else {
-        const price = lastPriceOf(it) ? String(round2(lastPriceOf(it) * (mode === "purchase" ? Number(it.purchase_unit_factor) : 1))) : "";
+        const price = lastPriceOf(it) ? String(roundUnit(lastPriceOf(it) * (mode === "purchase" ? Number(it.purchase_unit_factor) : 1))) : "";
         const l = newLine({ itemKey: key, unitMode: mode, qty: "1", price });
         const blank = lines.findIndex((x) => !x.itemKey && !x.typed && !x.qty && !x.price);
         if (blank >= 0) { lines[blank] = l; idx = blank; } else { lines.push(l); idx = lines.length - 1; }
@@ -1128,7 +1143,7 @@
           guessFrom: guess ? p.name : "",
           unitMode: purchaseUnit ? "purchase" : "stock",
           qty: p.qty === "" || p.qty == null ? "" : String(p.qty),
-          price: p.price === "" || p.price == null ? (it && lastPriceOf(it) ? String(round2(lastPriceOf(it) * (purchaseUnit ? Number(it.purchase_unit_factor) : 1))) : "") : String(p.price),
+          price: p.price === "" || p.price == null ? (it && lastPriceOf(it) ? String(roundUnit(lastPriceOf(it) * (purchaseUnit ? Number(it.purchase_unit_factor) : 1))) : "") : String(p.price),
           disc: p.disc > 0 && p.disc <= 100 ? String(p.disc) : "", discOpen: p.disc > 0,
         });
       }));
@@ -1361,7 +1376,7 @@
       if (!copied.length) { olvShowError(document.getElementById("err"), new Error("ما لقيت أصناف صالحة بهالفاتورة")); return; }
       lines = lines.filter((l) => itemOf(l) || l.qty || l.price).concat(copied);
       // الأسعار المنسوخة قديمة — نحدّثها لآخر سعر معروف عشان ما تنكتب أسعار قديمة بالغلط
-      lines.forEach((l) => { const it = itemOf(l); if (it && lastPriceOf(it) && copied.includes(l)) l.price = String(round2(lastPriceOf(it) * factorOf(l, it))); });
+      lines.forEach((l) => { const it = itemOf(l); if (it && lastPriceOf(it) && copied.includes(l)) l.price = String(roundUnit(lastPriceOf(it) * factorOf(l, it))); });
       renderLines();
     });
 

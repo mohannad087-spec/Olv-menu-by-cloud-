@@ -84,10 +84,10 @@ async function payment(tabs, expected = null) {
   }};
   const context = {
     expected, payIds:[a,b], olvWithApproval:(_,cb)=>cb(), olvToday:noop, olvToast:noop,
-    markSettledLocally:noop, load:noop, renderSheet:noop, sheet:{close:noop},
+    window:{olvPendingTabPayments:()=>[]}, newRef:randomUUID, load:noop, renderSheet:noop, sheet:{close:noop},
     saleTotal:x=>x.total, olvFormatMoney:String, olvIcon:noop, olvEsc:String,
     box, t:{tabs,label:"3",key:"3"},
-    db:{rpc:async(method,data)=>{calls.push([method,data.p_cash,data.p_sale_ids]); return {};}}
+    db:{rpc:async(method,data)=>{assert.match(data.p_payment_ref,/^[0-9a-f-]{36}$/); calls.push([method,data.p_cash,data.p_sale_ids]); return {data:a};}}
   };
   vm.runInNewContext(html.slice(start,end)+";if (typeof splitExpectedTotal !== 'undefined') splitExpectedTotal = expected;renderPay(t,box)",context,{timeout:1000});
   nodes["#pay-allcash"]?.click?.();
@@ -96,7 +96,7 @@ async function payment(tabs, expected = null) {
   return JSON.parse(JSON.stringify(calls));
 }
 test("Control C — both tabs present, simulated settlement covers 10",async()=>{
-  assert.deepEqual(await payment([{id:a,total:4},{id:b,total:6}]),[["settle_table_tab",10,[a,b]]]);
+  assert.deepEqual(await payment([{id:a,total:4},{id:b,total:6}]),[["settle_table_tab_checked",10,[a,b]]]);
 });
 test("3 — missing selected tab after reload must block partial settlement", async()=>{
   assert.deepEqual(await payment([{id:a,total:4}]),[]);
