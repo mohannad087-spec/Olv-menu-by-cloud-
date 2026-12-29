@@ -1570,7 +1570,7 @@
     function saveTablesCache() {
       // ما منكتب أبدًا نسخة فاضية من الطاولات فوق نسخة فيها طاولات (رد فاضي من السحابة وقت انقطاع/انتهاء جلسة = مش حقيقي)
       if (!regTables.length) { const old = lsGet(CACHE_KEY, null); if (old && old.regTables && old.regTables.length) return; }
-      lsSet(CACHE_KEY, { at: Date.now(), regTables, occ: Array.from(occ.entries()), sales, reservations });
+      lsSet(CACHE_KEY, { at: Date.now(), regTables, occ: Array.from(occ.entries()), sales, reservations, resReady });
     }
     // خطأ بالتحميل بدون نسخة محفوظة: الصندوق الأحمر مرة وحدة (المؤقت كل 30 ثانية ما يكرر صوت الخطأ)
     function reportLoadError(err) {
@@ -1588,19 +1588,33 @@
     let offlineMode = false;
     async function loadFromCache(err, kind) {
       const c = lsGet(CACHE_KEY, null);
-      if (!c) { showBanner(""); reportLoadError(err); return; }
       offlineMode = true;
+      renderLive();
+      const rows = a => Array.isArray(a) && a.every(x => x && typeof x === "object" && !Array.isArray(x));
+      if (!c || !Number.isFinite(c.at) || !rows(c.regTables) || !rows(c.sales) || !rows(c.reservations)
+          || !Array.isArray(c.occ) || !c.occ.every(pair => Array.isArray(pair) && pair.length === 2 && pair[1])) {
+        showBanner("تعذّر تحديث الطاولات — جارٍ إعادة الاتصال");
+        reportLoadError(err);
+        return;
+      }
       regTables = c.regTables || [];
       occ = new Map(c.occ || []);
       sales = c.sales || [];
       reservations = c.reservations || [];
-      resReady = true;
+      resReady = c.resReady !== false;
       let localNote = "";
       if (window.OlvLocal && OlvLocal.enabled) {
         try {
           const r = await OlvLocal.get("tables");
           const have = new Set(sales.map((x) => x.id));
-          const extra = (r.sales || []).filter((x) => !have.has(x.id));
+          const refs = new Set(sales.map(x => x.client_ref).filter(Boolean));
+          const extra = (r.sales || []).filter(x => {
+            const ref = x.client_ref || (String(x.id).startsWith("local-") ? x.id.slice(6) : null);
+            if (have.has(x.id) || (ref && refs.has(ref))) return false;
+            have.add(x.id);
+            if (ref) refs.add(ref);
+            return true;
+          });
           sales = sales.concat(extra);
           if (extra.length) localNote = ` — فيه ${extra.length} طلب جديد من الكاشير`;
         } catch (_) { /* كمبيوتر المحل مش شغّال */ }
@@ -1629,7 +1643,7 @@
         const since = new Date(Date.now() - WINDOW_H * 3600000).toISOString();
         const resFrom = new Date(); resFrom.setHours(0, 0, 0, 0); resFrom.setDate(resFrom.getDate() - 1);
         const resTo = new Date(Date.now() + 60 * 86400000);
-        const saleCols = "id, order_no, created_at, table_number, customer_name, kitchen_status, cash_amount, card_amount, delivery_amount, tab_open, sale_items(*)";
+        const saleCols = "id, client_ref, order_no, created_at, table_number, customer_name, kitchen_status, cash_amount, card_amount, delivery_amount, tab_open, sale_items(*)";
         const [tRes, oRes, sRes, rRes, tabRes] = await Promise.all([
           db.from("restaurant_tables").select("id, table_number, sort_order").order("sort_order").order("created_at"),
           db.from("table_occupancy").select("*"),
@@ -1690,8 +1704,8 @@
 
     function renderLive() {
       const el = document.getElementById("t-live");
-      el.classList.toggle("on", live);
-      document.getElementById("t-live-t").textContent = live ? "مباشر" : (lastPollAt ? "آخر تحديث " + clock(lastPollAt) : "جاري الاتصال...");
+      el.classList.toggle("on", live && !offlineMode);
+      document.getElementById("t-live-t").textContent = offlineMode ? "بانتظار التحديث" : live ? "مباشر" : (lastPollAt ? "آخر تحديث " + clock(lastPollAt) : "جاري الاتصال...");
     }
 
     let kickT = null;
