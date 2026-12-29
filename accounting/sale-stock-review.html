@@ -1,0 +1,105 @@
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OLV · مراجعة المبيعات القديمة</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:950px;padding:20px;background:#f4f6f5;color:#182f2b;font:16px/1.7 system-ui}
+a,summary{color:#116752}h1{font-size:clamp(22px,4vw,32px);margin:14px 0}
+article,header{background:white;border:1px solid #dfe6e2;padding:16px;border-radius:14px;margin-bottom:12px;overflow-wrap:anywhere}
+button,select,input,textarea{font:inherit;border:1px solid #bacdc7;border-radius:9px;padding:8px;max-width:100%;margin:4px 0;background:white}
+button,summary{cursor:pointer;font-weight:600}button{background:#145e50;color:white;padding-inline:16px}button:disabled{opacity:.45}
+nav{display:flex;flex-wrap:wrap;gap:8px;align-items:center}textarea{width:100%}small{color:#49645f}#msg{color:#85350c}
+</style>
+<a href="index.html">العودة إلى المحاسبة</a>
+<h1>مراجعة المبيعات القديمة</h1>
+<p>القرارات للتوثيق فقط. ما بتلغي فاتورة ولا بتغيّر رصيد المخزون.</p>
+<header hidden id="controls"><nav>
+<select id="type" aria-label="التصنيف"><option value="">كل التصنيفات</option></select>
+<select id="state" aria-label="حالة القرار"><option value="pending">بانتظار القرار</option><option value="done">تمت المراجعة</option><option value="">الكل</option></select>
+<input type="search" id="search" placeholder="اسم الصنف" aria-label="اسم الصنف" maxlength="70">
+<button id="go">عرض</button><button hidden id="refresh">تحديث التصنيف</button></nav>
+<small>مطابقة الاسم والتوقيت وحدها ما بتثبت الكميات أو وحدة البيع التاريخية. إعادة التصنيف تسحب القرارات المتغيّرة من القائمة المعتمدة وتحفظ تاريخها.</small></header>
+<p role="status" id="msg">جارٍ التحقق من الحساب…</p><main id="rows"></main>
+<nav><button disabled id="prev">السابق</button><button disabled id="next">التالي</button></nav>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3"></script>
+<script src="config.js"></script><script src="assets/supabase-client.js"></script><script src="assets/auth-guard.js"></script>
+<script>
+(async()=>{
+ const $=id=>document.getElementById(id), db=window.supabaseClient;
+ const classes={unique_match:'مطابقة أولية',before_logging:'قبل التسجيل',changed_after_sale:'تغيّر بعد البيع',ambiguous_duplicate:'مطابقة ملتبسة',no_direct_match:'بدون مطابقة'};
+ const actions={no_stock_return:'توصية بدون إرجاع',manual_adjust:'طلب تسوية يدوية',link_movements:'توثيق الربط فقط'};
+ const add=(parent,tag,text)=>{const x=document.createElement(tag);x.textContent=text;parent.append(x);return x};
+ const date=x=>new Date(x).toLocaleString('ar-JO',{timeZone:'Asia/Amman'});
+ let owner=false,page=0,busy=false;
+ const run=async fn=>{
+  if(busy)return;
+  busy=true;$('controls').inert=$('rows').inert=true;
+  try{await fn()}catch(e){$('msg').textContent=e.message||'تعذّر الاتصال'}finally{busy=false;$('controls').inert=$('rows').inert=false}
+ };
+ function card(r){
+  const box=add($('rows'),'article',''),e=r.evidence;
+  add(box,'strong',r.product_name+' × '+e.qty+' · '+classes[r.class]);
+  add(box,'div',date(r.sold_at)+' · '+(actions[r.owner_decision]||'بانتظار المراجعة'));
+  const detail=add(box,'details','');add(detail,'summary','الأدلة والقرار · '+r.movement_count+' حركة');
+  add(detail,'small','مرجع البيع '+e.sale+' · السطر '+r.sale_item_id);
+  if(e.changed)add(detail,'p','سُجّل تعديل بعد البيع');
+  if(e.addons?.length)add(detail,'p','عدد الإضافات '+e.addons.length);
+  for(const m of e.moves)add(detail,'div',m.name+' · خصم '+m.amount+' · الوحدة الحالية '+(m.current_unit||'غير معروفة')+(m.rate?' · حركة مدمجة':''));
+  if(r.note)add(detail,'p',r.note);
+  const history=add(detail,'button','سجل القرارات');
+  history.onclick=()=>run(async()=>{
+   const {data,error}=await db.from('sale_review_events').select('decision,reason,recorded_at,actor').eq('sale_item_id',r.sale_item_id).order('revision',{ascending:false});
+   if(error)throw error;
+   history.disabled=true;
+   if(!data.length)add(detail,'p','لا توجد قرارات');
+   for(const h of data)add(detail,'p',date(h.recorded_at)+' · '+actions[h.decision]+' · '+h.reason+' · '+h.actor);
+  });
+  const eligible=r.class==='unique_match'&&e.blocked===false&&e.moves.length>0;
+  if(!eligible)add(detail,'p','الربط غير متاح لهذا السطر. راجع الأدلة والجرد.');
+  if(!owner)return;
+  const form=add(detail,'form',''),choice=add(form,'select','');
+  choice.required=true;choice.add(new Option('اختر القرار',''));
+  for(const [k,v] of Object.entries(actions))if(k!=='link_movements'||eligible)choice.add(new Option(v,k));
+  const note=add(form,'textarea','');note.placeholder='سبب القرار ومرجع الدليل';note.required=true;note.minLength=5;note.maxLength=1000;
+  const label=add(form,'label','راجعت الكميات والوحدات الأصلية والإضافات من دليل مستقل');
+  const check=document.createElement('input');check.type='checkbox';label.prepend(check);label.hidden=true;
+  choice.onchange=()=>{check.checked=false;check.required=choice.value==='link_movements';label.hidden=!check.required};
+  add(form,'button','تسجيل القرار');
+  form.onsubmit=ev=>{ev.preventDefault();run(async()=>{
+   const {data,error}=await db.rpc('decide_sale_review',{p_line:r.sale_item_id,p_revision:r.revision,p_action:choice.value,p_reason:note.value.trim(),p_verified:check.checked});
+   if(error)throw error;
+   if(data!==r.revision+1)throw Error('لم يصل التأكيد. حدّث القائمة قبل المحاولة.');
+   form.remove();await list('تم توثيق القرار. ');
+  })};
+ }
+ async function list(prefix=''){
+  $('rows').replaceChildren();$('msg').textContent='جارٍ التحميل…';
+  let q=db.from('sale_item_stock_review').select('*',{count:'exact'}).eq('active',true);
+  if($('type').value)q=q.eq('class',$('type').value);
+  if($('state').value==='pending')q=q.is('owner_decision',null);
+  if($('state').value==='done')q=q.not('owner_decision','is',null);
+  if($('search').value.trim())q=q.ilike('product_name','%'+$('search').value.trim()+'%');
+  const {data,count,error}=await q.order('sold_at',{ascending:false}).order('sale_item_id').range(page*20,page*20+19);
+  if(error)throw error;
+  if(page&&!data.length){page=0;return list(prefix)}
+  $('msg').textContent=prefix+count+' سطر · صفحة '+(page+1);
+  $('prev').disabled=!page;$('next').disabled=(page+1)*20>=count;
+  data.forEach(card);
+ }
+ await run(async()=>{
+  if(!await olvRequireAuth()||!['owner','manager'].includes(window.olvRole))throw Error('متاح للمالك والمدير فقط');
+  owner=window.olvRole==='owner';
+  for(const [k,v] of Object.entries(classes))$('type').add(new Option(v,k));
+  $('controls').hidden=false;$('refresh').hidden=!owner;
+  $('go').onclick=()=>run(()=>{page=0;return list()});
+  $('prev').onclick=()=>run(()=>{page--;return list()});
+  $('next').onclick=()=>run(()=>{page++;return list()});
+  $('refresh').onclick=()=>run(async()=>{
+   if(!confirm('تحديث الأدلة وإعادة الأسطر المتغيّرة للمراجعة؟'))return;
+   const {data,error}=await db.rpc('refresh_sale_item_stock_review');
+   if(error)throw error;
+   if(!Number.isInteger(data))throw Error('تعذّر تأكيد التصنيف');
+   page=0;await list('تم تصنيف '+data+' سطر. ');
+  });
+  await list();
+ });
+})();
+</script></html>
