@@ -262,7 +262,7 @@
         db.from("supplies").select("id, name, unit, unit_price").order("name").limit(2000),
       ]);
       supplies = (cR && cR.data) || [];
-      if (pR.error) throw pR.error;
+      for (const result of [pR,aR,iR,rR,cR]) if (result.error) throw result.error;
       ingredients = iR.data || [];
       recipeByProduct = new Map();
       (rR.data || []).forEach((r) => { if (!recipeByProduct.has(r.product_id)) recipeByProduct.set(r.product_id, []); recipeByProduct.get(r.product_id).push(r); });
@@ -487,7 +487,9 @@
       });
 
       // ----- قسم التكلفة (داخل البطاقة): مكوّنات الصنف × آخر سعر شراء، أو تكلفة يدوية، أو اقتراح ذكاء -----
-      const cost = { lines: (p && recipeByProduct.get(p.id) || []).map((l) => ({ ingredient_id: l.ingredient_id, quantity: Number(l.quantity), unsure: false })),
+      const before = (p && recipeByProduct.get(p.id) || []).map(({ingredient_id,quantity}) => ({ingredient_id,quantity:Number(quantity)}))
+        .sort((a,b) => a.ingredient_id.localeCompare(b.ingredient_id));
+      const cost = { before, previousLarge:p ? largePrice(p) : null, previousMedium:p ? mediumPrice(p) : null, newId:null, lines: (p && recipeByProduct.get(p.id) || []).map((l) => ({ ingredient_id: l.ingredient_id, quantity: Number(l.quantity), unsure: false })),
         cup: (p && p.cup_supply_id) || "", cupDirty: false,
         cupQty: p && p.supply_qty != null ? Number(p.supply_qty) : 1, cupQtyDirty: false, hasPack: !p || p.cost_manual_has_pack !== false, packDirty: false, dirty: false, ai: !!(p && p.cost_source === "ai" && !(Number(p.cost_manual) > 0)), manual: p && Number(p.cost_manual) > 0 ? String(p.cost_manual) : "", aiInfo: null };
       const costBox = bd.querySelector("#ic-cost");
@@ -602,12 +604,11 @@
             active: bd.querySelector("#f-active").checked, pop: bd.querySelector("#f-pop").checked,
             cost,
           }, () => {
-            // الصنف انحفظ فعلياً: سكّر النافذة وأكّد فوراً، والباقي (إضافات/تكلفة/مزامنة المنيو) بيكمل بالخلفية
             stored = true; close();
-            olvToast("عم نكمّل حفظ تفاصيل البطاقة...", { icon: "check" });
+            olvToast("انحفظت البطاقة والوصفة معًا", { icon: "check" });
           });
         } catch (err) {
-          if (stored) { olvToast("انحفظت بيانات أساسية فقط. راجع البطاقة. " + (err.message || err), { type: "danger", icon: "warning", ms: 9000 }); load().catch(() => {}); return; }
+          if (stored) { olvToast("انحفظت البطاقة والوصفة. تعذّر تحديث العرض أو المنيو. " + (err.message || err), { type: "danger", icon: "warning", ms: 9000 }); load().catch(() => {}); return; }
           olvShowError(errBox, err);
           errBox.scrollIntoView({ block: "nearest" });
           btn.disabled = false;
@@ -619,8 +620,8 @@
     // ---------- الحفظ ----------
     async function saveCard(p, f, onStored) {
       const packChange = f.cost && (f.cost.cupDirty || (f.cost.cup && f.cost.cupQtyDirty));
-      if (packChange && (!navigator.onLine || (window.olvOfflineFetch && !window.olvPackagingOnlineOnly)))
-        throw new Error("حفظ التغليف يحتاج اتصالاً وتحديث الصفحة قبل المحاولة");
+      if (!navigator.onLine || (window.olvOfflineFetch && !window.olvCardOnlineOnly))
+        throw new Error("حفظ البطاقة والوصفة يحتاج اتصالاً وتحديث الصفحة قبل المحاولة");
       errBox.style.display = "none";
       if (!f.name) throw new Error("اكتب اسم الصنف");
       const stock = p && isStock(p);
@@ -655,95 +656,50 @@
         if (fl.join("|") !== flavList(p).join("|")) row.flavors = fl.length ? fl.join("|") : null;
       }
       if (!stock) row.price = price;
-      let id = p && p.id;
-      if (p) {
-        const { error } = await db.from("products").update(row).eq("id", id);
-        if (error) throw new Error(/flavors/.test(error.message || "") ? "لازم تشغّل ملف accounting/schema-item-flavors.sql بـ Supabase مرة وحدة قبل ما تنحفظ النكهات" : error.message);
-      } else {
+      const c = f.cost;
+      const id = p ? p.id : (c.newId ||= crypto.randomUUID());
+      if (!p) {
         // بطاقة جديدة بنفس اسم صنف موجود = تكرار بالمنيو ونقطة البيع، فبنوقف ومنطلب تعديل الموجودة
         const key = (t) => String(t || "").replace(/\s+/g, "").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").toLowerCase();
         const twin = products.find((x) => key(x.name) === key(f.name));
         if (twin) throw new Error(`في صنف موجود بنفس الاسم «${twin.name}»${twin.is_active === false ? " (مخفي)" : ""}. عدّل البطاقة الموجودة بدل ما تعمل وحدة جديدة`);
-        row.external_id = "card-" + Date.now().toString(36);
+        row.external_id = "card-" + id;
         row.sort_order = products.length + 1;
-        const { data, error } = await db.from("products").insert(row).select("id, external_id").single();
-        if (error) throw new Error(/flavors/.test(error.message || "") ? "لازم تشغّل ملف accounting/schema-item-flavors.sql بـ Supabase مرة وحدة قبل ما تنحفظ النكهات" : error.message);
-        id = data.id; p = { id, external_id: data.external_id };
-        products.push({ ...row, id, external_id: data.external_id }); // لو فشلت خطوة بعدها وضغط المستخدم حفظ ثاني، فحص التكرار بالاسم بيلقاها
-        if (onStored) onStored();
-        onStored = null; // A new product already exists; never retry its insert.
       }
-      if (packChange) await savePackaging(id,p,f.cost);
+      const lines = c.lines.map(l => {
+        const ingredient = ingById(l.ingredient_id), quantity = Number(l.quantity);
+        if (!ingredient || !Number.isFinite(quantity) || quantity <= 0 || Number(quantity.toFixed(3)) !== quantity)
+          throw new Error("اختر المادة واكتب كمية موجبة حتى ثلاث منازل عشرية");
+        return { ingredient_id:l.ingredient_id, quantity, unit:ingredient.unit };
+      });
+      if (new Set(lines.map(l => l.ingredient_id)).size !== lines.length) throw new Error("نفس المادة مكررة بالمكوّنات");
+      row.cost_manual = Number(c.manual)>0 ? Number(c.manual) : null;
+      row.cost_source = row.cost_manual != null ? "manual" : lines.length ? (c.ai ? "ai" : "recipe") : null;
+      row.cost_manual_has_pack = c.hasPack;
+      const keys = [...Object.keys(row),"id","external_id","price","meal_price","double_meal_price","large_addon_id","medium_addon_id","cup_supply_id","supply_qty"];
+      const expected = p ? Object.fromEntries(keys.map(k => [k,p[k] ?? null])) : null;
+      await commitCard({p_id:id,p_expected:expected,p_card:row,p_before:c.before,p_lines:lines,
+        p_options:{meal,double:dbl,medium,large,previousLarge:c.previousLarge,previousMedium:c.previousMedium},p_pack:packChange ? packagingInput(c) : null});
       if (onStored) onStored();
-      if (!stock) {
-        // الوسط والكبير: إضافة خاصة بالصنف سعرها = الفرق عن الصغير (نفس طريقة المزامنة)، والسيرفر (record_sale) بيحسب السعر منها
-        for (const [size, val, field, label, prefix] of [["large", large, "large_addon_id", "كبير", "size:"], ["medium", medium, "medium_addon_id", "وسط", "sizem:"]]) {
-          if (val != null) {
-            const { data: a, error: ea } = await db.from("addons").upsert(
-              { external_id: prefix + p.external_id, name: label, price: r2(val - price), is_active: true, is_size: true }, { onConflict: "external_id" }).select("id").single();
-            if (ea) throw ea;
-            const { error: eb } = await db.from("products").update({ [field]: a.id }).eq("id", id);
-            if (eb) throw (/medium_addon_id/.test(eb.message || "") ? new Error("لازم تشغّل ملف accounting/schema-product-medium-size.sql بـ Supabase مرة وحدة قبل ما ينحفظ الحجم الوسط") : eb);
-          } else if (p[field]) {
-            await db.from("addons").update({ is_active: false }).eq("id", p[field]);
-            await db.from("products").update({ [field]: null }).eq("id", id);
-          }
-        }
-        // الوجبة / الدبل: دالة السيرفر save_meal_price هي اللي بتنشئ الإضافة وبتتحقق من السعر
-        // تغيير سعر الصنف لحاله كمان بيستدعيها: الإضافة = سعر الوجبة − سعر الصنف، وبدونها بيضل الفرق القديم على الكاشير
-        const same = (k, v) => (num(k) || null) === (v || null);
-        if (!p.id || !same(p.meal_price, meal) || (meal && !same(p.price, price))) { const { error } = await db.rpc("save_meal_price", { p_product_id: id, p_kind: "meal", p_total: meal || 0 }); if (error) throw error; }
-        if (!p.id || !same(p.double_meal_price, dbl) || (dbl && !same(p.price, price))) { const { error } = await db.rpc("save_meal_price", { p_product_id: id, p_kind: "double", p_total: dbl || 0 }); if (error) throw error; }
-      }
-      if (stock && (num(p.hall_price) || null) !== hall) {
-        // صنف مخزون: سعر الصالة بيروح للمنيو من المخزون (menu_hall_price) عبر مزامنة المخزون
-        const { error } = await db.from("ingredients").update({ menu_hall_price: hall }).eq("menu_item_id", p.external_id);
-        if (error) throw error;
-        if (window.OlvMenuSync) OlvMenuSync.syncNow().catch(() => {});
-      }
-      if (f.cost) await saveCost(id, p, f.cost);
+      if (stock && (num(p.hall_price) || null) !== hall && window.OlvMenuSync) OlvMenuSync.syncNow().catch(() => {});
       if (await pushCards()) olvToast("انحفظت البطاقة وانعكست على المنيو (بتبين خلال دقيقة)", { icon: "check" });
       else olvToast("انحفظت البطاقة. الاتصال بالمنيو مقطوع هلق، ورح توصل للمنيو لحالها لما يرجع", { type: "gold", icon: "warning", ms: 7000 });
       await load();
     }
 
-    // حفظ التكلفة: المكوّنات (الوصفة) + التكلفة اليدوية + مصدر الرقم. ما بنلمس شي إذا ما تغيّر
-    async function savePackaging(id,p,c) {
+    function packagingInput(c) {
       const target = c.cup ? supplyById(c.cup) : null;
       const qty = c.cup ? Number(c.cupQty) : 1;
       if (c.cup && !target) throw new Error("مستلزم التغليف غير موجود، حدّث البطاقة");
       if (!Number.isFinite(qty) || qty <= 0 || Number(qty.toFixed(3)) !== qty)
         throw new Error("كمية التغليف لازم تكون موجبة وبثلاث منازل عشرية كحد أقصى");
-      const {data,error} = await db.rpc("save_product_packaging_checked", {
-        p_product:id,p_expected_supply:p?.cup_supply_id ?? null,p_expected_qty:Number(p?.supply_qty ?? 1),
-        p_supply:c.cup || null,p_qty:qty,p_unit:target?.unit ?? null
-      });
-      if (error?.code === "PGRST202") throw new Error("يلزم تفعيل حفظ التغليف والكمية معاً قبل التعديل");
-      if (error) throw error;
-      if (data !== id) throw new Error("ما وصل تأكيد حفظ التغليف. حدّث البطاقة قبل إعادة المحاولة");
+      return {supply:c.cup || null,qty,unit:target?.unit ?? null};
     }
-    async function saveCost(id, p, c) {
-      const man = Number(c.manual) > 0 ? r2(c.manual) : null;
-      const lines = c.lines.filter((l) => l.ingredient_id && Number(l.quantity) > 0);
-      if (c.lines.some((l) => !(Number(l.quantity) > 0))) throw new Error("في مكوّن بدون كمية، اكتب الكمية أو احذف السطر");
-      if (new Set(lines.map((l) => l.ingredient_id)).size !== lines.length) throw new Error("نفس المادة مكررة بالمكوّنات");
-      if (c.cup && !(c.cupQty > 0)) throw new Error("كمية خصم التغليف لازم تكون أكبر من صفر");
-      const source = man != null ? "manual" : lines.length ? (c.ai ? "ai" : "recipe") : null;
-      const oldMan = p && Number(p.cost_manual) > 0 ? r2(p.cost_manual) : null;
-      if (c.dirty) {
-        const keep = lines.map((l) => l.ingredient_id);
-        const old = (recipeByProduct.get(id) || []).map((l) => l.ingredient_id).filter((x) => !keep.includes(x));
-        if (old.length) { const { error } = await db.from("product_ingredients").delete().eq("product_id", id).in("ingredient_id", old); if (error) throw error; }
-        if (lines.length) { const { error } = await db.from("product_ingredients").upsert(lines.map((l) => ({ product_id: id, ingredient_id: l.ingredient_id, quantity: l.quantity })), { onConflict: "product_id,ingredient_id" }); if (error) throw error; }
-      }
-      if (c.packDirty) {
-        const { error } = await db.from("products").update({ cost_manual_has_pack: c.hasPack }).eq("id", id);
-        if (error) throw error;
-      }
-      if (c.dirty || man !== oldMan || (p && (p.cost_source || null) !== source)) {
-        const { error } = await db.from("products").update({ cost_manual: man, cost_source: source }).eq("id", id);
-        if (error) throw new Error(/cost_(manual|source)/.test(error.message || "") ? "لازم تشغّل ملف accounting/schema-item-cost.sql بـ Supabase مرة وحدة قبل ما تنحفظ التكلفة" : error.message);
-      }
+    async function commitCard(args) {
+      const {data,error} = await db.rpc("save_item_card_checked", args);
+      if (error?.code === "PGRST202") throw new Error("يلزم تفعيل حفظ البطاقة والوصفة معًا قبل التعديل");
+      if (error) throw error;
+      if (data !== args.p_id) throw new Error("ما وصل تأكيد الحفظ. حدّث البطاقة قبل إعادة المحاولة");
     }
 
     // نشر البطاقات للمنيو بعد الحفظ: 3 محاولات (الخدمة أحيانًا بترد 502/503 أو النت بيقطع لحظة)،
