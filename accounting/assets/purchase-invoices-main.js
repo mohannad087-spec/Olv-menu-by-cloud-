@@ -22,6 +22,10 @@
     let catalogOnly = [];        // أصناف الكتالوج اللي لسا مش عندك (بتنضاف تلقائيًا أول ما تنختار)
     let lines = [];              // سطور الفاتورة الحالية
     let payMode = ""; // فاضي = لسا ما اختار (إلزامي قبل الحفظ)
+    let fromOrderId=null,orderVersion=null,receiptRef=null;
+    function requireReceiptConnection(){
+      if(!navigator.onLine || (window.olvOfflineFetch && !window.olvOrdersOnlineOnly)) throw new Error("اتصل بالإنترنت وحدّث الصفحة لاستلام الطلبية");
+    }
     let editingId = null;        // لو عم تعدّل فاتورة محفوظة: رقمها (بتنلغى القديمة وبتنحفظ الجديدة مكانها)
     let editingAttach = null;
     let isOwner = false;
@@ -1425,7 +1429,7 @@
     function collectDraft() {
       const fields = {};
       DRAFT_IDS.forEach((id) => { fields[id] = document.getElementById(id).value; });
-      return { payMode, fields, lines };
+      return { payMode, fields, lines, fromOrderId, orderVersion, receiptRef };
     }
     function writeLocal(data, paths) {
       try {
@@ -1596,6 +1600,9 @@
 
     // تعبئة النموذج من بيانات مسودة
     function applyDraftData(d) {
+      fromOrderId=d.fromOrderId || null;
+      orderVersion=d.orderVersion || null;
+      receiptRef=d.receiptRef || null;
       lines = (d.lines || []).map((l) => newLine(l));
       if (!lines.length) lines = [newLine()];
       Object.keys(d.fields || {}).forEach((id) => { if (DRAFT_IDS.includes(id)) document.getElementById(id).value = d.fields[id]; });
@@ -1792,6 +1799,11 @@
           // بونص: الكمية = المشتراة + المجانية، والسعر = المدفوع ÷ الكمية (بدقة عالية حتى يضل إجمالي السطر نفسه بالضبط)
           if (bonus <= 0 && lineDiscOf(l) > 0 && o.qty > 0) o.unit_price = Math.round(lineTotal(l) / o.qty * 1e8) / 1e8;
           if (bonus > 0) { o.qty = Math.round((Number(l.qty) * f + bonus) * 1000) / 1000; o.unit_price = Math.round(lineTotal(l) / o.qty * 1e8) / 1e8; }
+          if(fromOrderId || l.orderLine){
+            if(!fromOrderId || !orderVersion || !receiptRef || !l.orderLine || editingId) throw new Error("راجع ارتباط السطر بالطلبية");
+            o.order_line=l.orderLine;
+            o.stock_unit=l.orderUnit;
+          }
           if (l.converted) o.converted = true; // الكمية بوحدة المخزون الجديدة (بعد دمج)
           if (l.tax !== "" && l.tax != null && Number.isFinite(Number(l.tax))) o.tax_rate = lineRate(l, 0);
           return o;
@@ -1819,8 +1831,10 @@
           }
         }
         const fromDrawer = payMode === "cash" && document.getElementById("pi-drawer").checked;
+        if(fromOrderId) requireReceiptConnection();
         sent = true;
-        const { data: savedId, error } = await window.supabaseClient.rpc(editingId ? "edit_purchase_invoice" : "record_purchase_invoice", {
+        const { data: savedId, error } = await window.supabaseClient.rpc(fromOrderId ? "receive_order_checked" : editingId ? "edit_purchase_invoice" : "record_purchase_invoice", {
+          ...(fromOrderId ? {p_order:fromOrderId,p_version:orderVersion,p_ref:receiptRef} : {}),
           ...(editingId ? { p_invoice_id: editingId } : {}),
           p_supplier_id: supplierId,
           p_invoice_no: document.getElementById("pi-no").value.trim() || null,
@@ -1838,7 +1852,7 @@
         if (error) throw error;
         if (!savedId) throw new Error("Failed to fetch"); // بدون رقم من السيرفر ما منعتبرها محفوظة
         sent = false;
-        const receivedOrder = fromOrderId;
+        orderVersion=receiptRef=null;
         fromOrderId = null;
         const orderBanner = document.getElementById("pi-from-order");
         if (orderBanner) orderBanner.remove();
@@ -1859,7 +1873,7 @@
         // A confirmed invoice must never remain available for resubmission while follow-ups run.
         renderLines();
         openForm(false);
-        const pending = await finishConfirmedInvoice(savedId,fromDrawer,receivedOrder);
+        const pending = await finishConfirmedInvoice(savedId,fromDrawer);
         try { await Promise.all([loadItems(), loadHistory()]); }
         catch (_) { pending.push("تحديث السجل"); }
         if (typeof OlvSound !== "undefined") OlvSound.playSuccess();
@@ -1877,7 +1891,7 @@
       }
     });
 
-    async function finishConfirmedInvoice(savedId,fromDrawer,receivedOrder) {
+    async function finishConfirmedInvoice(savedId,fromDrawer) {
       const pending=[];
       if (fromDrawer) {
         try {
@@ -1888,13 +1902,6 @@
             .eq("id",invoice.expense_id).select("id,from_drawer").single();
           if(result.error || result.data?.from_drawer!==true) throw new Error("drawer");
         } catch (_) { pending.push("مصدر الدفع من الدرج"); }
-      }
-      if(receivedOrder) {
-        try {
-          const result=await window.supabaseClient.rpc("set_purchase_order_status",{
-            p_order_id:receivedOrder,p_status:"received"});
-          if(result.error) throw result.error;
-        } catch (_) { pending.push("استلام الطلبية"); }
       }
       return pending;
     }
@@ -2470,6 +2477,9 @@
       const b = document.getElementById("pi-edit-banner"); if (b) b.remove();
     }
     function resetForm() {
+      fromOrderId=orderVersion=receiptRef=null;
+      document.getElementById("pi-from-order")?.remove();
+     
       if (typeof draftId !== "undefined") { draftId = null; draftLabel = ""; savedPaths = []; }
       lines = [newLine()];
       ["pi-no", "pi-notes", "pi-paper-total", "pi-paper-qty", "pi-partial", "pi-discount"].forEach((id) => { document.getElementById(id).value = ""; });
@@ -2524,7 +2534,10 @@
       verifyOriginal(inv, data, newLines);
       endEdit();
       resetForm();
-      editingId = id; editingAttach = inv.attachment_path || null;
+      editingId = id;
+      fromOrderId=orderVersion=receiptRef=null;
+      document.getElementById("pi-from-order")?.remove();
+      editingAttach = inv.attachment_path || null;
       lines = newLines;
       document.getElementById("pi-date").value = inv.invoice_date;
       document.getElementById("pi-supplier").value = inv.supplier_id || "";
@@ -2553,33 +2566,35 @@
       document.getElementById("pi-form-group").scrollIntoView({ behavior: "smooth", block: "start" });
     }
 
-    // استلام طلبية (purchase-orders.html): بنعبّي المورّد والسطور من الطلبية، وبعد حفظ الفاتورة بتتعلّم «مستلمة»
-    let fromOrderId = null;
+    // استلام طلبية (purchase-orders.html)
     async function prefillFromOrder(poId) {
-      const sb = window.supabaseClient;
-      const [{ data: o, error: e1 }, { data: ls, error: e2 }] = await Promise.all([
-        sb.from("purchase_orders").select("id, supplier_id, supplier_name, status, notes").eq("id", poId).single(),
-        sb.from("purchase_order_lines").select("ingredient_id, supply_id, qty, order_unit, factor, est_unit_price").eq("order_id", poId),
-      ]);
-      if (e1) throw e1; if (e2) throw e2;
-      if (o.status === "received" || o.status === "cancelled") throw new Error("هذه الطلبية " + (o.status === "received" ? "انستلمت" : "انلغت") + " من قبل");
-      if (o.supplier_id) document.getElementById("pi-supplier").value = o.supplier_id;
-      lines = (ls || []).map((l) => {
-        const it = items.find((i) => i.kind + ":" + i.id === (l.ingredient_id ? "ingredient:" + l.ingredient_id : "supply:" + l.supply_id));
-        if (!it) return null;
-        const f = Number(l.factor) || 1;
-        const price = l.est_unit_price == null ? "" : Number(l.est_unit_price);
-        // لو وحدة الطلب هي نفس وحدة الشراء المضبوطة للصنف: بنضل بوحدة الشراء، وإلا بنحوّل لوحدة المخزون
-        if (f !== 1 && Number(it.purchase_unit_factor) === f) return newLine({ itemKey: it.kind + ":" + it.id, unitMode: "purchase", qty: String(l.qty), price: price === "" ? "" : String(price) });
-        return newLine({ itemKey: it.kind + ":" + it.id, unitMode: "stock", qty: String(Math.round(Number(l.qty) * f * 1000) / 1000), price: price === "" ? "" : String(Math.round(price / f * 10000) / 10000) });
-      }).filter(Boolean);
-      if (!lines.length) lines = [newLine()];
-      fromOrderId = o.id;
+      requireReceiptConnection();
+      const sb=window.supabaseClient;
+      const {data:o,error}=await sb.from("purchase_orders").select("id,supplier_id,supplier_name,status,receipt_version").eq("id",poId).single();
+      if(error) throw error;
+      if(!["sent","draft"].includes(o.status)) throw new Error("الطلبية مغلقة");
+      const {data:ls,error:e}=await sb.rpc("order_remaining",{p_order:poId});
+      if(e) throw e;
+      const pending=(ls || []).filter(l=>Number(l.remaining)>0);
+      if(!pending.length) throw new Error("ما في كميات متاحة للاستلام");
+      lines=pending.map(l=>{
+        const itemKey=l.ingredient_id ? "ingredient:"+l.ingredient_id : "supply:"+l.supply_id;
+        const it=items.find(i=>i.kind+":"+i.id===itemKey);
+        if(!it) throw new Error("راجع المواد غير المتاحة في الطلبية");
+        const f=Number(l.factor), q=Number(l.remaining), pack=Math.round(q/f*1000)/1000;
+        const buy=f!==1 && Number(it.purchase_unit_factor)===f && Math.abs(pack*f-q)<1e-8;
+        return newLine({itemKey,orderLine:l.id,orderUnit:l.stock_unit,unitMode:buy?"purchase":"stock",
+          qty:String(buy?pack:q),price:l.est_unit_price==null?"":String(Math.round(Number(l.est_unit_price)/(buy?1:f)*1e8)/1e8)});
+      });
+      document.getElementById("pi-supplier").value=o.supplier_id;
+      fromOrderId=o.id;
+      orderVersion=o.receipt_version;
+      receiptRef=crypto.randomUUID();
       const note = document.getElementById("pi-notes");
       if (!note.value) note.value = "من طلبية " + o.supplier_name;
       const banner = document.createElement("div");
       banner.className = "pi-warn"; banner.id = "pi-from-order";
-      banner.textContent = "الأصناف والكميات محمّلة من طلبيتك — عدّل على الكميات والأسعار حسب الفاتورة الفعلية، وبعد الحفظ بتتعلّم الطلبية «مستلمة».";
+      banner.textContent = "هاي الكميات المتبقية. سجّل اللي وصل فعلاً واحذف السطور اللي ما وصلت. بتقدر تستلم الباقي لاحقاً من نفس الطلبية.";
       document.getElementById("pi-supplier").closest(".field").before(banner);
     }
 
