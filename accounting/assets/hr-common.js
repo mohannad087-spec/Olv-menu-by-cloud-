@@ -45,10 +45,28 @@
   const isLateRaw = (r) => ["late", "late_early"].includes(r.status) && Number(r.late_min) > 0;
   const isBigLate = (r) => isLateRaw(r) && Number(r.late_min) > LATE_MAX_MIN;
   const isLateRow = (r) => isLateRaw(r) && Number(r.late_min) <= LATE_MAX_MIN;
+  async function verifiedAttendance(from,to) {
+    // تشمل النافذة اليوم السابق واللاحق لأن يوم الدوام يمتد بعد منتصف الليل.
+    const all = async build => {
+      const result = [];
+      for (let offset=0; ; offset+=500) {
+        const {data,error} = await build().range(offset,offset+499);
+        if (error || !Array.isArray(data)) throw error || new Error("تعذّر التحقق من البصمات");
+        result.push(...data);
+        if (data.length < 500) return result;
+      }
+    };
+    const [report,automatic] = await Promise.all([
+      all(()=>db().rpc("attendance_report",{p_from:from,p_to:to}).order("profile_id").order("work_date")),
+      all(()=>db().from("employee_punches").select("profile_id,punched_at").eq("source","auto")
+        .gte("punched_at",addDays(from,-1)).lt("punched_at",addDays(to,2)).order("punched_at").order("id"))
+    ]);
+    const estimated = new Set(automatic.map(x=>x.profile_id+"|"+Date.parse(x.punched_at)));
+    return report.filter(r=>!isLateRaw(r) || (Number.isFinite(Date.parse(r.first_punch)) &&
+      !estimated.has(r.profile_id+"|"+Date.parse(r.first_punch))));
+  }
   async function loadAttendance(profileId, from, to) {
-    const { data, error } = await db().rpc("attendance_report", { p_from: from, p_to: to });
-    if (error) throw error;
-    return (data || []).filter((r) => r.profile_id === profileId).sort((a, b) => (a.work_date < b.work_date ? 1 : -1));
+    return (await verifiedAttendance(from,to)).filter(r=>r.profile_id===profileId).sort((a,b)=>b.work_date.localeCompare(a.work_date));
   }
   // جدول أيام التأخر/الغياب: الدوام المجدول مقابل البصمة الفعلية والدقائق
   function evidenceHtml(ev, cls) {
@@ -62,7 +80,7 @@
   async function saveEvidence(id, ev) {
     if (!id || !ev || !ev.length) return;
     try { const { error } = await db().rpc("hr_set_evidence", { p_id: id, p_evidence: ev }); if (error) throw error; }
-    catch (e) { console.warn("تعذّر حفظ أدلة البصمة", e); }
+    catch (e) { throw new Error("تم تسجيل الحركة لكن تعذّر حفظ الدليل. راجع السجل ولا تكرر التسجيل."); }
   }
 
   // الإنذارات الفعّالة آخر 12 شهر (بتحدد المستوى التالي)
@@ -95,8 +113,7 @@
 
     try {
       const from = addDays(today, -59);
-      const { data: att, error } = await db().rpc("attendance_report", { p_from: from, p_to: today });
-      if (error) throw error;
+      const att = await verifiedAttendance(from,today);
       const lateBy = new Map();
       (att || []).forEach((r) => {
         if (!r.profile_id) return;
@@ -179,6 +196,7 @@
     const evCache = {};
     let evSel = opts.evidence ? new Set(opts.evidence.map((x) => x.d)) : null;
     async function fillEvBox() {
+      d._evRows = null;
       const box = d.querySelector("#hr-evbox");
       if (!box) return;
       const want = reason === "absence" ? "absent" : "late";
@@ -187,6 +205,7 @@
         if (!evCache[pid]) evCache[pid] = await loadAttendance(pid, addDays(todayIso(), -59), todayIso());
         const rows = evCache[pid].filter((r) => (want === "absent" ? r.status === "absent" && r.work_date < todayIso() : isLateRow(r)));
         if (!d.contains(box) || d.querySelector("#hr-evbox") !== box) return;
+        d._evRows = rows;
         if (!rows.length) { box.innerHTML = `<div class="hint">ما في ${want === "absent" ? "أيام غياب" : "أيام تأخر"} مسجّلة بالبصمة آخر شهرين.</div>`; return; }
         if (!evSel) evSel = new Set(rows.filter((r) => String(r.work_date) > addDays(todayIso(), -30)).map((r) => String(r.work_date).slice(0, 10)));
         box.innerHTML = `<span class="lbl">أرفق بصمات ${want === "absent" ? "الغياب" : "التأخر"} مع الإنذار</span><div class="hr-evpick">${rows.map((r) => {
@@ -194,7 +213,6 @@
           return `<label><input type="checkbox" data-d="${dd}"${evSel.has(dd) ? " checked" : ""}><span>${esc(dayLabel(dd))}</span><small>${want === "absent" ? "بدون بصمة" : `الدوام ${fmtT(r.sched_start)} · البصمة ${fmtT(r.first_punch)} · ${Math.round(r.late_min)} د`}</small></label>`;
         }).join("")}</div>`;
         box.querySelectorAll("[data-d]").forEach((c) => c.addEventListener("change", () => { c.checked ? evSel.add(c.dataset.d) : evSel.delete(c.dataset.d); }));
-        d._evRows = rows;
       } catch (e) { box.innerHTML = '<div class="hint">تعذّر تحميل البصمات.</div>'; }
     }
 
@@ -274,6 +292,7 @@
         try {
           const g = (n) => (d.querySelector(`[name=${n}]`) || {}).value;
           const fixed = Number(g("fixed")) || 0, days = Number(g("days")) || 0, dayv = Number(g("dayv")) || 0;
+          if (!edit && d.querySelector("#hr-evbox") && !d._evRows) throw new Error("انتظر التحقق من البصمات قبل التسجيل.");
           if (!edit && !pid) throw new Error("اختار الموظف");
           if (kind === "deduction" && fixed + days * dayv <= 0) throw new Error("حدد مبلغ الخصم أو عدد الأيام");
           if (kind === "bonus" && fixed <= 0) throw new Error("حدد مبلغ المكافأة");
@@ -290,7 +309,14 @@
             });
             if (error) throw error;
             const picked = d.querySelector("#hr-evbox") && d._evRows ? d._evRows.filter((r) => evSel && evSel.has(String(r.work_date).slice(0, 10))).map(toEv) : [];
-            await saveEvidence(newId, picked.length ? picked : (opts.evidence || []));
+            if (!newId) throw new Error("لم يصل تأكيد التسجيل. راجع السجل قبل إعادة المحاولة.");
+            try { await saveEvidence(newId, picked); }
+            catch (err) {
+              d.close();
+              olvToast(err.message,{type:"danger",icon:"warning"});
+              if (opts.onDone) opts.onDone();
+              return;
+            }
           }
           d.close();
           olvToast(edit ? "انحفظ التعديل" : "انسجّل", { type: "ok", icon: "check" });
