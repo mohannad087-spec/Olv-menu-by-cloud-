@@ -221,6 +221,7 @@
   <div id="olv-nav"></div>
   <div class="wrap inv-wrap">
     <div class="err" id="err"></div>
+    <details id="count-review" hidden style="margin:14px 0;padding:14px;border:1px solid var(--hair);border-radius:14px"></details>
 
     <header class="iv-head">
       <div>
@@ -370,6 +371,7 @@
   <script defer src="assets/print-health.js"></script>
   <script defer src="assets/catalog.js"></script>
   <script defer src="assets/search.js"></script>
+  <script defer src="assets/count-review.js"></script>
   <script defer src="assets/inv-groups.js"></script>
   <script>
     document.addEventListener("DOMContentLoaded", () => {
@@ -449,6 +451,7 @@
     const itemValue = (i) => Math.max(0, Number(i.current_stock) || 0) * (Number(i.unit_price) || 0);
 
     function renderAll() {
+        window.olvCountReview?.(ingredients, "ingredient");
       renderSummary();
       renderUrgent();
       renderStatusChart();

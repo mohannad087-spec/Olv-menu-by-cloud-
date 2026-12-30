@@ -85,6 +85,7 @@
   <div id="olv-nav"></div>
   <div class="wrap">
     <div class="err" id="err"></div>
+    <details id="count-review" hidden style="margin:14px 0;padding:14px;border:1px solid var(--hair);border-radius:14px"></details>
 
     <header class="olv-pagehead">
       <div>
@@ -183,6 +184,7 @@
   <script defer src="assets/print-health.js"></script>
   <script defer src="assets/catalog.js"></script>
   <script defer src="assets/search.js"></script>
+  <script defer src="assets/count-review.js"></script>
   <script>
     document.addEventListener("DOMContentLoaded", () => {
     olvRenderNav("supplies");
@@ -220,6 +222,7 @@
           if (error) throw error;
           linkedIds = new Set(((links && links.data) || []).map((p) => p.cup_supply_id));
           supplies = data || [];
+        window.olvCountReview?.(supplies, "supply");
           freshSup = supTracker.diff(supplies.map((s) => s.id));
         }
         const q = document.getElementById("sup-q").value.trim();
