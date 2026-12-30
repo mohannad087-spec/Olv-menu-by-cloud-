@@ -22,6 +22,10 @@
     let catalogOnly = [];        // أصناف الكتالوج اللي لسا مش عندك (بتنضاف تلقائيًا أول ما تنختار)
     let lines = [];              // سطور الفاتورة الحالية
     let payMode = ""; // فاضي = لسا ما اختار (إلزامي قبل الحفظ)
+    let fromOrderId=null,orderVersion=null,receiptRef=null;
+    function requireReceiptConnection(){
+      if(!navigator.onLine || (window.olvOfflineFetch && !window.olvOrdersOnlineOnly)) throw new Error("اتصل بالإنترنت وحدّث الصفحة لاستلام الطلبية");
+    }
     let editingId = null;        // لو عم تعدّل فاتورة محفوظة: رقمها (بتنلغى القديمة وبتنحفظ الجديدة مكانها)
     let editingAttach = null;
     let isOwner = false;
@@ -1425,7 +1429,7 @@
     function collectDraft() {
       const fields = {};
       DRAFT_IDS.forEach((id) => { fields[id] = document.getElementById(id).value; });
-      return { payMode, fields, lines };
+      return { payMode, fields, lines, fromOrderId, orderVersion, receiptRef };
     }
     function writeLocal(data, paths) {
       try {
@@ -1596,6 +1600,9 @@
 
     // تعبئة النموذج من بيانات مسودة
     function applyDraftData(d) {
+      fromOrderId=d.fromOrderId || null;
+      orderVersion=d.orderVersion || null;
+      receiptRef=d.receiptRef || null;
       lines = (d.lines || []).map((l) => newLine(l));
       if (!lines.length) lines = [newLine()];
       Object.keys(d.fields || {}).forEach((id) => { if (DRAFT_IDS.includes(id)) document.getElementById(id).value = d.fields[id]; });
@@ -1792,6 +1799,11 @@
           // بونص: الكمية = المشتراة + المجانية، والسعر = المدفوع ÷ الكمية (بدقة عالية حتى يضل إجمالي السطر نفسه بالضبط)
           if (bonus <= 0 && lineDiscOf(l) > 0 && o.qty > 0) o.unit_price = Math.round(lineTotal(l) / o.qty * 1e8) / 1e8;
           if (bonus > 0) { o.qty = Math.round((Number(l.qty) * f + bonus) * 1000) / 1000; o.unit_price = Math.round(lineTotal(l) / o.qty * 1e8) / 1e8; }
+          if(fromOrderId || l.orderLine){
+            if(!fromOrderId || !orderVersion || !receiptRef || !l.orderLine || editingId) throw new Error("راجع ارتباط السطر بالطلبية");
+            o.order_line=l.orderLine;
+            o.stock_unit=l.orderUnit;
+          }
           if (l.converted) o.converted = true; // الكمية بوحدة المخزون الجديدة (بعد دمج)
           if (l.tax !== "" && l.tax != null && Number.isFinite(Number(l.tax))) o.tax_rate = lineRate(l, 0);
           return o;
@@ -1819,8 +1831,10 @@
           }
         }
         const fromDrawer = payMode === "cash" && document.getElementById("pi-drawer").checked;
+        if(fromOrderId) requireReceiptConnection();
         sent = true;
-        const { data: savedId, error } = await window.supabaseClient.rpc(editingId ? "edit_purchase_invoice" : "record_purchase_invoice", {
+        const { data: savedId, error } = await window.supabaseClient.rpc(fromOrderId ? "receive_order_checked" : editingId ? "edit_purchase_invoice" : "record_purchase_invoice", {
+          ...(fromOrderId ? {p_order:fromOrderId,p_version:orderVersion,p_ref:receiptRef} : {}),
           ...(editingId ? { p_invoice_id: editingId } : {}),
           p_supplier_id: supplierId,
           p_invoice_no: document.getElementById("pi-no").value.trim() || null,
@@ -1838,19 +1852,10 @@
         if (error) throw error;
         if (!savedId) throw new Error("Failed to fetch"); // بدون رقم من السيرفر ما منعتبرها محفوظة
         sent = false;
-        if (fromDrawer) {
-          // الفاتورة انحفظت؛ بنعلّم مصروفها «طلع من الدرج» (فشلها ما بيضيّع الفاتورة)
-          const { data: inv2 } = await window.supabaseClient.from("purchase_invoices").select("expense_id").eq("id", savedId).maybeSingle();
-          if (inv2 && inv2.expense_id) {
-            const { error: dErr } = await window.supabaseClient.from("expenses").update({ from_drawer: true }).eq("id", inv2.expense_id);
-            if (dErr && window.olvToast) olvToast("انحفظت الفاتورة بس ما انعلّمت من الدرج، علّمها من السجل", { type: "warn" });
-          }
-        }
-        if (fromOrderId) {
-          // الفاتورة انحفظت: بنعلّم الطلبية مستلمة (لو فشلت ما بنوقف شي، الفاتورة أهم)
-          const { error: poErr } = await window.supabaseClient.rpc("set_purchase_order_status", { p_order_id: fromOrderId, p_status: "received" });
-          if (!poErr) { const b = document.getElementById("pi-from-order"); if (b) b.remove(); fromOrderId = null; if (window.olvToast) olvToast("انعلّمت الطلبية كمستلمة"); }
-        }
+        orderVersion=receiptRef=null;
+        fromOrderId = null;
+        const orderBanner = document.getElementById("pi-from-order");
+        if (orderBanner) orderBanner.remove();
         learnAliases();
         const wasEdit = !!editingId;
         endEdit();
@@ -1865,12 +1870,19 @@
         document.querySelectorAll("#pi-pay label").forEach((l) => l.classList.remove("on"));
         document.getElementById("pi-partial-wrap").hidden = true;
         syncDrawerBox();
-        await Promise.all([loadItems(), loadHistory()]);
+        // A confirmed invoice must never remain available for resubmission while follow-ups run.
         renderLines();
-        if (typeof OlvSound !== "undefined") OlvSound.playSuccess();
         openForm(false);
+        const pending = await finishConfirmedInvoice(savedId,fromDrawer);
+        try { await Promise.all([loadItems(), loadHistory()]); }
+        catch (_) { pending.push("تحديث السجل"); }
+        if (typeof OlvSound !== "undefined") OlvSound.playSuccess();
         window.scrollTo({ top: 0, behavior: "smooth" });
-        if (window.olvToast) olvToast(wasEdit ? "انعدّلت الفاتورة" : "انحفظت الفاتورة", { type: "ok", icon: "check" });
+        if (pending.length) {
+          olvShowError(errBox,new Error("الفاتورة محفوظة. لا تعيد تسجيلها. راجع " + pending.join(" و") + " من السجل."));
+        } else if (window.olvToast) {
+          olvToast(wasEdit ? "انعدّلت الفاتورة" : "انحفظت الفاتورة", { type: "ok", icon: "check" });
+        }
       } catch (err) {
         // النت انقطع: ممكن الطلب وصل والرد ضاع، فما منقول «ما انسجلت» — منطلب يتأكد من السجل قبل الإعادة
         olvShowError(errBox, sent && olvIsNetworkError(err) ? new Error("النت مقطوع وما تأكدنا إن الفاتورة انحفظت. اللي كتبته لسا قدامك، لا تسكّر الصفحة. لما يرجع النت شوف السجل: إذا الفاتورة مش موجودة اضغط حفظ مرة ثانية.") : err);
@@ -1878,6 +1890,21 @@
         btn.disabled = false;
       }
     });
+
+    async function finishConfirmedInvoice(savedId,fromDrawer) {
+      const pending=[];
+      if (fromDrawer) {
+        try {
+          const {data:invoice,error}=await window.supabaseClient.from("purchase_invoices")
+            .select("expense_id").eq("id",savedId).maybeSingle();
+          if(error || !invoice?.expense_id) throw new Error("expense");
+          const result=await window.supabaseClient.from("expenses").update({from_drawer:true})
+            .eq("id",invoice.expense_id).select("id,from_drawer").single();
+          if(result.error || result.data?.from_drawer!==true) throw new Error("drawer");
+        } catch (_) { pending.push("مصدر الدفع من الدرج"); }
+      }
+      return pending;
+    }
 
     // ---------- السجل ----------
     const PAY_LABELS = { cash: "كاش", credit: "ذمة", partial: "جزء ذمة" };
@@ -1902,7 +1929,26 @@
     const shortDay = (d) => Number(String(d).slice(8, 10)) + "/" + Number(String(d).slice(5, 7));
     const dayName = (d) => DAY_NAMES[new Date(d + "T00:00:00").getDay()];
 
+    let historyVersion=0;
+    async function readSettlements(ids) {
+      const result=new Map();
+      for(let i=0;i<ids.length;i+=75) {
+        const batch=ids.slice(i,i+75);
+        const {data,error}=await window.supabaseClient.from("purchase_invoice_settlement")
+          .select("invoice_id, remaining").in("invoice_id",batch);
+        if(error) throw error;
+        for(const row of data || []) {
+          const value=Number(row.remaining);
+          if(!batch.includes(row.invoice_id) || row.remaining==null || !Number.isFinite(value) || value<0 || result.has(row.invoice_id))
+            throw new Error("بيانات التسديد غير متطابقة");
+          result.set(row.invoice_id,value);
+        }
+      }
+      return result;
+    }
     async function loadHistory() {
+      const version=++historyVersion;
+      payable={};
       const errBox = document.getElementById("err");
       try {
         let qy = window.supabaseClient.from("purchase_invoices").select("*, suppliers(name)");
@@ -1911,33 +1957,42 @@
         // بدون فلتر تاريخ بنعرض آخر 60 فاتورة، ومع الفلتر كل الفواتير بالمدى
         const { data, error } = await qy.order("created_at", { ascending: false }).limit(invFrom || invTo ? 1000 : HISTORY_LIMIT);
         if (error) throw error;
+        if (version!==historyVersion) return;
         const tpl = document.getElementById("pi-template");
         tpl.innerHTML = `<option value="">نسخ من فاتورة سابقة…</option>` + (data || []).filter((i) => i.status === "active").slice(0, 25)
           .map((i) => `<option value="${i.id}">${olvEsc(i.invoice_date)} — ${olvEsc(i.suppliers ? i.suppliers.name : "بدون مورّد")}${i.invoice_no ? " #" + olvEsc(i.invoice_no) : ""} (${money(i.total_amount)})</option>`).join("");
         // الدفعات اللاحقة للمورّد (من صفحة الموردين) بتتوزّع على فواتيره من الأقدم — فشلها ما بيوقف السجل
-        const settle = {};
+
         const openIds = (data || []).filter((i) => i.status === "active" && i.supplier_id && i.payment_type !== "cash").map((i) => i.id);
         const drawerOf = {};
         const expIds = (data || []).filter((i) => i.status === "active" && i.payment_type === "cash" && i.expense_id).map((i) => i.expense_id);
         // المتبقي على الفواتير ومصدر الدفع (درج/خارجي) مع بعض
         const [st, ex] = await Promise.all([
-          openIds.length ? window.supabaseClient.from("purchase_invoice_settlement").select("invoice_id, remaining").in("invoice_id", openIds) : null,
+          readSettlements(openIds).catch(()=>new Map()),
           expIds.length ? window.supabaseClient.from("expenses").select("id, from_drawer").in("id", expIds) : null,
         ]);
-        ((st && st.data) || []).forEach((r) => { settle[r.invoice_id] = Number(r.remaining); });
+        if(version!==historyVersion) return;
         ((ex && ex.data) || []).forEach((r) => { drawerOf[r.id] = r.from_drawer === true; });
         const canPay = ["owner", "manager"].includes(window.olvRole);
         payable = {};
         invRows = (data || []).map((i) => {
           const voided = i.status === "voided";
-          const remaining = i.id in settle ? settle[i.id] : Number(i.total_amount) - Number(i.paid_amount);
+          const remaining = openIds.includes(i.id) ? st.get(i.id) ?? null : Number(i.total_amount) - Number(i.paid_amount);
           const showPay = canPay && !voided && i.supplier_id && remaining >= 0.005;
           if (showPay) payable[i.id] = { supplierId: i.supplier_id, no: i.invoice_no, remaining };
-          const settledLater = i.payment_type !== "cash" && remaining < 0.005;
+          const settledLater = remaining !== null && i.payment_type !== "cash" && remaining < 0.005;
           return { ...i, fromDrawer: !!(i.expense_id && drawerOf[i.expense_id]), canDrawer: !voided && i.payment_type === "cash" && !!i.expense_id && i.expense_id in drawerOf, voided, remaining, showPay, settledLater, owing: !voided && i.payment_type !== "cash" && remaining >= 0.005 };
         });
         renderHistory();
-      } catch (err) { olvShowError(errBox, err); }
+      } catch (err) {
+        if(version!==historyVersion) return;
+        payable={};
+        invRows=[];
+        document.getElementById("pi-history").textContent="تعذّر تحميل سجل الفواتير، حدّث الصفحة";
+        document.getElementById("k-debt").textContent="—";
+        document.getElementById("k-debt-note").textContent="الرصيد غير متاح";
+        olvShowError(errBox,err);
+      }
     }
 
     function visibleInvoices() {
@@ -1978,6 +2033,10 @@
         return Math.max(0, rows.length - invShown);
       }
       if (invView === "debt") {
+        if(invRows.some(i=>!i.voided && i.remaining===null)){
+          box.innerHTML='<div class="pv-empty">رصيد الديون غير مكتمل. حدّث السجل أو افتح عرض الفواتير.</div>';
+          return 0;
+        }
         const owing = list.filter((i) => i.owing).sort((a, b) => String(a.invoice_date).localeCompare(String(b.invoice_date)));
         const rest = list.filter((i) => !i.owing);
         const total = owing.reduce((s, i) => s + i.remaining, 0);
@@ -2012,14 +2071,15 @@
       const active = invRows.filter((i) => !i.voided);
       const monthKey = (typeof olvToday === "function" ? olvToday() : "").slice(0, 7);
       const month = active.filter((i) => String(i.invoice_date).slice(0, 7) === monthKey);
+      const incomplete = active.some(i=>i.remaining===null);
       const debt = invRows.filter((i) => i.owing).reduce((s, i) => s + i.remaining, 0);
       const debtSup = new Set(invRows.filter((i) => i.owing).map((i) => i.supplier_id)).size;
       const taxSum = active.reduce((s, i) => s + Number(i.tax_amount || 0), 0);
       document.getElementById("k-month").textContent = money(month.reduce((s, i) => s + Number(i.total_amount), 0));
       document.getElementById("k-month-note").textContent = month.length ? `${month.length} فاتورة` : "ما في فواتير هالشهر";
-      document.getElementById("k-debt").textContent = money(debt);
+      document.getElementById("k-debt").textContent = incomplete ? "—" : money(debt);
       document.getElementById("k-debt-note").className = "note" + (debt > 0 ? " warn" : "");
-      document.getElementById("k-debt-note").textContent = debt > 0 ? `على ${debtSup} مورّد، سدّد من صفحة الموردين` : "ما في دين معلّق";
+      document.getElementById("k-debt-note").textContent = incomplete ? "رصيد غير مكتمل، حدّث السجل قبل الدفع" : debt > 0 ? `على ${debtSup} مورّد، سدّد من صفحة الموردين` : "ما في دين معلّق";
       document.getElementById("k-tax").textContent = money(taxSum);
 
       const counts = { all: invRows.length, owing: invRows.filter((i) => i.owing).length, cash: invRows.filter((i) => !i.voided && (i.payment_type === "cash" || i.settledLater)).length, voided: invRows.filter((i) => i.voided).length };
@@ -2055,6 +2115,7 @@
 
     function invHtml(i) {
       const payBadge = i.voided ? `<span class="pi-badge credit">ملغاة</span>`
+        : i.remaining===null ? '<span class="pi-badge credit">الرصيد غير متاح</span>'
         : i.settledLater ? `<span class="pi-badge cash">مدفوعة</span>`
         : `<span class="pi-badge ${i.payment_type}">${PAY_LABELS[i.payment_type]}</span>${i.fromDrawer ? ` <span class="pi-badge partial">من الدرج</span>` : ""}${i.remaining > 0.004 ? ` <span>باقي ${money(i.remaining)}</span>` : ""}`;
       const tax = Number(i.tax_amount) > 0 && !i.voided ? `<span>شامل ضريبة ${money(i.tax_amount)}</span>` : "";
@@ -2107,7 +2168,8 @@
       }).join("");
       const subtotal = i.subtotal_amount != null ? Number(i.subtotal_amount) : Number(i.total_amount);
       const disc = Number(i.discount_amount) || 0, tax = Number(i.tax_amount) || 0, total = Number(i.total_amount) || 0, paid = Number(i.paid_amount) || 0;
-      const remaining = i.voided ? 0 : (i.remaining != null ? Number(i.remaining) : Math.max(total - paid, 0));
+      if (!i.voided && i.remaining==null) throw new Error("تعذّر تأكيد الرصيد للطباعة. حدّث السجل");
+      const remaining = i.voided ? 0 : Number(i.remaining);
       const payLabel = i.payment_type === "cash" ? "كاش" : i.payment_type === "credit" ? "ذمة" : "جزء ذمة";
       const dt = new Date();
       const when = dt.toLocaleDateString("en-GB") + " " + dt.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
@@ -2205,11 +2267,13 @@
       const list = visibleInvoices();
       if (!list.length) { olvShowError(document.getElementById("err"), new Error("ما في فواتير بهالفلتر لتتصدّر")); return; }
       const cell = (v) => { const t = String(v ?? ""); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
-      const head = ["رقم الفاتورة", "رقم فاتورة المورّد", "التاريخ", "المورّد", "المجموع قبل الخصم", "الخصم", "الضريبة", "الإجمالي", "المدفوع", "الباقي", "الدفع", "الحالة", "ملاحظات"];
+      const head = ["رقم الفاتورة", "رقم فاتورة المورّد", "التاريخ", "المورّد", "المجموع قبل الخصم", "الخصم", "الضريبة", "الإجمالي", "المدفوع وقت الشراء", "الدفعات اللاحقة", "الباقي", "الدفع", "الحالة", "ملاحظات"];
       const rows = list.map((i) => [
         olvDocNo("purchase", i.doc_no), i.invoice_no || "", i.invoice_date, i.suppliers ? i.suppliers.name : "كاش من السوق",
         Number(i.subtotal_amount != null ? i.subtotal_amount : i.total_amount), Number(i.discount_amount || 0), Number(i.tax_amount || 0),
-        Number(i.total_amount), Number(i.paid_amount), i.voided ? 0 : Math.max(0, Math.round(i.remaining * 100) / 100),
+        Number(i.total_amount), Number(i.paid_amount),
+        i.voided || i.remaining==null ? "" : Math.max(0,Math.round((i.total_amount-i.paid_amount-i.remaining)*100)/100),
+        i.voided ? 0 : i.remaining==null ? "غير متاح" : Math.max(0, Math.round(i.remaining * 100) / 100),
         PAY_LABELS[i.payment_type] || "", i.voided ? (i.replaced_by ? "انعدّلت" : "ملغاة") : "فعّالة", i.notes || "",
       ]);
       const csv = "\ufeff" + [head, ...rows].map((r) => r.map(cell).join(",")).join("\r\n");
@@ -2357,12 +2421,14 @@
           transaction_date: olvToday(),
           applies_to_invoice: payBtn.dataset.pay,
         };
-        let { error } = await window.supabaseClient.from("supplier_transactions").insert({ ...row, payment_method: picked.method });
-        // لو عمود طريقة السداد لسا ما انضاف بقاعدة البيانات: نسجّل الدفعة بدونه ونكتب الطريقة بالبيان
-        if (error && /payment_method/.test(error.message || "")) {
-          ({ error } = await window.supabaseClient.from("supplier_transactions").insert({ ...row, description: row.description + " [" + ({ cash: "كاش", bank: "بنك", click: "كليك" }[picked.method]) + "]" }));
+        try {
+          await window.olvPaySupplier(window.supabaseClient,{...row,payment_method:picked.method},inv.remaining);
+        } catch(error) {
+          payBtn.disabled=false;
+          olvShowError(errBox,error);
+          if(error.code==="P0001") await loadHistory();
+          return;
         }
-        if (error) { payBtn.disabled = false; olvShowError(errBox, error); return; }
         if (window.olvToast) olvToast(amount >= inv.remaining - 0.004 ? "انسدّت الفاتورة" : "انسجلت الدفعة", { type: "ok" });
         await loadHistory();
         return;
@@ -2411,6 +2477,9 @@
       const b = document.getElementById("pi-edit-banner"); if (b) b.remove();
     }
     function resetForm() {
+      fromOrderId=orderVersion=receiptRef=null;
+      document.getElementById("pi-from-order")?.remove();
+     
       if (typeof draftId !== "undefined") { draftId = null; draftLabel = ""; savedPaths = []; }
       lines = [newLine()];
       ["pi-no", "pi-notes", "pi-paper-total", "pi-paper-qty", "pi-partial", "pi-discount"].forEach((id) => { document.getElementById(id).value = ""; });
@@ -2465,7 +2534,10 @@
       verifyOriginal(inv, data, newLines);
       endEdit();
       resetForm();
-      editingId = id; editingAttach = inv.attachment_path || null;
+      editingId = id;
+      fromOrderId=orderVersion=receiptRef=null;
+      document.getElementById("pi-from-order")?.remove();
+      editingAttach = inv.attachment_path || null;
       lines = newLines;
       document.getElementById("pi-date").value = inv.invoice_date;
       document.getElementById("pi-supplier").value = inv.supplier_id || "";
@@ -2494,33 +2566,35 @@
       document.getElementById("pi-form-group").scrollIntoView({ behavior: "smooth", block: "start" });
     }
 
-    // استلام طلبية (purchase-orders.html): بنعبّي المورّد والسطور من الطلبية، وبعد حفظ الفاتورة بتتعلّم «مستلمة»
-    let fromOrderId = null;
+    // استلام طلبية (purchase-orders.html)
     async function prefillFromOrder(poId) {
-      const sb = window.supabaseClient;
-      const [{ data: o, error: e1 }, { data: ls, error: e2 }] = await Promise.all([
-        sb.from("purchase_orders").select("id, supplier_id, supplier_name, status, notes").eq("id", poId).single(),
-        sb.from("purchase_order_lines").select("ingredient_id, supply_id, qty, order_unit, factor, est_unit_price").eq("order_id", poId),
-      ]);
-      if (e1) throw e1; if (e2) throw e2;
-      if (o.status === "received" || o.status === "cancelled") throw new Error("هذه الطلبية " + (o.status === "received" ? "انستلمت" : "انلغت") + " من قبل");
-      if (o.supplier_id) document.getElementById("pi-supplier").value = o.supplier_id;
-      lines = (ls || []).map((l) => {
-        const it = items.find((i) => i.kind + ":" + i.id === (l.ingredient_id ? "ingredient:" + l.ingredient_id : "supply:" + l.supply_id));
-        if (!it) return null;
-        const f = Number(l.factor) || 1;
-        const price = l.est_unit_price == null ? "" : Number(l.est_unit_price);
-        // لو وحدة الطلب هي نفس وحدة الشراء المضبوطة للصنف: بنضل بوحدة الشراء، وإلا بنحوّل لوحدة المخزون
-        if (f !== 1 && Number(it.purchase_unit_factor) === f) return newLine({ itemKey: it.kind + ":" + it.id, unitMode: "purchase", qty: String(l.qty), price: price === "" ? "" : String(price) });
-        return newLine({ itemKey: it.kind + ":" + it.id, unitMode: "stock", qty: String(Math.round(Number(l.qty) * f * 1000) / 1000), price: price === "" ? "" : String(Math.round(price / f * 10000) / 10000) });
-      }).filter(Boolean);
-      if (!lines.length) lines = [newLine()];
-      fromOrderId = o.id;
+      requireReceiptConnection();
+      const sb=window.supabaseClient;
+      const {data:o,error}=await sb.from("purchase_orders").select("id,supplier_id,supplier_name,status,receipt_version").eq("id",poId).single();
+      if(error) throw error;
+      if(!["sent","draft"].includes(o.status)) throw new Error("الطلبية مغلقة");
+      const {data:ls,error:e}=await sb.rpc("order_remaining",{p_order:poId});
+      if(e) throw e;
+      const pending=(ls || []).filter(l=>Number(l.remaining)>0);
+      if(!pending.length) throw new Error("ما في كميات متاحة للاستلام");
+      lines=pending.map(l=>{
+        const itemKey=l.ingredient_id ? "ingredient:"+l.ingredient_id : "supply:"+l.supply_id;
+        const it=items.find(i=>i.kind+":"+i.id===itemKey);
+        if(!it) throw new Error("راجع المواد غير المتاحة في الطلبية");
+        const f=Number(l.factor), q=Number(l.remaining), pack=Math.round(q/f*1000)/1000;
+        const buy=f!==1 && Number(it.purchase_unit_factor)===f && Math.abs(pack*f-q)<1e-8;
+        return newLine({itemKey,orderLine:l.id,orderUnit:l.stock_unit,unitMode:buy?"purchase":"stock",
+          qty:String(buy?pack:q),price:l.est_unit_price==null?"":String(Math.round(Number(l.est_unit_price)/(buy?1:f)*1e8)/1e8)});
+      });
+      document.getElementById("pi-supplier").value=o.supplier_id;
+      fromOrderId=o.id;
+      orderVersion=o.receipt_version;
+      receiptRef=crypto.randomUUID();
       const note = document.getElementById("pi-notes");
       if (!note.value) note.value = "من طلبية " + o.supplier_name;
       const banner = document.createElement("div");
       banner.className = "pi-warn"; banner.id = "pi-from-order";
-      banner.textContent = "الأصناف والكميات محمّلة من طلبيتك — عدّل على الكميات والأسعار حسب الفاتورة الفعلية، وبعد الحفظ بتتعلّم الطلبية «مستلمة».";
+      banner.textContent = "هاي الكميات المتبقية. سجّل اللي وصل فعلاً واحذف السطور اللي ما وصلت. بتقدر تستلم الباقي لاحقاً من نفس الطلبية.";
       document.getElementById("pi-supplier").closest(".field").before(banner);
     }
 

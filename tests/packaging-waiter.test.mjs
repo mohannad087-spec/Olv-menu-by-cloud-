@@ -87,15 +87,16 @@ test('zero-cost invoice confirmation uses stock units and supports cancel',()=>{
 });
 test('card rejects unconfirmed saves and submits both fields in one request',async()=>{
  let calls=0;
- const db={rpc:async(fn,args)=>{calls++;assert.equal(fn,'save_product_packaging_checked');assert.equal(args.p_qty,0.5);assert.equal(args.p_supply,bag);return {data:null}}};
- const save=vm.runInNewContext(part('item-cards.html','async function savePackaging','async function saveCost')+';savePackaging',{db,supplyById:()=>({unit:'قطعة'})});
- await assert.rejects(save(product,null,{cup:bag,cupQty:0.0001}),/منازل/);
- await assert.rejects(save(product,null,{cup:bag,cupQty:0.5}),/تأكيد/);
+ const db={rpc:async(fn,args)=>{calls++;assert.equal(fn,'save_item_card_checked');assert.equal(args.p_pack.qty,0.5);assert.equal(args.p_pack.supply,bag);return {data:null}}};
+ const save=vm.runInNewContext(part('item-cards.html','function packagingInput','// نشر ال')+';c=>commitCard({p_id:"test",p_pack:packagingInput(c)})',{db,supplyById:()=>({unit:'قطعة'})});
+ assert.throws(()=>save({cup:bag,cupQty:0.0001}),/منازل/);
+ await assert.rejects(save({cup:bag,cupQty:0.5}),/تأكيد/);
  assert.equal(calls,1);
 });
 test('offline packaging edits fail visibly and are not replayed later',async()=>{
  const window={OLV_LOCAL_OFFLINE:true,dispatchEvent(){},addEventListener(){}};
  vm.runInNewContext(read('assets/offline-queue.js'),{window,navigator:{},localStorage:{getItem:()=>null},CustomEvent,Headers,Response});
  await assert.rejects(window.olvOfflineFetch('/rest/v1/rpc/save_product_packaging_checked',{method:'POST',body:'{}'}),/Failed to fetch/);
+ await assert.rejects(window.olvOfflineFetch('/rest/v1/rpc/save_item_card_checked',{method:'POST',body:'{}'}),/Failed to fetch/);
  assert.equal(window.olvGetOfflineQueueCount(),0);
 });
