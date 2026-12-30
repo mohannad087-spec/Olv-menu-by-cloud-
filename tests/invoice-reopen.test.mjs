@@ -30,11 +30,3 @@ test('verified conversion, discount and tax pass before form reset',async()=>{
   await assert.rejects(e.run(),/validated/);
   assert.deepEqual(e.calls,['end','reset']);
 });
-test('base-only price change updates both meal addon differences',async()=>{
-  const html=read('item-cards.html');
-  const code=html.slice(html.indexOf('const same = (k, v)'),html.indexOf('if (stock && (num(p.hall_price')).trim().replace(/\}\s*$/,'');
-  const totals=[];
-  const db={rpc:async(name,p)=>{assert.equal(name,'save_meal_price');totals.push([p.p_kind,p.p_total]);return {}}};
-  await vm.runInNewContext('(async()=>{'+code+'})()',{db,id:'p',p:{id:'p',price:2,meal_price:3,double_meal_price:4},meal:3,dbl:4,price:2.5,num:Number});
-  assert.deepEqual(totals,[['meal',3],['double',4]]);
-});

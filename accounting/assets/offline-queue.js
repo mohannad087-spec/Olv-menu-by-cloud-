@@ -160,9 +160,9 @@
     // (اختبار طباعة، موافقة مدير، منطقة الخطر): ما بتنفع بعد ساعات
     // وتقسيم الحساب: الشاشة بدها معرّف الحساب الجديد فورًا، فما بينفع «نجاح فاضي»
     // وفواتير المشتريات: ما إلها client_ref، فإعادة إرسالها بعد انقطاع الرد ممكن تسجّلها مرتين، و«نجاح فاضي» بيمسح المسودة قبل ما تنحفظ
-    const staffWrite = /\/rpc\/(record_staff_sale_checked|add_staff_charge|save_product_packaging_checked)(\?|$|\/)/.test(urlStr);
+    const staffWrite = /\/rpc\/(record_staff_sale_checked|add_staff_charge|save_product_packaging_checked|pay_supplier_checked|save_item_card_checked|vendor_return_options|record_linked_return|cancel_linked_return|record_purchase_return|void_purchase_return|save_order_checked|change_order_checked|order_remaining|receive_order_checked|save_purchase_order|set_purchase_order_status)(\?|$|\/)/.test(urlStr);
     const isSupabaseWrite = !staffWrite && WRITE_METHODS.has(method) && /\/rest\/v1\//.test(urlStr)
-      && !/\/rpc\/(record_purchase_invoice|edit_purchase_invoice|void_purchase_invoice|split_table_tab|split_table_tabs|reprint_receipt|reprint_receipt_to|staff_print_bill|waiter_print_bill|waiter_reply_nudge|dismiss_table_nudge|nudge_table|waiter_tables|waiter_menu|waiter_printers|waiter_nudges|table_nudges_active|attendance_summary|attendance_report|attendance_daily|staff_meals_report|staff_meal_candidates|staff_names|has_manager_pin|request_approval|staff_account_approval|danger_zone_action|staff_test_print|test_print|test_drawer)(\?|$|\/)/.test(urlStr);
+      && !/\/rpc\/(record_purchase_invoice|set_purchase_order_status|edit_purchase_invoice|void_purchase_invoice|split_table_tab|split_table_tabs|reprint_receipt|reprint_receipt_to|staff_print_bill|waiter_print_bill|waiter_reply_nudge|dismiss_table_nudge|nudge_table|waiter_tables|waiter_menu|waiter_printers|waiter_nudges|table_nudges_active|attendance_summary|attendance_report|attendance_daily|staff_meals_report|staff_meal_candidates|staff_names|has_manager_pin|request_approval|staff_account_approval|danger_zone_action|staff_test_print|test_print|test_drawer)(\?|$|\/)/.test(urlStr);
     // النت مقطوع ومعروف (الفحص الدوري أو فشل قريب): ما منحاول نوصل أصلًا — البيع بينحفظ محليًا فورًا
     if (knownOffline() && isRestUrl(urlStr)) {
       if (isSupabaseWrite) {
@@ -305,6 +305,10 @@
 
   window.olvStaffSaleOnlineOnly = true;
   window.olvPackagingOnlineOnly = true;
+  window.olvCardOnlineOnly = true;
+  window.olvSupplierPaymentOnlineOnly = true;
+  window.olvReturnsOnlineOnly = true;
+  window.olvOrdersOnlineOnly = true;
   window.olvOfflineFetch = offlineAwareFetch;
   window.olvMarkOffline = () => { lastNetFail = Date.now(); };
   window.olvMarkOnline = () => { lastNetFail = 0; };

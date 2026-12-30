@@ -180,7 +180,7 @@
     <header class="po-pagehead">
       <div>
         <h1>تجهيز طلبية</h1>
-        <div class="po-pagesub">اختار المورّد، حدّد الكميات، وابعت الطلبية واتساب. لما توصل البضاعة اكبس «استلمتها» وبتتحول لفاتورة.</div>
+        <div class="po-pagesub">اختار المورّد، حدّد الكميات، وابعت الطلبية واتساب، وبعدها أكّد الإرسال من السجل. لما توصل البضاعة اكبس «استلمتها» وبتتحول لفاتورة.</div>
       </div>
       <div class="po-pills" aria-live="polite">
         <span class="po-pill">مسودات <b id="k-draft">0</b></span>
@@ -253,13 +253,19 @@
       <div class="po-bar">
         <div class="po-sum"><span><b id="po-count">0</b> صنف</span><span class="big" id="po-total">0.00</span></div>
         <div class="po-bar-btns">
-          <a class="btn gold" id="po-wa" href="#" target="_blank" rel="noopener"></a>
+          <button type="button" class="btn gold" id="po-wa"></button>
           <button type="button" class="btn" id="po-print"></button>
           <button type="button" class="btn" id="po-save"></button>
           <button type="button" class="btn" id="po-copy"></button>
         </div>
       </div>
       <div class="po-links" style="justify-content:center;"><button type="button" class="po-link" id="po-reset">مسح وبدء طلبية جديدة</button></div>
+      <dialog id="po-share" dir="rtl" style="max-width:min(90vw,420px);border:0;border-radius:16px;padding:24px">
+        <strong>انحفظت الطلبية كمسودة</strong>
+        <p>افتح واتساب وأرسل الرسالة للمورّد. بعد ما ترجع، اختار «تأكيد الإرسال» من سجل الطلبيات.</p>
+        <a id="po-link" class="btn gold" target="_blank" rel="noopener noreferrer">فتح واتساب</a>
+        <button type="button" id="po-back" class="btn" style="color:inherit">رجوع</button>
+      </dialog>
       <textarea id="po-text" readonly hidden style="margin-top:14px;"></textarea>
     </div>
 
@@ -294,7 +300,7 @@
     $("po-save").textContent = "حفظ مسودة";
     $("po-copy").textContent = "نسخ";
     $("po-print").textContent = "طباعة / PDF";
-    $("po-wa").innerHTML = olvIcon("phone") + "<span>إرسال واتساب</span>";
+    $("po-wa").innerHTML = olvIcon("phone") + "<span>حفظ وتجهيز واتساب</span>";
     $("ai-toggle").addEventListener("click", () => {
       const open = $("ai-box").hidden;
       $("ai-box").hidden = !open; $("ai-toggle").setAttribute("aria-expanded", String(open));
@@ -312,7 +318,7 @@
     let supplier = null;       // المورّد المختار
     let linked = new Map();    // key -> { auto: true } لو مربوط من صفحة المستلزمات (supplier_id) مو من supplier_items
     let rows = [];             // سطور الطلبية بالشاشة: { key, mode: "purchase"|"stock", qty, price }
-    let orderId = null;        // مسودة قيد التعديل
+    let orderId = null, orderVersion = null, pendingOrderRef = null;        // مسودة قيد التعديل
     const itemByKey = (k) => items.find((i) => i.key === k);
     const factorOf = (row, it) => (row.mode === "purchase" && it && it.puFactor) ? it.puFactor : 1;
     // وحدات بتنقسم (كيلو/لتر): بنعرض اختصارات كسور 0.1 0.2 0.25 0.5 1 لما الطلب بوحدة المخزون نفسها
@@ -522,8 +528,8 @@
     function updateWa() {
       const a = $("po-wa");
       const n = supplier ? waNumber(supplier.phone) : "";
-      if (n && activeRows().length) { a.href = `https://wa.me/${n}?text=${encodeURIComponent(orderText())}`; a.style.display = ""; }
-      else { a.removeAttribute("href"); a.style.display = n ? "" : "none"; }
+      if (n && activeRows().length) { a.dataset.url = `https://wa.me/${n}?text=${encodeURIComponent(orderText())}`; a.style.display = ""; }
+      else { delete a.dataset.url; a.style.display = n ? "" : "none"; }
     }
     $("po-notes").addEventListener("input", updateWa);
 
@@ -800,7 +806,9 @@
     }
     // حفظ واحد بالوقت: ضغطتين سريعتين (أو حفظ + واتساب) كانوا ينشئوا طلبيتين
     let saving = false;
-    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    function requireOrderConnection() {
+      if (!navigator.onLine || (window.olvOfflineFetch && !window.olvOrdersOnlineOnly)) throw new Error("اتصل بالإنترنت وحدّث الصفحة قبل تعديل الطلبية");
+    }
     async function saveOrder() {
       if (saving) throw new Error("جاري الحفظ... استنى لحظة");
       if (!supplier) throw new Error("اختر المورّد أولًا");
@@ -809,23 +817,18 @@
       saving = true;
       try {
         const sb = window.supabaseClient;
-        const params = { p_order_id: orderId, p_supplier_id: supplier.id, p_notes: $("po-notes").value.trim() || null, p_lines: lines };
-        let emptied = false;
-        if (orderId) {
-          const { error: dErr } = await sb.from("purchase_order_lines").delete().eq("order_id", orderId);
-          if (dErr) throw dErr;
-          emptied = true;
-        }
-        // بعد مسح سطور المسودة القديمة، الحفظ الجديد لازم ينجح: بنعيد المحاولة لو انقطع النت لحظة
-        let last = null;
-        for (let attempt = 0; attempt < 3; attempt++) {
-          const { data, error } = await sb.rpc("save_purchase_order", params);
-          if (!error) { orderId = data; return data; }
-          last = error;
-          if (!emptied) break; // طلبية جديدة: ما في شي انمسح، الخطأ بيرجع للمستخدم فورًا
-          await sleep(700 * (attempt + 1));
-        }
-        throw emptied ? new Error("فشل الحفظ وسطور المسودة القديمة انمسحت — لا تسكّر الصفحة، الكميات لسا قدامك: اضغط حفظ مرة ثانية. (" + (last.message || last) + ")") : last;
+        requireOrderConnection();
+        pendingOrderRef ||= crypto.randomUUID();
+        const { data,error } = await sb.rpc("save_order_checked",{
+          p_ref:pendingOrderRef,p_order_id:orderId,p_version:orderId ? orderVersion : null,
+          p_supplier_id:supplier.id,p_notes:$("po-notes").value.trim() || null,p_lines:lines
+        });
+        if(error) { if(error.code && error.code !== "P0001") pendingOrderRef=null; throw error; }
+        if(!data?.id || !data.version) throw new Error("تأكد من سجل الطلبيات قبل إعادة الحفظ");
+        pendingOrderRef=null;
+        orderVersion=data.version;
+        orderId=data.id;
+        return orderId;
       } finally { saving = false; }
     }
     $("po-save").addEventListener("click", async () => {
@@ -849,23 +852,28 @@
       const ta = $("po-text"); ta.value = orderText(); ta.hidden = false;
       try { await navigator.clipboard.writeText(ta.value); olvToast("انتسخ نص الطلبية"); } catch (e) { ta.select(); document.execCommand("copy"); olvToast("انتسخ نص الطلبية"); }
     });
-    // واتساب: الرابط جاهز بالـhref (حتى ما يتحجب كنافذة منبثقة)، وبنحفظ الطلبية ونعلّمها «مُرسلة» بالخلفية
-    $("po-wa").addEventListener("click", async (e) => {
-      if (!activeRows().length) { e.preventDefault(); olvToast("حدد كمية لصنف واحد على الأقل", { type: "danger" }); return; }
+    $("po-back").onclick = () => $("po-share").close();
+    $("po-link").onclick = () => $("po-share").close();
+    $("po-wa").addEventListener("click", async () => {
+      if (saving) return;
+      updateWa();
+      const url=$("po-wa").dataset.url;
+      if (!url) return olvToast("راجع رقم المورّد والكميات", {type:"danger"});
       try {
-        const id = await saveOrder();
-        const { error } = await window.supabaseClient.rpc("set_purchase_order_status", { p_order_id: id, p_status: "sent" });
-        if (error) throw error;
-        orderId = null; $("po-notes").value = ""; $("po-filter").value = ""; $("po-only").checked = false;
-        await refreshForSupplier(null); // الطلبية انرسلت: بنفضّي الشاشة حتى ما تنرسل مرتين بالغلط (موجودة بسجل الطلبيات، وزر «تكرار» بيرجّعها)
-        olvToast("انحفظت الطلبية وانعلّمت كمُرسلة"); await loadHistory();
-      } catch (err) { olvShowError($("err"), err); }
+        const id=await saveOrder();
+        updateWa();
+        if(id!==orderId || url!==$("po-wa").dataset.url) throw new Error("تغيّر النموذج، راجع الطلبية واحفظها مجدداً");
+        $("po-link").href=url;
+        $("po-share").showModal();
+        render();
+        await loadHistory();
+      } catch(err) { olvShowError($("err"),err); }
     });
 
     // ---------- السجل ----------
     async function loadHistory() {
       const { data, error } = await window.supabaseClient.from("purchase_orders")
-        .select("id, supplier_id, supplier_name, status, est_total, notes, created_at, purchase_order_lines(id)")
+        .select("id, supplier_id, supplier_name, status, receipt_version, partial_receipt, est_total, notes, created_at, purchase_order_lines(id)")
         .order("created_at", { ascending: false }).limit(30);
       if (error) throw error;
       const box = $("po-history");
@@ -874,13 +882,14 @@
         <div class="po-h${o.status === "received" || o.status === "cancelled" ? " done" : ""}">
           <div class="po-h-top">
             <div><b>${olvEsc(o.supplier_name)}</b><div class="po-meta">${olvEsc(String(o.created_at).slice(0, 10))} · ${(o.purchase_order_lines || []).length} صنف${Number(o.est_total) ? ` · ${money(o.est_total)}` : ""}</div></div>
-            <span class="po-chip ${o.status}">${STATUS[o.status] || o.status}</span>
+            <span class="po-chip ${o.status}">${o.partial_receipt ? "مستلمة جزئياً" : STATUS[o.status] || o.status}</span>
           </div>
           <div class="po-h-act">
-            ${o.status === "sent" || o.status === "draft" ? `<button type="button" class="btn small go" data-receive="${o.id}">استلمتها ← فاتورة</button>` : ""}
+            ${o.status === "sent" || o.status === "draft" ? `<button type="button" class="btn small go" data-receive="${o.id}">${o.partial_receipt ? "استلام الباقي" : "استلمتها ← فاتورة"}</button>` : ""}
+            ${o.status === "draft" ? `<button type="button" class="btn small" data-sent="${o.id}" data-version="${o.receipt_version}">تأكيد الإرسال</button>` : ""}
             ${o.status === "draft" ? `<button type="button" class="btn small" data-open="${o.id}">فتح</button>` : ""}
             <button type="button" class="btn small" data-clone="${o.id}">تكرار</button>
-            ${o.status === "sent" || o.status === "draft" ? `<button type="button" class="btn small danger" data-cancel="${o.id}">إلغاء</button>` : ""}
+            ${!o.partial_receipt && (o.status === "sent" || o.status === "draft") ? `<button type="button" class="btn small danger" data-version="${o.receipt_version}" data-cancel="${o.id}">إلغاء</button>` : ""}
           </div>
         </div>`;
       const pending = data.filter((o) => o.status === "sent" || o.status === "draft");
@@ -892,11 +901,32 @@
       box.querySelectorAll("[data-open]").forEach((b) => b.addEventListener("click", () => openOrder(b.dataset.open, true)));
       box.querySelectorAll("[data-clone]").forEach((b) => b.addEventListener("click", () => openOrder(b.dataset.clone, false)));
       box.querySelectorAll("[data-receive]").forEach((b) => b.addEventListener("click", () => { location.href = "purchase-invoices.html?po=" + encodeURIComponent(b.dataset.receive); }));
+      box.querySelectorAll("[data-sent]").forEach(b=>b.addEventListener("click",async()=>{
+        const id=b.dataset.sent, row=data.find(o=>o.id===id);
+        if(!row || saving || !confirm("هل أرسلت الطلبية المحفوظة فعلاً إلى " + row.supplier_name + "؟" + (orderId===id ? " سيتم إغلاق النموذج وفقد أي تغييرات غير محفوظة." : ""))) return;
+        const snapshot=JSON.stringify([payloadLines(),$("po-notes").value]);
+        try {
+          requireOrderConnection();
+          const {data:sentId,error}=await window.supabaseClient.rpc("change_order_checked",
+            {p_order_id:id,p_status:"sent",p_version:Number(b.dataset.version)});
+          if(error) throw error;
+          if(sentId!==id) throw new Error("تعذّر تأكيد الإرسال");
+          if(orderId===id && snapshot===JSON.stringify([payloadLines(),$("po-notes").value])) {
+            orderId=null;
+            $("po-notes").value="";
+            await refreshForSupplier(null);
+          }
+          olvToast("تم تأكيد الإرسال");
+          await loadHistory();
+        } catch(err) { olvShowError($("err"),err); }
+      }));
       box.querySelectorAll("[data-cancel]").forEach((b) => b.addEventListener("click", async () => {
         if (!confirm("إلغاء هذه الطلبية؟")) return;
         try {
-          const { error: e } = await window.supabaseClient.rpc("set_purchase_order_status", { p_order_id: b.dataset.cancel, p_status: "cancelled" });
+          requireOrderConnection();
+          const { data:cancelledId,error: e } = await window.supabaseClient.rpc("change_order_checked", { p_order_id: b.dataset.cancel, p_status: "cancelled", p_version:Number(b.dataset.version) });
           if (e) throw e;
+          if(cancelledId!==b.dataset.cancel) throw new Error("تعذّر تأكيد الإلغاء");
           if (orderId === b.dataset.cancel) { orderId = null; render(); }
           olvToast("انلغت الطلبية"); await loadHistory();
         } catch (err) { olvShowError($("err"), err); }
@@ -908,7 +938,7 @@
       try {
         const sb = window.supabaseClient;
         const [{ data: o, error: e1 }, { data: ls, error: e2 }] = await Promise.all([
-          sb.from("purchase_orders").select("id, supplier_id, notes, status").eq("id", id).single(),
+          sb.from("purchase_orders").select("id, supplier_id, notes, status, receipt_version").eq("id", id).single(),
           sb.from("purchase_order_lines").select("ingredient_id, supply_id, qty, order_unit, factor, est_unit_price").eq("order_id", id),
         ]);
         if (e1) throw e1; if (e2) throw e2;
@@ -928,6 +958,7 @@
           else { r.mode = "stock"; r.qty = String(Math.round(Number(l.qty) * f * 1000) / 1000); r.price = l.est_unit_price == null ? "" : String(Math.round(Number(l.est_unit_price) / f * 1000) / 1000); }
         });
         rows.sort((a, b) => (Number(b.qty > 0) - Number(a.qty > 0)));
+        orderVersion=o.receipt_version;
         orderId = edit && o.status === "draft" ? o.id : null;
         $("po-notes").value = o.notes || ""; $("po-text").hidden = true;
         render(); $("po-editor").scrollIntoView({ behavior: "smooth", block: "start" });
