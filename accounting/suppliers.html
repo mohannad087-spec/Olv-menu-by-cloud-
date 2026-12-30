@@ -505,12 +505,14 @@
     $("transactions-body").addEventListener("click", async (e) => {
       const vb = e.target.closest("button[data-void-ret]");
       if (vb) {
-        const reason = prompt("سبب إلغاء المرتجع (بيرجّع البضاعة للمخزون):");
+        const reason = prompt("سبب الإلغاء (البضاعة فقط ترجع للمخزون)");
         if (!reason || reason.trim().length < 3) return;
         try {
-          const { error } = await sb().rpc("void_purchase_return", { p_return_id: vb.dataset.voidRet, p_reason: reason.trim() });
+          if (!navigator.onLine || (window.olvOfflineFetch && !window.olvReturnsOnlineOnly)) throw Error("اتصل بالشبكة وحدّث الصفحة");
+          const { data,error } = await sb().rpc("cancel_linked_return", { p_return_id: vb.dataset.voidRet, p_reason: reason.trim() });
           if (error) throw error;
-          olvToast("انلغى المرتجع ورجعت البضاعة للمخزون");
+          if (data !== vb.dataset.voidRet) throw Error("لم يصل تأكيد الإلغاء");
+          olvToast("تم الإلغاء");
           await loadTransactions(); await loadSuppliers();
         } catch (err) { olvShowError(errBox, err); }
         return;
@@ -764,19 +766,24 @@ tr.payment td.m:nth-child(6){color:#0f7d68; font-weight:700}
     // ---------- مرتجع بضاعة / إشعار دائن ----------
     $("return-btn").addEventListener("click", async () => {
       const sid = selectedSupplier; if (!sid) return;
-      let opts = [];
+      const opts = [], ref = crypto.randomUUID();
       try {
-        const { data } = await sb().from("purchases_active").select("ingredient_id, supply_id, item_name, unit, unit_price, purchase_date").eq("supplier_id", sid).order("purchase_date", { ascending: false }).limit(600);
-        const seen = new Set();
-        (data || []).forEach((r) => { const k = r.ingredient_id ? "ingredient:" + r.ingredient_id : "supply:" + r.supply_id; if (seen.has(k)) return; seen.add(k); opts.push({ k, name: r.item_name, unit: r.unit, price: Number(r.unit_price) }); });
-      } catch (_) {}
+        if (!navigator.onLine || (window.olvOfflineFetch && !window.olvReturnsOnlineOnly)) throw Error("اتصل بالشبكة وحدّث الصفحة");
+        for (let offset=0;;) {
+          const {data,error}=await sb().rpc("vendor_return_options",{p_vendor:sid}).order("day",{ascending:false}).order("line_id").range(offset,offset+499);
+          if(error) throw error;
+          if(!Array.isArray(data)) throw Error("تعذّر تحميل فواتير المورد");
+          opts.push(...data);offset+=data.length;
+          if(data.length<500) break;
+        }
+      } catch(e){olvShowError(errBox,e);return}
       const dlg = document.createElement("dialog");
       dlg.style.cssText = "border:1px solid var(--hair);border-radius:18px;padding:20px;max-width:460px;width:calc(100% - 32px);background:var(--ink-2);color:var(--paper);font-family:'Tajawal',sans-serif;";
-      const optHtml = opts.map((o, i) => `<option value="${i}">${olvEsc(o.name)} — ${olvEsc(o.unit)}</option>`).join("");
+      const optHtml = opts.map((o,i)=>`<option value="${i}">${olvEsc(o.label)} · فاتورة ${olvEsc(o.doc)} · ${olvEsc(o.day)} · سطر ${olvEsc(o.line_id.slice(0,8))} · متبقي ${o.remaining} ${olvEsc(o.unit)}</option>`).join("");
       dlg.innerHTML = `<form method="dialog" id="rt-form" style="display:flex;flex-direction:column;gap:12px;">
         <h2 style="margin:0;font-size:18px;">مرتجع / إشعار دائن</h2>
-        <div class="pay-method" id="rt-mode"><label class="on"><input type="radio" name="rt-m" value="goods" checked>رجّعت بضاعة</label><label><input type="radio" name="rt-m" value="amount">خصم بمبلغ بس</label></div>
-        <div id="rt-goods"><div id="rt-lines"></div><button type="button" class="btn small" id="rt-add">＋ مادة</button></div>
+        <div class="pay-method" id="rt-mode"><label class="on"><input type="radio" name="rt-m" value="goods" checked>رجّعت بضاعة</label><label><input type="radio" name="rt-m" value="amount">إشعار دائن بدون حركة مخزون</label></div>
+        <div id="rt-goods"><p class="hint">اختر سطر الفاتورة. الكمية بوحدة المخزون والقيمة تشمل حصة السطر من الخصم والضريبة. السطور ذات المرتجعات القديمة غير المربوطة تحتاج مراجعة.</p><div id="rt-lines"></div><button type="button" class="btn small" id="rt-add">＋ مادة</button></div>
         <div id="rt-amt" hidden class="field"><label>المبلغ</label><input type="number" id="rt-amount" step="0.01" min="0.01" inputmode="decimal"></div>
         <div class="field"><label>التاريخ</label><input type="date" id="rt-date" value="${olvToday()}"></div>
         <div class="field"><label>السبب (مطلوب)</label><input type="text" id="rt-reason" maxlength="200" placeholder="مثال: بضاعة تالفة / ناقصة"></div>
@@ -784,11 +791,21 @@ tr.payment td.m:nth-child(6){color:#0f7d68; font-weight:700}
         <div style="display:flex;gap:8px;"><button type="button" class="btn gold" id="rt-save">تسجيل</button><button type="button" class="btn" id="rt-cancel">إلغاء</button></div></form>`;
       document.body.appendChild(dlg); dlg.showModal();
       const q = (id) => dlg.querySelector(id);
-      const lineRow = () => { const d = document.createElement("div"); d.className = "row2"; d.style.marginBottom = "8px"; d.innerHTML = `<select class="rt-it" style="width:100%">${optHtml || "<option value=''>ما في مشتريات من هالمورّد</option>"}</select><div style="display:flex;gap:6px"><input type="number" class="rt-q" step="0.001" min="0" placeholder="الكمية" inputmode="decimal" style="width:50%"><input type="number" class="rt-p" step="0.001" min="0" placeholder="السعر" inputmode="decimal" style="width:50%"></div>`; return d; };
-      const fill = (d) => { const o = opts[Number(d.querySelector(".rt-it").value)]; if (o) d.querySelector(".rt-p").value = o.price; };
-      const addLine = () => { const d = lineRow(); q("#rt-lines").appendChild(d); fill(d); d.querySelector(".rt-it").addEventListener("change", () => fill(d)); d.addEventListener("input", tot); };
+      const addLine = () => {
+        const d=document.createElement("div");d.className="row2";
+        d.innerHTML=`<select aria-label="سطر الشراء" class="rt-it" style="grid-column:1/-1;width:100%;min-width:0">${optHtml||"<option>لا يوجد سطر متاح</option>"}</select>
+         <input type="number" class="rt-q" step="0.001" min="0.001" placeholder="الكمية" inputmode="decimal">
+         <button type="button" class="btn small">حذف</button><small style="grid-column:1/-1"></small>`;
+        const select=d.querySelector("select"),qty=d.querySelector("input");
+        const fill=()=>{const o=opts[select.selectedIndex];qty.value="";qty.max=o?.remaining||0;
+          d.querySelector("small").textContent=o?"المتاح "+o.remaining+" "+o.unit+" بقيمة "+olvFormatMoney(o.credit_left):"";tot()};
+        d.querySelector("button").onclick=()=>{d.remove();tot()};
+        select.onchange=fill;qty.oninput=tot;q("#rt-lines").appendChild(d);fill();
+      };
       const mode = () => dlg.querySelector("input[name=rt-m]:checked").value;
-      function tot() { const t = mode() === "amount" ? Number(q("#rt-amount").value) || 0 : [...dlg.querySelectorAll("#rt-lines .row2")].reduce((s, d) => s + (Number(d.querySelector(".rt-q").value) || 0) * (Number(d.querySelector(".rt-p").value) || 0), 0); q("#rt-total").textContent = "إجمالي المرتجع: " + olvFormatMoney(t); }
+      function tot() { const t = mode() === "amount" ? Number(q("#rt-amount").value) || 0 : [...dlg.querySelectorAll("#rt-lines .row2")].reduce((s,d)=>{const o=opts[d.querySelector("select").selectedIndex];if(!o)return s;
+          const units=Math.round(Number(d.querySelector("input").value)*1000),available=Math.round(o.remaining*1000);
+          return s+Math.round(Math.round(o.credit_left*100)*units/available)/100}, 0); q("#rt-total").textContent = "إجمالي المرتجع: " + olvFormatMoney(t); }
       addLine(); tot();
       q("#rt-add").addEventListener("click", addLine); q("#rt-amount").addEventListener("input", tot);
       q("#rt-mode").addEventListener("change", () => { dlg.querySelectorAll("#rt-mode label").forEach((l) => l.classList.toggle("on", l.querySelector("input").checked)); q("#rt-goods").hidden = mode() !== "goods"; q("#rt-amt").hidden = mode() !== "amount"; tot(); });
@@ -798,18 +815,20 @@ tr.payment td.m:nth-child(6){color:#0f7d68; font-weight:700}
         const lines = []; let amount = null;
         if (mode() === "goods") {
           for (const d of dlg.querySelectorAll("#rt-lines .row2")) {
-            const o = opts[Number(d.querySelector(".rt-it").value)], qty = Number(d.querySelector(".rt-q").value), price = Number(d.querySelector(".rt-p").value);
-            if (!o || !(qty > 0)) continue;
-            lines.push({ [o.k.startsWith("ingredient:") ? "ingredient_id" : "supply_id"]: o.k.split(":")[1], qty, unit_price: price });
+            const o=opts[d.querySelector("select").selectedIndex],input=d.querySelector("input"),qty=Number(input.value);
+            if(!o||!input.checkValidity()||!(qty>0)||qty>o.remaining){err.textContent="راجع الكمية المتبقية في كل سطر";return}
+            if(lines.some(l=>l.line_id===o.line_id)){err.textContent="اجمع كمية السطر المكرر";return}
+            lines.push({line_id:o.line_id,item:o.item,unit:o.unit,remaining:o.remaining,credit_left:o.credit_left,qty});
           }
           if (!lines.length) { err.textContent = "أضف مادة وكمية"; return; }
         } else { amount = Number(q("#rt-amount").value); if (!(amount > 0)) { err.textContent = "اكتب المبلغ"; return; } }
         if (q("#rt-reason").value.trim().length < 3) { err.textContent = "اكتب السبب"; return; }
         q("#rt-save").disabled = true;
         try {
-          const { error } = await sb().rpc("record_purchase_return", { p_supplier_id: sid, p_date: q("#rt-date").value || olvToday(), p_reason: q("#rt-reason").value.trim(), p_lines: lines, p_amount: amount });
-          if (error) throw error;
-          dlg.close(); dlg.remove(); olvToast("انسجل المرتجع");
+          const {data,error}=await sb().rpc("record_linked_return",{p_ref:ref,p_vendor:sid,p_day:q("#rt-date").value||olvToday(),p_reason:q("#rt-reason").value.trim(),p_lines:lines,p_amount:amount});
+          if(error)throw error;
+          if(!data)throw Error("لم يصل تأكيد الحفظ. أعد المحاولة من نفس النافذة");
+          dlg.close(); dlg.remove(); olvToast(lines.length?"انسجل المرتجع":"انسجل الإشعار الدائن");
           await loadTransactions(); await loadSuppliers();
         } catch (e2) { err.textContent = e2.message || String(e2); q("#rt-save").disabled = false; }
       });
