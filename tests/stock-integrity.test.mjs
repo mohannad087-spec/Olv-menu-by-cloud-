@@ -23,8 +23,10 @@ const paid = (d, its, cash, card = 0, uid = OWNER) => d.run(`select record_sale(
 const lines = (d, sale) => d.admin(`select id||'|'||qty::float8 from sale_items where sale_id='${sale}' and status='completed' order by qty desc, id`).split("\n").filter(Boolean).map((r) => { const [i, q] = r.split("|"); return { id: i, qty: Number(q) }; });
 const sup = (d, i = PAPER) => Number(d.admin(`select current_stock from supplies where id='${i}'`));
 const ing = (d, i = MEAT) => Number(d.admin(`select current_stock from ingredients where id='${i}'`));
-const reduce = (d, item, q, { exp = "null", ref = null, uid = STAFF } = {}) => d.run(`select tab_reduce_item('${item}', ${q}, 'اختبار', ${exp}, ${ref ? `'${ref}'` : "null"})`, uid);
-const split = (d, sale, item, q) => d.run(`select split_table_tab('${sale}', ${j([{ id: item, qty: q }])})`);
+// رقم النسخة الحالية (المرحلة الثانية بترفض التعديل بدونه)
+const ver = (d, item) => (d.level >= 2 ? `, ${d.admin(`select version from sale_items where id='${item}'`)}` : "");
+const reduce = (d, item, q, { exp = "null", ref = null, uid = STAFF } = {}) => d.run(`select tab_reduce_item('${item}', ${q}, 'اختبار', ${exp}, ${ref ? `'${ref}'` : "null"}${ver(d, item)})`, uid);
+const split = (d, sale, item, q) => d.run(`select split_table_tab('${sale}', ${j([{ id: item, qty: q }])}${d.level >= 2 ? ", gen_random_uuid()" : ""})`);
 const voidItem = (d, i) => d.run(`select void_sale_item('${i}', 'اختبار')`);
 const voidSale = (d, i) => d.run(`select void_sale('${i}', 'اختبار')`);
 const money = (d, s) => d.admin(`select cash_amount::float8||'/'||card_amount::float8||'/'||discount_amount::float8 from sales_entries where id='${s}'`);
@@ -110,7 +112,7 @@ T("تعديل بعد البيع: زيادة بتخصم الفرق، تقليل �
   const s = paid(d, [[SAND, 5]], 6, 3); // 10 مطلوب، 9 مدفوع، خصم 1
   assert.equal(money(d, s), "6/3/1");
   const [l] = lines(d, s);
-  const edit = (q, uid = OWNER) => d.run(`select edit_sale_item('${l.id}', ${q}, null, 'اختبار')`, uid);
+  const edit = (q, uid = OWNER) => d.run(`select edit_sale_item('${l.id}', ${q}, null, 'اختبار', null, null${ver(d, l.id)})`, uid);
   assert.throws(() => edit(7, STAFF), /للمالك والمدير/);
   edit(7); assert.equal(sup(d), 93); assert.equal(money(d, s), "9.6/3/1.4");          // +4 بخصم 10%
   edit(5); assert.equal(sup(d), 95); assert.equal(money(d, s), "6.86/2.14/1");         // -4 موزّعة بالتناسب
@@ -124,7 +126,7 @@ T("تعديل بعد البيع: زيادة بتخصم الفرق، تقليل �
 T("تعديل المدير على حساب مفتوح ما بيكتب دفعة وهمية", () => {
   const d = pg.db();
   const s = tab(d, "1", [[SAND, 2]], 4), [l] = lines(d, s);
-  d.run(`select edit_sale_item('${l.id}', 4, null, 'اختبار')`);
+  d.run(`select edit_sale_item('${l.id}', 4, null, 'اختبار', null, null${ver(d, l.id)})`);
   assert.equal(money(d, s), "0/0/0"); assert.equal(sup(d), 96);
 });
 
@@ -194,13 +196,13 @@ T("انقطاع النت بعد وصول العملية وضياع الرد: ا�
   assert.equal(sup(d), 95); assert.equal(window.olvGetOfflineQueueCount(), 0);
 
   const [l] = lines(d, d.admin("select id from sales_entries"));
-  const cut = { p_sale_item_id: l.id, p_new_qty: 3, p_reason: "اختبار", p_expected_qty: 5, p_client_ref: randomUUID() };
+  const cut = { p_sale_item_id: l.id, p_new_qty: 3, p_reason: "اختبار", p_expected_qty: 5, p_client_ref: randomUUID(), p_expected_version: 1 };
   mode = "lost"; await send("tab_reduce_item", cut); assert.equal(sup(d), 97);
   mode = "ok"; window.olvMarkOnline(); await window.olvFlushOfflineQueue();
   assert.equal(sup(d), 97); assert.equal(window.olvGetOfflineFailed().length, 0); assert.equal(calls.length, 4);
 
   // تعديل محفوظ بدون نت، وجهاز ثاني غيّر الكمية قبله: بينرفض وبيبين للمستخدم، ما بيكتب فوقه
-  mode = "down"; await send("tab_reduce_item", { ...cut, p_new_qty: 1, p_expected_qty: 3, p_client_ref: randomUUID() });
+  mode = "down"; await send("tab_reduce_item", { ...cut, p_new_qty: 1, p_expected_qty: 3, p_client_ref: randomUUID(), p_expected_version: 2 });
   reduce(d, l.id, 2, { exp: 3 });
   mode = "ok"; window.olvMarkOnline(); await window.olvFlushOfflineQueue();
   assert.equal(sup(d), 98); assert.match(window.olvGetOfflineFailed()[0].reason, /جهاز ثاني/);
@@ -211,7 +213,7 @@ T("جهازين بنفس اللحظة: تقليل، إلغاء، تقليل مع
   const hold = (sql) => `begin; ${sql}; select pg_sleep(0.7); commit;`;
   const wait = () => new Promise((r) => setTimeout(r, 250));
   const both = async (d, a, b) => { const x = d.async(hold(a)); await wait(); const y = d.async(b, STAFF); return Promise.all([x, y]); };
-  const cut = (i, q, e) => `select tab_reduce_item('${i}', ${q}, 'اختبار', ${e})`;
+  const cut = (i, q, e) => `select tab_reduce_item('${i}', ${q}, 'اختبار', ${e}, null, 1)`;
   {
     const d = pg.db(), [l] = lines(d, tab(d, "1", [[SAND, 5]], 10));
     const [a, b] = await both(d, cut(l.id, 3, 5), cut(l.id, 4, 5));
@@ -229,12 +231,12 @@ T("جهازين بنفس اللحظة: تقليل، إلغاء، تقليل مع
   }
   {
     const d = pg.db(), s = tab(d, "1", [[SAND, 5]], 10), [l] = lines(d, s);
-    const [a, b] = await both(d, `select split_table_tab('${s}', ${j([{ id: l.id, qty: 2 }])})`, cut(l.id, 3, 5));
+    const [a, b] = await both(d, `select split_table_tab('${s}', ${j([{ id: l.id, qty: 2 }])}, '${randomUUID()}')`, cut(l.id, 3, 5));
     assert.ok(a.ok); assert.match(b.err, /جهاز ثاني/); assert.equal(sup(d), 95); books(d);
   }
   {
     const d = pg.db(), s = tab(d, "1", [[SAND, 5], [LATTE, 1]], 11.5), [l] = lines(d, s);
-    const [a, b] = await both(d, `select split_table_tab('${s}', ${j([{ id: l.id, qty: 5 }])})`, cut(l.id, 3, 5));
+    const [a, b] = await both(d, `select split_table_tab('${s}', ${j([{ id: l.id, qty: 5 }])}, '${randomUUID()}')`, cut(l.id, 3, 5));
     assert.ok(a.ok); assert.match(b.err, /انتقل لحساب ثاني/); assert.equal(sup(d), 95); books(d);
   }
   {
@@ -252,7 +254,7 @@ T("فشل خطوة بآخر العملية: بيرجع كل شي (تقليل، �
   const s0 = snap();
   d.admin("create function boom() returns trigger language plpgsql as $$ begin raise exception 'عطل مقصود'; end $$; create trigger boom before insert on sale_edit_log for each row execute function boom()");
   assert.throws(() => reduce(d, l.id, 3), /عطل مقصود/); assert.equal(snap(), s0);
-  assert.throws(() => d.run(`select edit_sale_item('${l.id}', 8, null, 'اختبار')`), /عطل مقصود/); assert.equal(snap(), s0);
+  assert.throws(() => d.run(`select edit_sale_item('${l.id}', 8, null, 'اختبار', null, null${ver(d, l.id)})`), /عطل مقصود/); assert.equal(snap(), s0);
   d.admin("create trigger boom2 after insert on sale_items for each row execute function boom()");
   assert.throws(() => split(d, s, l.id, 2), /عطل مقصود/); assert.equal(snap(), s0);
   assert.throws(() => tab(d, "2", [[SAND, 1]], 2), /عطل مقصود/); assert.equal(snap(), s0);
@@ -350,7 +352,7 @@ T("الصلاحيات: الموظف ما بيكتب على السجل ولا ب�
 
 T("ملف الرجوع بيرجّع الدوال زي قبل بالضبط، والإصلاح بيشتغل بعده من جديد", () => {
   const sig = (d) => d.admin(`select string_agg(p.proname||'('||pg_get_function_identity_arguments(p.oid)||')'||md5(regexp_replace(prosrc,'\\s+',' ','g')), E'\\n' order by 1) from pg_proc p where pronamespace='public'::regnamespace`);
-  const old = pg.db(false), d = pg.db();
+  const old = pg.db(false), d = pg.db(1);
   assert.notEqual(sig(d), sig(old));
   const s = tab(d, "1", [[SAND, 5]], 10);
   d.admin(fs.readFileSync(ROLLBACK, "utf8"));
@@ -374,7 +376,7 @@ T("300 عملية عشوائية: الدفاتر بتضل متطابقة، وإ�
       if (!p || k < 3) tab(d, String(1 + rnd(3)), [[[SAND, LATTE, PLAIN][rnd(3)], 1 + rnd(6), rnd(2) ? [CHEESE_ADD] : []]], 0);
       else if (k < 5) reduce(d, p[1], 1 + rnd(5));
       else if (k < 7) split(d, p[0], p[1], 1 + rnd(3));
-      else if (k === 7) d.run(`select edit_sale_item('${p[1]}', ${1 + rnd(8)}, null, 'اختبار')`);
+      else if (k === 7) d.run(`select edit_sale_item('${p[1]}', ${1 + rnd(8)}, null, 'اختبار', null, null${ver(d, p[1])})`);
       else if (k === 8) voidItem(d, p[1]);
       else d.run(`select move_table_tab('${1 + rnd(3)}', '${1 + rnd(3)}')`);
       done++;

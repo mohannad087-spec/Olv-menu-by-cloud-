@@ -239,10 +239,10 @@ async function olvSmartLoadStock(db, today) {
     db.rpc("bot_item_sales", { p_from: yd + "T00:00:00Z", p_to: today + "T00:00:00Z" }).then(ok),
     db.from("product_ingredients").select("product_id, ingredient_id, quantity").limit(5000).then(ok),
     db.from("ingredients").select("id, name, unit, unit_price, current_stock").limit(3000).then(ok),
-    db.from("purchases").select("ingredient_id, quantity, created_at").gte("created_at", yd + "T00:00:00Z").lt("created_at", today + "T00:00:00Z").limit(2000).then(ok).catch(() => []),
+    db.from("purchases").select("*").gte("created_at", yd + "T00:00:00Z").lt("created_at", today + "T00:00:00Z").limit(2000).then(ok).catch(() => []),
     db.from("stock_movements").select("item_id, delta, stock_after, created_at").eq("reason", "count").eq("item_kind", "ingredient").gte("created_at", olvSDay(today, -45) + "T00:00:00Z").limit(3000).then(ok).catch(() => []),
   ]);
-  return olvSmartStockDaily({ ingredients, recipes, sales7, salesY, buysY, counts, today });
+  return olvSmartStockDaily({ ingredients, recipes, sales7, salesY, buysY: buysY.map((b) => ({ ...b, quantity: Number(b.quantity) * (Number(b.stock_factor) || 1) })), counts, today });
 }
 
 // ---------- 9) كشف التلاعب ----------
@@ -337,26 +337,19 @@ const olvSDay = (d, n) => { const t = new Date(d + "T12:00:00Z"); t.setUTCDate(t
 async function olvSmartLoad(db, today) {
   const ok = (r) => { if (r.error) throw r.error; return r.data || []; };
   const from30 = olvSDay(today, -30) + "T00:00:00Z", from14 = olvSDay(today, -14) + "T00:00:00Z", to = today + "T00:00:00Z";
-  const [sales30, sales14, products, recipes, ingredients, exposure, profiles, recurring] = await Promise.all([
+  const [sales30, sales14, products, recipes, ingredients, exposure, profiles, recurring, supplies] = await Promise.all([
     db.rpc("bot_item_sales", { p_from: from30, p_to: to }).then(ok),
     db.rpc("bot_item_sales", { p_from: from14, p_to: to }).then(ok),
-    db.from("products").select("id, name, price, cost_manual, is_active").limit(2000).then(ok),
+    db.from("products").select("*").limit(2000).then(ok),
     db.from("product_ingredients").select("product_id, ingredient_id, quantity").limit(5000).then(ok),
     db.from("ingredients").select("id, name, unit, unit_price, current_stock").limit(3000).then(ok),
     db.rpc("bot_staff_exposure", { p_from: from30, p_to: to }).then(ok).catch(() => []),
     db.from("profiles").select("id, full_name, role").limit(500).then(ok),
     db.from("recurring_expenses").select("name, amount, day_of_month, is_active").limit(200).then(ok).catch(() => []),
+    db.from("supplies").select("id, name, unit_price").limit(2000).then(ok),
   ]);
-  // تكلفة الصنف: الوصفة × سعر المادة (ناقصة إذا مادة بلا سعر)، والتكلفة اليدوية بتغلب (نفس قاعدة reports.html)
-  const priceBy = new Map(ingredients.map((i) => [i.id, Number(i.unit_price) || 0]));
-  const costs = new Map();
-  recipes.forEach((r) => {
-    if (!costs.has(r.product_id)) costs.set(r.product_id, { cost: 0, complete: true });
-    const e = costs.get(r.product_id), p = priceBy.get(r.ingredient_id) || 0;
-    if (!(p > 0)) e.complete = false;
-    e.cost += (Number(r.quantity) || 0) * p;
-  });
-  products.forEach((p) => { if (Number(p.cost_manual) > 0) costs.set(p.id, { cost: Number(p.cost_manual), complete: true }); });
+  // تكلفة الصنف: نفس دالة كل الشاشات (finance-calc.js)
+  const costs = olvProductCosts({ products, lines: recipes, ingredients, supplies });
   const prices = new Map(products.map((p) => [p.id, Number(p.price) || 0]));
   const names = new Map(products.map((p) => [p.id, p.name]));
   return {

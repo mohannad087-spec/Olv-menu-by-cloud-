@@ -18,22 +18,40 @@
   const WRITE_METHODS = new Set(["POST", "PATCH", "DELETE", "PUT"]);
   let flushing = false;
 
-  function loadQueue() {
-    try { return JSON.parse(localStorage.getItem(QUEUE_KEY) || "[]"); } catch (e) { return []; }
+  // القراءة الفاشلة ليست طابورًا فارغًا. لا نستبدل بيانات لم نتمكن من قراءتها.
+  let storageError = "";
+  function storageFailure() {
+    const message = "تعذّر استخدام التخزين المحلي. راجع الطلبات قبل إعادة الإدخال ولا تمسح بيانات المتصفح.";
+    if (!storageError) {
+      storageError = message;
+      window.dispatchEvent(new CustomEvent("olv-offline-storage-error"));
+    }
+    const err = new Error(message);
+    err.name = "OfflineStorageError";
+    return err;
   }
-
+  function readList(key) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw == null) return [];
+      const list = JSON.parse(raw);
+      if (!Array.isArray(list) || list.some(x => !x || typeof x.id !== "string" || !x.id || typeof x.url !== "string")) throw new Error();
+      return list;
+    } catch { throw storageFailure(); }
+  }
+  const loadQueue = () => readList(QUEUE_KEY);
+  const loadFailed = () => readList(FAILED_KEY);
+  function writeList(key, list) {
+    try { localStorage.setItem(key, JSON.stringify(list)); }
+    catch { throw storageFailure(); }
+    storageError = "";
+  }
+  function notify(count) {
+    window.dispatchEvent(new CustomEvent("olv-offline-queue-change", { detail: { count } }));
+  }
   function saveQueue(list) {
-    try { localStorage.setItem(QUEUE_KEY, JSON.stringify(list)); } catch (e) { /* تجاهل (خزنة ممتلئة مثلاً) */ }
-    window.dispatchEvent(new CustomEvent("olv-offline-queue-change", { detail: { count: list.length } }));
-  }
-
-  function loadFailed() {
-    try { return JSON.parse(localStorage.getItem(FAILED_KEY) || "[]"); } catch (e) { return []; }
-  }
-
-  function saveFailed(list) {
-    try { localStorage.setItem(FAILED_KEY, JSON.stringify(list)); } catch (e) { /* تجاهل */ }
-    window.dispatchEvent(new CustomEvent("olv-offline-queue-change", { detail: { count: loadQueue().length } }));
+    writeList(QUEUE_KEY, list);
+    notify(list.length);
   }
 
   function isNetworkFailure(err) {
@@ -79,8 +97,10 @@
       if (i < 0) return false;
       if (failure) {
         const failed = loadFailed();
-        failed.push(Object.assign({}, list[i], failure));
-        saveFailed(failed);
+        if (!failed.some(x => x.id === id)) {
+          failed.push(Object.assign({}, list[i], failure));
+          writeList(FAILED_KEY, failed);
+        }
       }
       list.splice(i, 1);
     });
@@ -125,7 +145,9 @@
 
   // بيع فيه client_ref: السيرفر بيتجاهل التكرار، فآمن نخزّنه ونعيد إرساله حتى لو الطلب الأول وصل فعلًا
   function isIdempotentSale(urlStr, body) {
-    return /\/rpc\/(record_sale|place_table_order|waiter_place_order)/.test(urlStr) && typeof body === "string" && body.indexOf("p_client_ref") !== -1;
+    if (typeof body !== "string") return false;
+    if (urlStr.includes("/rpc/settle_table_tab_checked")) return body.includes("p_payment_ref");
+    return /\/rpc\/(record_sale|place_table_order|waiter_place_order)/.test(urlStr) && body.includes("p_client_ref");
   }
 
   async function offlineAwareFetch(url, opts) {
@@ -136,9 +158,11 @@
     // كمان طباعة فاتورة الطاولة (staff_print_bill / waiter_print_bill) وردّ تنبيه الكاشير: لحظية، ما بتنفع بعد ساعات
     // وكمان دوال القراءة (بتنادى بـPOST بس بترجّع بيانات: لو انحفظت بالطابور بترجع «نجاح فاضي» بدل الخطأ) والعمليات اللحظية
     // (اختبار طباعة، موافقة مدير، منطقة الخطر): ما بتنفع بعد ساعات
+    // وتقسيم الحساب: الشاشة بدها معرّف الحساب الجديد فورًا، فما بينفع «نجاح فاضي»
     // وفواتير المشتريات: ما إلها client_ref، فإعادة إرسالها بعد انقطاع الرد ممكن تسجّلها مرتين، و«نجاح فاضي» بيمسح المسودة قبل ما تنحفظ
-    const isSupabaseWrite = WRITE_METHODS.has(method) && /\/rest\/v1\//.test(urlStr)
-      && !/\/rpc\/(record_purchase_invoice|edit_purchase_invoice|reprint_receipt|reprint_receipt_to|staff_print_bill|waiter_print_bill|waiter_reply_nudge|dismiss_table_nudge|nudge_table|waiter_tables|waiter_menu|waiter_printers|waiter_nudges|table_nudges_active|attendance_summary|attendance_report|attendance_daily|staff_meals_report|staff_meal_candidates|staff_names|has_manager_pin|request_approval|staff_account_approval|danger_zone_action|staff_test_print|test_print|test_drawer)(\?|$|\/)/.test(urlStr);
+    const staffWrite = /\/rpc\/(record_staff_sale_checked|add_staff_charge|save_product_packaging_checked)(\?|$|\/)/.test(urlStr);
+    const isSupabaseWrite = !staffWrite && WRITE_METHODS.has(method) && /\/rest\/v1\//.test(urlStr)
+      && !/\/rpc\/(record_purchase_invoice|edit_purchase_invoice|void_purchase_invoice|split_table_tab|split_table_tabs|reprint_receipt|reprint_receipt_to|staff_print_bill|waiter_print_bill|waiter_reply_nudge|dismiss_table_nudge|nudge_table|waiter_tables|waiter_menu|waiter_printers|waiter_nudges|table_nudges_active|attendance_summary|attendance_report|attendance_daily|staff_meals_report|staff_meal_candidates|staff_names|has_manager_pin|request_approval|staff_account_approval|danger_zone_action|staff_test_print|test_print|test_drawer)(\?|$|\/)/.test(urlStr);
     // النت مقطوع ومعروف (الفحص الدوري أو فشل قريب): ما منحاول نوصل أصلًا — البيع بينحفظ محليًا فورًا
     if (knownOffline() && isRestUrl(urlStr)) {
       if (isSupabaseWrite) {
@@ -147,7 +171,7 @@
       }
       throw fastFail();
     }
-    const sale = isIdempotentSale(urlStr, opts.body);
+    const sale = staffWrite || isIdempotentSale(urlStr, opts.body);
     const ms = !isRestUrl(urlStr) ? 0 : sale ? SALE_TIMEOUT_MS : isSupabaseWrite ? WRITE_TIMEOUT_MS : READ_TIMEOUT_MS;
     const ctl = ms && typeof AbortController !== "undefined" ? new AbortController() : null;
     let timedOut = false;
@@ -208,23 +232,6 @@
     });
   }
 
-  // هل هاي عملية settle_table_tab رفضها السيرفر لأنه الحساب منسدّد أصلًا؟ (تكرار لعملية نجحت قبل)
-  // شرط النجاح: ولا واحد من الحسابات لسا مفتوح، وواحد على الأقل منسدّد ومكتمل
-  async function alreadySettledTab(item, reason) {
-    try {
-      if (!/\/rpc\/settle_table_tab/.test(item.url || "") || !/انسدّد|انلغى/.test(String(reason || ""))) return false;
-      const body = JSON.parse(item.body || "{}");
-      const ids = (body.p_sale_ids || []).filter((x) => /^[0-9a-f-]{36}$/i.test(String(x)));
-      if (!ids.length) return false;
-      const base = String(item.url).replace(/\/rpc\/settle_table_tab.*$/, "");
-      const r = await fetch(`${base}/sales_entries?select=id,tab_open,status&id=in.(${ids.join(",")})`, { headers: item.headers });
-      if (!r.ok) return false;
-      const rows = await r.json();
-      if (!Array.isArray(rows) || !rows.length) return false;
-      return rows.every((x) => !x.tab_open) && rows.some((x) => x.status === "completed");
-    } catch (e) { return false; }
-  }
-
   // تبويب واحد بيرفع. عند كل رد بنعدّل العملية حسب معرّفها على أحدث نسخة من الطابور.
   async function flushQueue() {
     if (flushing) return;
@@ -235,6 +242,8 @@
       } else {
         await drainQueue();
       }
+    } catch (err) {
+      if (err.name !== "OfflineStorageError") throw err;
     } finally {
       flushing = false;
     }
@@ -247,6 +256,11 @@
     while (true) {
       const item = loadQueue().find((x) => !skipped.has(x.id));
       if (!item) break;
+      // إذا توقف النقل بعد حفظ الرفض، النسخة المرفوضة هي المعتمدة حتى يختار المستخدم.
+      if (loadFailed().some(x => x.id === item.id)) {
+        await finishItem(item.id);
+        continue;
+      }
       let res;
       try {
         res = await fetch(item.url, { method: item.method, headers: item.headers, body: item.body });
@@ -270,7 +284,7 @@
       if (!res.ok) {
         // مشكلة مؤقتة بالسيرفر: منستنى ومنعيد المحاولة لاحقًا
         if (res.status >= 500 || res.status === 408 || res.status === 429) {
-          console.error("olv-offline-queue: تعذّرت مزامنة عملية محفوظة محليًا (سيُعاد المحاولة لاحقًا)", item, res.status);
+          console.error("olv-offline-queue: تعذّرت مزامنة عملية محفوظة محليًا (سيُعاد المحاولة لاحقًا)", item.id, res.status);
           break;
         }
         // السيرفر رفض العملية نفسها (مثلًا خصم أكبر من المسموح، صنف انحذف): ما منحذفها بصمت ولا
@@ -278,10 +292,9 @@
         const text = await res.text().catch(() => "");
         let reason = text;
         try { const j = JSON.parse(text); reason = j.message || j.hint || text; } catch (e) { /* نص عادي */ }
-        // «حاسب الطاولة» انسدّدت قبل (الطلب الأول وصل للسيرفر فعليًا ثم انقطع الرد): هاي إعادة مكررة، مش ضياع.
-        // منتأكد من السيرفر إنه الحساب فعلًا منسدّد، وبهالحالة منعتبر العملية ناجحة وبتنشال من القائمة لحالها
-        const settled = await alreadySettledTab(item, reason);
-        await finishItem(item.id, settled ? null : {
+        // إغلاق الحساب على جهاز آخر ليس إثباتاً لتسديد هذه الدفعة.
+        // الخادم يؤكد الإعادة المطابقة برقم الدفعة نفسه، وأي رفض يظل للمراجعة.
+        await finishItem(item.id, {
           failed_at: new Date().toISOString(), status: res.status, reason: String(reason).slice(0, 300),
         });
         continue;
@@ -290,30 +303,57 @@
     }
   }
 
+  window.olvStaffSaleOnlineOnly = true;
+  window.olvPackagingOnlineOnly = true;
   window.olvOfflineFetch = offlineAwareFetch;
   window.olvMarkOffline = () => { lastNetFail = Date.now(); };
   window.olvMarkOnline = () => { lastNetFail = 0; };
   window.olvFlushOfflineQueue = flushQueue;
-  window.olvGetOfflineQueueCount = function () { return loadQueue().length; };
-  // العمليات اللي رفضها السيرفر بعد رجوع النت (بتعرضها connection-status.js)
-  window.olvGetOfflineFailed = loadFailed;
-  // إعادة محاولة: بترجع لآخر الصف وبتنرفع من جديد (بتنفع لو السبب انحل، مثلًا مدير وافق على الخصم)
-  window.olvRetryOfflineFailed = async function (id) {
-    await editQueue((list) => {
-      const failed = loadFailed();
-      const i = failed.findIndex((x) => x.id === id);
-      if (i < 0) return false;
-      const item = failed.splice(i, 1)[0];
-      ["failed_at", "status", "reason"].forEach((k) => delete item[k]);
-      saveFailed(failed);
-      list.push(item);
-    });
-    return flushQueue();
+  window.olvOfflineStorageError = () => storageError;
+  window.olvPendingTabPayments = () => {
+    const pending = [];
+    try {
+      const failed = new Set(loadFailed().map(x => x.id));
+      for (const item of loadQueue()) {
+        if (failed.has(item.id) || !/\/rpc\/settle_table_tab(?:_checked|_by_ref)?(?:[/?]|$)/.test(item.url)) continue;
+        const b = JSON.parse(item.body);
+        pending.push({ref:b.p_payment_ref, ids:[...(b.p_sale_ids || []), ...(b.p_client_refs || []).map(x => "local-" + x)]});
+      }
+      return pending;
+    } catch { return null; }
   };
-  window.olvDiscardOfflineFailed = function (id) {
-    saveFailed(loadFailed().filter((x) => x.id !== id));
+  window.olvGetOfflineQueueCount = () => {
+    try { return loadQueue().length; } catch { return null; }
+  };
+  window.olvGetOfflineFailed = () => {
+    try { return loadFailed(); } catch { return []; }
   };
 
+  // اكتب الوجهة أولًا. إذا انقطع الحفظ بين الخطوتين نعطي الأولوية لقائمة الرفض.
+  function resolveFailed(id, retry) {
+    return editQueue(list => {
+      const failed = loadFailed();
+      const item = failed.find(x => x.id === id);
+      if (!item) return false;
+      const next = list.filter(x => x.id !== id);
+      if (retry) {
+        ["failed_at", "status", "reason"].forEach(k => delete item[k]);
+        next.push(item);
+      }
+      if (retry || next.length !== list.length) writeList(QUEUE_KEY, next);
+      writeList(FAILED_KEY, failed.filter(x => x.id !== id));
+      notify(next.length);
+      return false;
+    });
+  }
+  window.olvRetryOfflineFailed = async function (id) {
+    await resolveFailed(id, true);
+    return flushQueue();
+  };
+  window.olvDiscardOfflineFailed = async id => resolveFailed(id, false);
   window.addEventListener("online", flushQueue);
-  window.dispatchEvent(new CustomEvent("olv-offline-queue-change", { detail: { count: loadQueue().length } }));
+  window.addEventListener("storage", e => {
+    if (e.key === QUEUE_KEY || e.key === FAILED_KEY) notify(window.olvGetOfflineQueueCount());
+  });
+  notify(window.olvGetOfflineQueueCount());
 })();

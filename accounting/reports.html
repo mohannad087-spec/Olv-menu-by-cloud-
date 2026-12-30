@@ -722,27 +722,15 @@
     // و schema-purchases.sql)
     let productCostById = new Map(); // product_id -> { cost, hasRecipe, complete }
     async function loadProductCosts() {
-      const [{ data: recipeRows, error: e1 }, { data: ingredients, error: e2 }] = await Promise.all([
-        window.supabaseClient.from("product_ingredients").select("product_id, ingredient_id, quantity"),
-        window.supabaseClient.from("ingredients").select("id, unit_price"),
+      const [{ data: recipeRows, error: e1 }, { data: ingredients, error: e2 }, { data: prods, error: e3 }, { data: sups, error: e4 }] = await Promise.all([
+        olvFetchAll(() => window.supabaseClient.from("product_ingredients").select("product_id, ingredient_id, quantity").order("id")),
+        olvFetchAll(() => window.supabaseClient.from("ingredients").select("id, name, unit_price").order("id")),
+        olvFetchAll(() => window.supabaseClient.from("products").select("*").order("id")),
+        olvFetchAll(() => window.supabaseClient.from("supplies").select("id, name, unit_price").order("id")),
       ]);
-      if (e1) throw e1;
-      if (e2) throw e2;
-      const priceById = new Map((ingredients || []).map((i) => [i.id, Number(i.unit_price || 0)]));
-      const map = new Map();
-      (recipeRows || []).forEach((r) => {
-        if (!map.has(r.product_id)) map.set(r.product_id, { cost: 0, hasRecipe: true, complete: true });
-        const entry = map.get(r.product_id);
-        const price = priceById.get(r.ingredient_id) || 0;
-        if (!(price > 0)) entry.complete = false; // مادة بدون سعر: التكلفة ناقصة
-        entry.cost += Number(r.quantity) * price;
-      });
-      // تكلفة يدوية من «بطاقة المادة» بتغلب على المحسوبة من الوصفة (العمود ممكن ما يكون مضاف بعد، فنتجاهل الخطأ)
-      try {
-        const { data: man, error: e3 } = await window.supabaseClient.from("products").select("id, cost_manual").gt("cost_manual", 0);
-        if (!e3) (man || []).forEach((m) => map.set(m.id, { cost: Number(m.cost_manual), hasRecipe: true, complete: true }));
-      } catch (_) { /* تجاهل */ }
-      productCostById = map;
+      if (e1 || e2 || e3 || e4) throw e1 || e2 || e3 || e4;
+      // نفس منطق التكلفة بكل الشاشات (finance-calc.js): وصفة + تغليف، والناقص complete=false
+      productCostById = olvProductCosts({ products: prods, lines: recipeRows, ingredients, supplies: sups });
     }
 
     // هامش الربح الفعلي لكل صنف بالفترة: الإيراد الحقيقي (سعر البيع وقت

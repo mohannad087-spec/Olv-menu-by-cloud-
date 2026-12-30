@@ -199,7 +199,7 @@
     $("ic-i2").innerHTML = olvIcon("warning");
     $("ic-i3").innerHTML = olvIcon("note");
 
-    let cups = [], ingredients = [], recipeByProduct = new Map(), products = [], addonById = new Map(), menuById = new Map(), menuCats = [], mode = "menu", menuOk = false;
+    let supplies = [], ingredients = [], recipeByProduct = new Map(), products = [], addonById = new Map(), menuById = new Map(), menuCats = [], mode = "menu", menuOk = false;
     const filt = { q: "", cat: "", diffOnly: false, showOff: false };
 
     // ---------- المصدر: وضع المزامنة ----------
@@ -259,9 +259,9 @@
         db.from("addons").select("id, price, is_active, is_size"),
         db.from("ingredients").select("id, name, unit, unit_price").order("name").limit(3000),
         db.from("product_ingredients").select("product_id, ingredient_id, quantity"),
-        db.from("supplies").select("id, name, unit_price").order("name").limit(2000),
+        db.from("supplies").select("id, name, unit, unit_price").order("name").limit(2000),
       ]);
-      cups = ((cR && cR.data) || []).filter((s) => /(كاس|كوب|أكواب|اكواب)/.test(s.name) && !/(غطا|حمالة|فلتر|طقم)/.test(s.name));
+      supplies = (cR && cR.data) || [];
       if (pR.error) throw pR.error;
       ingredients = iR.data || [];
       recipeByProduct = new Map();
@@ -283,18 +283,13 @@
 
     // ---------- تكلفة المادة ----------
     const ingById = (id) => ingredients.find((i) => i.id === id);
-    const cupById = (id) => cups.find((c) => c.id === id);
-    const cupCost = (id) => (id && Number((cupById(id) || {}).unit_price)) || 0;
+    const supplyById = (id) => supplies.find((c) => c.id === id);
     const linesCost = (lines) => r2(lines.reduce((t, l) => t + (Number(l.quantity) || 0) * (Number((ingById(l.ingredient_id) || {}).unit_price) || 0), 0));
     const SRC_TXT = { manual: "يدوي", recipe: "محسوب من الوصفة", ai: "اقتراح ذكاء" };
     // التكلفة الفعلية: اليدوية إذا انكتبت، وإلا المحسوبة من الوصفة
     function costOf(p) {
-      const man = Number(p.cost_manual);
-      if (man > 0) return { cost: r2(man), src: "manual" };
-      const lines = recipeByProduct.get(p.id) || [];
-      const c = r2(linesCost(lines) + cupCost(p.cup_supply_id));
-      if (lines.length && c > 0) return { cost: c, src: p.cost_source === "ai" ? "ai" : "recipe" };
-      return null;
+      const c = olvProductCosts({ products: [p], lines: recipeByProduct.get(p.id) || [], ingredients, supplies }).get(p.id);
+      return c && (c.cost > 0 || c.src === "manual") ? { cost: r2(c.cost), src: c.src, complete: c.complete } : null;
     }
 
     // ---------- الفروقات بين البطاقة والمنيو ----------
@@ -382,7 +377,7 @@
       const d = diffs(p);
       const meal = num(p.meal_price), dbl = num(p.double_meal_price), lg = largePrice(p), md = mediumPrice(p), hall = num(p.hall_price);
       const ci = costOf(p);
-      const costTag = ci && Number(p.price) > 0 ? `<span class="badge">تكلفة ${money(ci.cost)} · ربح ${Math.round((1 - ci.cost / Number(p.price)) * 100)}%</span>` : "";
+      const costTag = ci && Number(p.price) > 0 ? `<span class="badge">تكلفة ${money(ci.cost)}${ci.complete ? ` · ربح ${Math.round((1 - ci.cost / Number(p.price)) * 100)}%` : " · ناقصة"}</span>` : "";
       const img = p.image_url ? `<img loading="lazy" src="${esc(p.image_url)}" alt="">` : olvIcon("coffee");
       return `<button type="button" class="ic-card${p.is_active === false ? " off" : ""}" data-id="${p.id}">
         <span class="ic-thumb">${img}</span>
@@ -459,7 +454,7 @@
       const form = bd.querySelector("#ic-form");
       const snap = () => [...form.elements].map((x) => x.type === "checkbox" ? x.checked : x.value).join("\u0001");
       const start = snap();
-      const askClose = () => { if (!editable || (snap() === start && !(typeof cost !== "undefined" && (cost.dirty || cost.cupDirty))) || confirm("في تعديلات ما انحفظت. بدك تسكّر بدون حفظ؟")) close(); };
+      const askClose = () => { if (!editable || (snap() === start && !(typeof cost !== "undefined" && (cost.dirty || cost.cupDirty || cost.cupQtyDirty || cost.packDirty))) || confirm("في تعديلات ما انحفظت. بدك تسكّر بدون حفظ؟")) close(); };
       const onKey = (e) => { if (e.key === "Escape") askClose(); };
       document.addEventListener("keydown", onKey);
       bd.querySelector("#f-close").onclick = askClose;
@@ -493,14 +488,20 @@
 
       // ----- قسم التكلفة (داخل البطاقة): مكوّنات الصنف × آخر سعر شراء، أو تكلفة يدوية، أو اقتراح ذكاء -----
       const cost = { lines: (p && recipeByProduct.get(p.id) || []).map((l) => ({ ingredient_id: l.ingredient_id, quantity: Number(l.quantity), unsure: false })),
-        cup: (p && p.cup_supply_id) || "", cupDirty: false, dirty: false, ai: !!(p && p.cost_source === "ai" && !(Number(p.cost_manual) > 0)), manual: p && Number(p.cost_manual) > 0 ? String(p.cost_manual) : "", aiInfo: null };
+        cup: (p && p.cup_supply_id) || "", cupDirty: false,
+        cupQty: p && p.supply_qty != null ? Number(p.supply_qty) : 1, cupQtyDirty: false, hasPack: !p || p.cost_manual_has_pack !== false, packDirty: false, dirty: false, ai: !!(p && p.cost_source === "ai" && !(Number(p.cost_manual) > 0)), manual: p && Number(p.cost_manual) > 0 ? String(p.cost_manual) : "", aiInfo: null };
       const costBox = bd.querySelector("#ic-cost");
       const curPrice = () => Number(bd.querySelector("#f-price").value) || (p ? Number(p.price) : 0);
       const ingOpts = (sel) => ingredients.map((i) => `<option value="${esc(i.id)}"${i.id === sel ? " selected" : ""}>${esc(i.name)} (${esc(i.unit)})</option>`).join("");
       function paintResult() {
         const man = Number(cost.manual) > 0 ? Number(cost.manual) : null;
-        const calc = cost.lines.length ? r2(linesCost(cost.lines) + cupCost(cost.cup)) : null;
-        const eff = man != null ? man : calc;
+        const draft = { id: "draft", cup_supply_id: cost.cup, supply_qty: cost.cupQty, cost_manual_has_pack: cost.hasPack, cost_source: cost.ai ? "ai" : "recipe" };
+        const draftLines = cost.lines.map((l) => ({ product_id: "draft", ingredient_id: l.ingredient_id, quantity: l.quantity }));
+        const run = (extra) => olvProductCosts({ products: [{ ...draft, ...extra }], lines: draftLines, ingredients, supplies }).get("draft");
+        const computed = cost.lines.length ? run({}) : null;
+        const calc = computed ? r2(computed.cost) : null;
+        const effective = man != null ? run({ cost_manual: man }) : computed;
+        const eff = effective ? r2(effective.cost) : null;
         const src = man != null ? "manual" : (calc ? (cost.ai ? "ai" : "recipe") : null);
         const price = curPrice();
         const profit = eff != null ? price - eff : null;
@@ -510,27 +511,37 @@
           <div class="${profit != null && profit < 0 ? "bad" : ""}"><span>الربح</span><b>${profit != null ? money(profit) : "—"}</b></div>
           <div class="${pct != null && pct < 0 ? "bad" : ""}"><span>هامش الربح</span><b>${pct != null ? pct + "%" : "—"}</b></div>`;
         costBox.querySelector("[data-calc]").textContent = calc != null ? money(calc) : "—";
+        const warn = costBox.querySelector("[data-missing]");
+        warn.textContent = effective && !effective.complete ? `تكلفة ناقصة، بدون سعر شراء: ${effective.missing.join("، ")}. الربح الظاهر أعلى من الحقيقي.` : "";
+        const sel = supplyById(cost.cup);
+        if (sel && !(Number(sel.unit_price)>0))
+          warn.textContent = "التغليف بدون سعر. كل عملية بيع تخصم " + cost.cupQty + " " + sel.unit + " من " + sel.name + " لكل صنف. راجع وحدة المخزون والتكلفة قبل اعتماد الربح.";
+        costBox.querySelector("[data-supq]").hidden = !cost.cup;
+        costBox.querySelector("[data-pack]").hidden = !(cost.cup && man != null);
+        costBox.querySelector("[data-supunit]").textContent = sel ? sel.unit || "" : "";
         costBox.querySelectorAll(".ic-cl").forEach((row, i) => { const l = cost.lines[i]; const u = Number((ingById(l.ingredient_id) || {}).unit_price) || 0; row.querySelector(".lc").textContent = u > 0 ? money(l.quantity * u) : "بدون سعر"; });
       }
       function paintCost() {
         const dis2 = editable ? "" : " disabled";
-        const missing = cost.lines.filter((l) => !(Number((ingById(l.ingredient_id) || {}).unit_price) > 0)).length;
         costBox.innerHTML = `<h3>${olvIcon("wallet")} التكلفة والهامش ${cost.ai ? `<span class="badge src">اقتراح ذكاء</span>` : ""}</h3>
           <div class="hint">التكلفة = كمية كل مادة × آخر سعر شراء لها. ممكن تعدّل أي رقم، أو تكتب تكلفة يدوية (بتغلب على المحسوبة).</div>
           ${cost.aiInfo ? `<div class="ic-note">${olvIcon("star")} اقتراح الذكاء الاصطناعي (${esc(cost.aiInfo.conf)}): راجع الكميات، ما بينحفظ شي إلا لما تضغط «احفظ».${cost.aiInfo.note ? " " + esc(cost.aiInfo.note) : ""}${cost.aiInfo.missing.length ? `<br>مواد ناقصة بالمخزون: ${cost.aiInfo.missing.map(esc).join("، ")}` : ""}</div>` : ""}
-          <div class="field" style="margin:0 0 10px"><label for="f-cup">الكاسة (بتنقص كاسة من المستلزمات مع كل وحدة مباعة)</label>
-            <select id="f-cup"${dis2}><option value="">بدون كاسة</option>${cups.map((c) => `<option value="${esc(c.id)}"${c.id === cost.cup ? " selected" : ""}>${esc(c.name)}</option>`).join("")}</select></div>
+          <div class="field" style="margin:0 0 10px"><label for="f-cup">كاسة أو تغليف (بينخصم من المستلزمات مع كل وحدة مباعة)</label>
+            <select id="f-cup"${dis2}><option value="">بدون</option>${supplies.map((c) => `<option value="${esc(c.id)}"${c.id === cost.cup ? " selected" : ""}>${esc(c.name)} · ${esc(c.unit)}</option>`).join("")}</select></div>
+          <div class="field" style="margin:0 0 10px" data-supq><label for="f-cupq">كم بينخصم مع الوحدة (<span data-supunit></span>)</label>
+            <input id="f-cupq" type="number" inputmode="decimal" step="0.001" min="0.001" value="${esc(cost.cupQty)}"${dis2}></div>
           <div id="ic-lines">${cost.lines.map((l, i) => `<div class="ic-cl${l.unsure ? " unsure" : ""}" data-i="${i}">
             <select data-f="ing" aria-label="المادة"${dis2}>${ingOpts(l.ingredient_id)}</select>
             <input data-f="qty" type="number" inputmode="decimal" step="0.001" min="0" value="${esc(l.quantity)}" aria-label="الكمية"${dis2}>
             <span class="lc"></span>
             ${editable ? `<button type="button" class="x" data-f="del" aria-label="احذف السطر">×</button>` : "<span></span>"}</div>`).join("") || `<div class="hint">ما في مكوّنات لهالصنف بعد.</div>`}</div>
-          ${missing ? `<div class="hint">${missing} مادة بدون سعر شراء، فتكلفتها محسوبة صفر لحد ما تنسجل فاتورة.</div>` : ""}
+          <div class="hint" data-missing style="color:var(--danger, #c0392b)"></div>
           <div class="ic-cacts">${editable ? `<button class="btn small" type="button" id="c-add">${olvIcon("plus")} أضف مكوّن</button>
             <button class="btn small" type="button" id="c-ai"${p ? "" : " disabled title=\"احفظ البطاقة أول مرة بعدين استعمل الذكاء\""}>${olvIcon("star")} احسب بالذكاء</button>` : ""}
             <span class="hint" style="margin:0;align-self:center">المحسوبة من المكوّنات: <b data-calc>—</b></span></div>
           <div class="field" style="margin:10px 0 0"><label for="f-costm">تكلفة يدوية (اختياري، بتغلب على المحسوبة)</label>
             <input id="f-costm" type="number" inputmode="decimal" step="0.01" min="0" value="${esc(cost.manual)}" placeholder="بدون"${dis2}></div>
+          <label class="hint" data-pack style="display:flex;gap:8px;align-items:center;margin:8px 0 0"><input id="f-pack" type="checkbox"${cost.hasPack ? " checked" : ""}${dis2}> التكلفة اليدوية شاملة الكاسة/التغليف</label>
           <div class="ic-cres"></div>`;
         paintResult();
       }
@@ -539,9 +550,11 @@
         const row = e.target.closest(".ic-cl");
         if (row) { const l = cost.lines[Number(row.dataset.i)]; if (e.target.dataset.f === "qty") l.quantity = Number(e.target.value) || 0; l.unsure = false; row.classList.remove("unsure"); cost.dirty = true; paintResult(); }
         else if (e.target.id === "f-costm") { cost.manual = e.target.value; paintResult(); }
+        else if (e.target.id === "f-cupq") { cost.cupQty = Number(e.target.value) || 0; cost.cupQtyDirty = true; paintResult(); }
       });
       costBox.addEventListener("change", (e) => {
-        if (e.target.id === "f-cup") { cost.cup = e.target.value; cost.cupDirty = true; paintResult(); return; }
+        if (e.target.id === "f-cup") { cost.cup = e.target.value; cost.cupDirty = true; cost.cupQty = 1; costBox.querySelector("#f-cupq").value = "1"; paintResult(); return; }
+        if (e.target.id === "f-pack") { cost.hasPack = e.target.checked; cost.packDirty = true; paintResult(); return; }
         const row = e.target.closest(".ic-cl");
         if (row && e.target.dataset.f === "ing") { const l = cost.lines[Number(row.dataset.i)]; l.ingredient_id = e.target.value; l.unsure = false; cost.dirty = true; paintResult(); }
       });
@@ -591,10 +604,10 @@
           }, () => {
             // الصنف انحفظ فعلياً: سكّر النافذة وأكّد فوراً، والباقي (إضافات/تكلفة/مزامنة المنيو) بيكمل بالخلفية
             stored = true; close();
-            olvToast("انحفظ الصنف، عم نكمّل المزامنة...", { icon: "check" });
+            olvToast("عم نكمّل حفظ تفاصيل البطاقة...", { icon: "check" });
           });
         } catch (err) {
-          if (stored) { olvToast("انحفظ الصنف بس في خطوة ما كملت: " + (err.message || err), { type: "danger", icon: "warning", ms: 9000 }); load().catch(() => {}); return; }
+          if (stored) { olvToast("انحفظت بيانات أساسية فقط. راجع البطاقة. " + (err.message || err), { type: "danger", icon: "warning", ms: 9000 }); load().catch(() => {}); return; }
           olvShowError(errBox, err);
           errBox.scrollIntoView({ block: "nearest" });
           btn.disabled = false;
@@ -605,6 +618,9 @@
 
     // ---------- الحفظ ----------
     async function saveCard(p, f, onStored) {
+      const packChange = f.cost && (f.cost.cupDirty || (f.cost.cup && f.cost.cupQtyDirty));
+      if (packChange && (!navigator.onLine || (window.olvOfflineFetch && !window.olvPackagingOnlineOnly)))
+        throw new Error("حفظ التغليف يحتاج اتصالاً وتحديث الصفحة قبل المحاولة");
       errBox.style.display = "none";
       if (!f.name) throw new Error("اكتب اسم الصنف");
       const stock = p && isStock(p);
@@ -643,7 +659,6 @@
       if (p) {
         const { error } = await db.from("products").update(row).eq("id", id);
         if (error) throw new Error(/flavors/.test(error.message || "") ? "لازم تشغّل ملف accounting/schema-item-flavors.sql بـ Supabase مرة وحدة قبل ما تنحفظ النكهات" : error.message);
-        if (onStored) onStored();
       } else {
         // بطاقة جديدة بنفس اسم صنف موجود = تكرار بالمنيو ونقطة البيع، فبنوقف ومنطلب تعديل الموجودة
         const key = (t) => String(t || "").replace(/\s+/g, "").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").toLowerCase();
@@ -656,7 +671,10 @@
         id = data.id; p = { id, external_id: data.external_id };
         products.push({ ...row, id, external_id: data.external_id }); // لو فشلت خطوة بعدها وضغط المستخدم حفظ ثاني، فحص التكرار بالاسم بيلقاها
         if (onStored) onStored();
+        onStored = null; // A new product already exists; never retry its insert.
       }
+      if (packChange) await savePackaging(id,p,f.cost);
+      if (onStored) onStored();
       if (!stock) {
         // الوسط والكبير: إضافة خاصة بالصنف سعرها = الفرق عن الصغير (نفس طريقة المزامنة)، والسيرفر (record_sale) بيحسب السعر منها
         for (const [size, val, field, label, prefix] of [["large", large, "large_addon_id", "كبير", "size:"], ["medium", medium, "medium_addon_id", "وسط", "sizem:"]]) {
@@ -690,11 +708,26 @@
     }
 
     // حفظ التكلفة: المكوّنات (الوصفة) + التكلفة اليدوية + مصدر الرقم. ما بنلمس شي إذا ما تغيّر
+    async function savePackaging(id,p,c) {
+      const target = c.cup ? supplyById(c.cup) : null;
+      const qty = c.cup ? Number(c.cupQty) : 1;
+      if (c.cup && !target) throw new Error("مستلزم التغليف غير موجود، حدّث البطاقة");
+      if (!Number.isFinite(qty) || qty <= 0 || Number(qty.toFixed(3)) !== qty)
+        throw new Error("كمية التغليف لازم تكون موجبة وبثلاث منازل عشرية كحد أقصى");
+      const {data,error} = await db.rpc("save_product_packaging_checked", {
+        p_product:id,p_expected_supply:p?.cup_supply_id ?? null,p_expected_qty:Number(p?.supply_qty ?? 1),
+        p_supply:c.cup || null,p_qty:qty,p_unit:target?.unit ?? null
+      });
+      if (error?.code === "PGRST202") throw new Error("يلزم تفعيل حفظ التغليف والكمية معاً قبل التعديل");
+      if (error) throw error;
+      if (data !== id) throw new Error("ما وصل تأكيد حفظ التغليف. حدّث البطاقة قبل إعادة المحاولة");
+    }
     async function saveCost(id, p, c) {
       const man = Number(c.manual) > 0 ? r2(c.manual) : null;
       const lines = c.lines.filter((l) => l.ingredient_id && Number(l.quantity) > 0);
       if (c.lines.some((l) => !(Number(l.quantity) > 0))) throw new Error("في مكوّن بدون كمية، اكتب الكمية أو احذف السطر");
       if (new Set(lines.map((l) => l.ingredient_id)).size !== lines.length) throw new Error("نفس المادة مكررة بالمكوّنات");
+      if (c.cup && !(c.cupQty > 0)) throw new Error("كمية خصم التغليف لازم تكون أكبر من صفر");
       const source = man != null ? "manual" : lines.length ? (c.ai ? "ai" : "recipe") : null;
       const oldMan = p && Number(p.cost_manual) > 0 ? r2(p.cost_manual) : null;
       if (c.dirty) {
@@ -703,9 +736,9 @@
         if (old.length) { const { error } = await db.from("product_ingredients").delete().eq("product_id", id).in("ingredient_id", old); if (error) throw error; }
         if (lines.length) { const { error } = await db.from("product_ingredients").upsert(lines.map((l) => ({ product_id: id, ingredient_id: l.ingredient_id, quantity: l.quantity })), { onConflict: "product_id,ingredient_id" }); if (error) throw error; }
       }
-      if (c.cupDirty) {
-        const { error } = await db.from("products").update({ cup_supply_id: c.cup || null }).eq("id", id);
-        if (error) throw new Error(/cup_supply_id/.test(error.message || "") ? "لازم تشغّل ملف accounting/schema-product-cup.sql بـ Supabase مرة وحدة قبل ما تنحفظ الكاسة" : error.message);
+      if (c.packDirty) {
+        const { error } = await db.from("products").update({ cost_manual_has_pack: c.hasPack }).eq("id", id);
+        if (error) throw error;
       }
       if (c.dirty || man !== oldMan || (p && (p.cost_source || null) !== source)) {
         const { error } = await db.from("products").update({ cost_manual: man, cost_source: source }).eq("id", id);

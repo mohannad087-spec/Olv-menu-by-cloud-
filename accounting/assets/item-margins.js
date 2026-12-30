@@ -23,17 +23,19 @@
   async function olvLoadItemMargins() {
     const db = window.supabaseClient;
     const since = new Date(Date.now() - OLV_RISE_DAYS * 864e5).toISOString().slice(0, 10);
-    const [p, r, i, b] = await Promise.all([
-      db.from("products").select("id, name, price, is_active"),
+    const [p, r, i, b, sp] = await Promise.all([
+      db.from("products").select("*"),
       db.from("product_ingredients").select("product_id, ingredient_id, quantity"),
       db.from("ingredients").select("id, name, unit, unit_price"),
       db.from("purchases_active").select("ingredient_id, unit_price, purchase_date, created_at")
         .not("ingredient_id", "is", null).gte("purchase_date", since)
         .order("purchase_date", { ascending: false }).order("created_at", { ascending: false }).limit(2000),
+      db.from("supplies").select("id, name, unit_price"),
     ]);
     if (p.error) throw p.error;
     if (r.error) throw r.error;
     if (i.error) throw i.error;
+    if (sp.error) throw sp.error;
     const ing = new Map((i.data || []).map((x) => [x.id, x]));
 
     // غلاء: آخر سعر شراء مقابل آخر سعر قبله (فاتورة أقدم بسعر مختلف)
@@ -60,21 +62,21 @@
       byProduct.get(x.product_id).push(x);
     });
 
+    // نفس منطق التكلفة بكل الشاشات (finance-calc.js): اليدوية بتغلب، والمحسوبة = وصفة + تغليف
+    const costs = olvProductCosts({ products: p.data, lines: r.data, ingredients: i.data, supplies: sp.data });
     const items = [];
     (p.data || []).forEach((prod) => {
       if (prod.is_active === false || !byProduct.has(prod.id)) return;
-      let cost = 0, oldCost = 0;
-      const missing = [], rose = [];
+      const info = costs.get(prod.id);
+      const cost = info ? info.cost : 0, missing = info ? info.missing : [];
+      let diff = 0; // فرق الغلاء (للمحسوبة من الوصفة بس)
+      const rose = [];
       byProduct.get(prod.id).forEach((line) => {
         const m = ing.get(line.ingredient_id);
         if (!m) return;
         const q = Number(line.quantity) || 0;
-        const unit = Number(m.unit_price) || 0;
-        if (!(unit > 0)) missing.push(m.name);
-        cost += q * unit;
         const rise = rises.get(line.ingredient_id);
-        if (rise) { rose.push({ name: m.name, pct: rise.pct }); oldCost += q * rise.from; }
-        else oldCost += q * unit;
+        if (rise && info && info.src !== "manual") { rose.push({ name: m.name, pct: rise.pct }); diff += q * ((Number(m.unit_price) || 0) - rise.from); }
       });
       const price = Number(prod.price) || 0;
       const costPct = price > 0 ? Math.round(cost / price * 100) : null;
@@ -84,7 +86,7 @@
       else if (costPct > OLV_MARGIN_LOW) level = "low";
       items.push({
         id: prod.id, name: prod.name, price, cost, profit: price - cost, costPct, level, missing, rose,
-        oldCost: rose.length ? oldCost : null, suggest: level === "low" || level === "loss" ? olvSuggestPrice(cost) : null,
+        oldCost: rose.length ? cost - diff : null, suggest: level === "low" || level === "loss" ? olvSuggestPrice(cost) : null,
       });
     });
 

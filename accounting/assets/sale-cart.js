@@ -6,14 +6,39 @@ const OlvCart = (function () {
   // فإذا الطلب وصل للسيرفر والرد ضاع (انقطاع نت) وانعاد إرساله، ما بيتسجّل البيع مرتين.
   // بيتجدد مع أي تغيير بالسلة.
   let saleRef = null;
-  let refSupported = true; // بيصير false إذا السيرفر لسا ما فيه schema-sale-idempotency.sql
-  const touch = () => { saleRef = null; };
+  let lastRequest = null;
+  let sending = false;
+  function referenceFor(operation, args) {
+    const signature = JSON.stringify([operation,args]);
+    if (!saleRef || lastRequest !== signature) saleRef = newRef();
+    lastRequest = signature;
+    return saleRef;
+  }
+  function singleFlight(send) {
+    return async options => {
+      if (sending) throw new Error("الإرسال قيد التنفيذ، انتظر الرد");
+      sending = true;
+      try { return await send(options); }
+      finally { sending = false; }
+    };
+  }
+  function finish(sent) {
+    items = items.filter(item => {
+      if (!sent.has(item)) return true;
+      const extra = item.qty - sent.get(item);
+      if (extra <= 0) return false;
+      item.qty = extra;
+      return true;
+    });
+    touch();
+  }
+  const touch = () => { saleRef = null; lastRequest = null; };
   // نوع الطلب الحالي: صنف إله hall_price بينباع بهالسعر لطلبات «صالة» فقط (السفري/التوصيل بالسعر العادي).
   // السيرفر (record_sale) بيطبّق نفس القاعدة، فهاد بس عشان السلة تعرض المجموع الصح.
   let mode = null;
   const HALL = "صالة";
   const unit = (item) => (mode === HALL && Number(item.hallPrice) > 0 ? Number(item.hallPrice) : item.unitBase);
-  function setMode(t) { touch(); mode = t || null; }
+  function setMode(t) { mode = t || null; }
   const newRef = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID()
     : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16)));
 
@@ -78,7 +103,7 @@ const OlvCart = (function () {
     return items.reduce((s, item) => s + lineTotal(item), 0);
   }
 
-  async function checkout({ paymentMethod, entryDate, extraNotes, orderType, cashReceived, changeDue, tableNumber, customerPhone, customerName, discountAmount, deliveryFee }) {
+  async function checkout({ paymentMethod, entryDate, extraNotes, orderType, cashReceived, changeDue, tableNumber, customerPhone, customerName, discountAmount, deliveryFee, staffCharge }) {
     if (!items.length) throw new Error("السلة فاضية");
     setMode(orderType);
     const subtotal = total();
@@ -105,7 +130,6 @@ const OlvCart = (function () {
       note: item.note || null,
     }));
 
-    if (!saleRef) saleRef = newRef();
     const args = {
       p_entry_date: entryDate,
       p_cash: paymentMethod === "cash" ? grand : 0,
@@ -121,16 +145,24 @@ const OlvCart = (function () {
       p_customer_name: customerName ?? null,
     };
     const queuedBefore = window.olvGetOfflineQueueCount ? window.olvGetOfflineQueueCount() : 0;
-    const ref = saleRef;
-    const sentItems = items.slice();
-    let { data, error } = await window.supabaseClient.rpc("record_sale", refSupported ? { ...args, p_client_ref: saleRef } : args);
-    if (error && refSupported && (error.code === "PGRST202" || /p_client_ref/.test(error.message || ""))) {
-      refSupported = false;
-      ({ data, error } = await window.supabaseClient.rpc("record_sale", args));
+    const staff = paymentMethod === "staff";
+    const operation = staff ? "record_staff_sale_checked" : "record_sale";
+    if (staff) {
+      if (!staffCharge?.id || !(staffCharge.amount > 0)) throw new Error("اختار الموظف");
+      if (discount > 0) throw new Error("ألغِ الخصم الإضافي أولاً، خصم الموظف محسوب تلقائياً");
+      for (const key of ["p_cash","p_card","p_delivery","p_cash_received","p_change_due"]) delete args[key];
+      Object.assign(args, {p_profile_id:staffCharge.id,p_amount:staffCharge.amount,p_note:staffCharge.note,p_fee:fee});
     }
+    const ref = referenceFor(operation, args);
+    const sent = new Map(items.map(item => [item, item.qty]));
+    const sentItems = items.map(item => ({...item, frozenUnit:unit(item), addons:item.addons.map(a=>({...a}))}));
+    const {data,error} = await window.supabaseClient.rpc(operation, { ...args, p_client_ref: ref });
+    // لا نعيد إرسال بيع بدون مرجع حتى لو رفض الخادم التوقيع الجديد.
+    if (staff && error?.code === "PGRST202") throw new Error("يلزم تفعيل حفظ البيع والذمة معاً قبل استخدام حساب الموظف");
     if (error) throw error;
+    if (staff && !data) throw new Error("ما وصل تأكيد البيع والذمة، أعد المحاولة بنفس السلة والموظف");
     // النت مقطوع والبيع انحفظ بطابور الكاشير: منبعت نسخة لكمبيوتر المحل حتى توصل للمطبخ والبارات هلق
-    const queued = !!(window.olvGetOfflineQueueCount && window.olvGetOfflineQueueCount() > queuedBefore);
+    const queued = !staff && !!(window.olvGetOfflineQueueCount && window.olvGetOfflineQueueCount() > queuedBefore);
     lastOffline = { queued, sentToKitchen: false, orderNo: null };
     if (queued && window.OlvLocal && window.OlvLocal.enabled) {
       try {
@@ -148,7 +180,7 @@ const OlvCart = (function () {
             items: sentItems.map((item) => ({
               product_name: item.name,
               qty: item.qty,
-              unit_price: unit(item),
+              unit_price: item.frozenUnit,
               addons_total: item.addons.reduce((s, a) => s + a.price, 0),
               addons_summary: item.addons.length ? item.addons.map((a) => a.name).join("، ") : null,
               note: item.note || null,
@@ -169,7 +201,7 @@ const OlvCart = (function () {
         console.error("olv-local: الطلب ما وصل لكمبيوتر المحل", e);
       }
     }
-    clear();
+    finish(sent);
     return data;
   }
 
@@ -189,20 +221,20 @@ const OlvCart = (function () {
       addon_ids: item.addons.map((a) => a.id),
       note: item.note || null,
     }));
-    if (!saleRef) saleRef = newRef();
-    const ref = saleRef;
-    const sentItems = items.slice();
+    const sent = new Map(items.map(item => [item, item.qty]));
+    const sentItems = items.map(item => ({...item, frozenUnit:unit(item), addons:item.addons.map(a=>({...a}))}));
     const queuedBefore = window.olvGetOfflineQueueCount ? window.olvGetOfflineQueueCount() : 0;
-    const { data, error } = await window.supabaseClient.rpc("place_table_order", {
+    const args = {
       p_entry_date: entryDate,
       p_total: grand,
       p_notes: null,
       p_items: rpcItems,
-      p_client_ref: saleRef,
       p_table_number: tableNumber,
       p_customer_phone: customerPhone ?? null,
       p_customer_name: customerName ?? null,
-    });
+    };
+    const ref = referenceFor("place_table_order", args);
+    const {data,error} = await window.supabaseClient.rpc("place_table_order", {...args,p_client_ref:ref});
     if (error) throw error;
     // النت مقطوع: الطلب انحفظ بطابور الكاشير وبيوصل للحساب لما يرجع النت. منبعته لكمبيوتر المحل حتى يوصل
     // لشاشات المطبخ والبار وينطبع هلق (تذاكر الأقسام بس، الفاتورة بتنطبع عند «حاسب الطاولة»)
@@ -222,7 +254,7 @@ const OlvCart = (function () {
             items: sentItems.map((item) => ({
               product_name: item.name,
               qty: item.qty,
-              unit_price: unit(item),
+              unit_price: item.frozenUnit,
               addons_total: item.addons.reduce((s, a) => s + a.price, 0),
               addons_summary: item.addons.length ? item.addons.map((a) => a.name).join("، ") : null,
               note: item.note || null,
@@ -243,8 +275,8 @@ const OlvCart = (function () {
         console.error("olv-local: الطلب ما وصل لكمبيوتر المحل", e);
       }
     }
-    clear();
+    finish(sent);
     return data;
   }
-  return { sendToTab, setMode, unitPrice: unit, add, removeAt, updateAt, incrementQtyAt, clear, all, restore, lineTotal, total, checkout, lastOffline: () => lastOffline };
+  return { atomicStaffSale:true, sendToTab:singleFlight(sendToTab), setMode, unitPrice: unit, add, removeAt, updateAt, incrementQtyAt, clear, all, restore, lineTotal, total, checkout:singleFlight(checkout), lastOffline: () => lastOffline };
 })();

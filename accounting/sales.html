@@ -1298,12 +1298,18 @@
           if (!(price >= 0) || pr.trim() === "") { alert("سعر غير صالح"); return; }
           const reason = askReason("سبب التعديل (إلزامي، 3 أحرف على الأقل):");
           if (!reason) return;
+          // بنبعت بس اللي تغيّر: تعديل الكمية ما بيرجّع سعر قديم شايفه هالجهاز
+          const newQty = qty !== Number(it.qty) ? qty : null, newPrice = price !== Number(it.unit_price) ? price : null;
+          if (newQty === null && newPrice === null) { alert("ما في أي تغيير"); return; }
           btn.disabled = true;
-          const { error } = await window.supabaseClient.rpc("edit_sale_item", { p_sale_item_id: it.id, p_new_qty: qty, p_new_unit_price: price, p_reason: reason,
-            p_expected_qty: Number(it.qty), p_client_ref: crypto.randomUUID ? crypto.randomUUID() : null });
+          const { data, error } = await window.supabaseClient.rpc("edit_sale_item", { p_sale_item_id: it.id, p_new_qty: newQty, p_new_unit_price: newPrice, p_reason: reason,
+            p_expected_qty: Number(it.qty), p_client_ref: crypto.randomUUID ? crypto.randomUUID() : null,
+            ...(it.version != null ? { p_expected_version: it.version } : {}) });
           if (error) { olvShowError(errBox, error); btn.disabled = false; return; }
           delete editCache[r.id];
-          olvToast("انعدّل الصنف وتعدّل المخزون والإجمالي", { type: "info" });
+          // بدون رد من السيرفر = العملية بالطابور لسا
+          if (data && data.ok) olvToast("انعدّل الصنف وتعدّل المخزون والإجمالي", { type: "info" });
+          else olvToast("النت مقطوع: التعديل محفوظ على هالجهاز ولسا ما تأكّد. بيترفض لو الصنف تغيّر من جهاز ثاني", { type: "warn", ms: 8000 });
           await load();
         });
       });
