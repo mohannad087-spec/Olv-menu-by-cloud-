@@ -61,3 +61,55 @@ test('offline return, cancellation and options never queue',async()=>{
   await assert.rejects(window.olvOfflineFetch('/rest/v1/rpc/'+name,{method:'POST',body:'{}'}),/Failed to fetch/);
  assert.equal(window.olvGetOfflineQueueCount(),0);
 });
+test('discounted mixed-tax invoice credits exact final cent across partial returns',{skip:!BIN},()=>{
+ const pg=startPg();
+ try{
+  const d=pg.db(2),invoice=randomUUID(),vendor='00000000-0000-4000-8000-0000000000f1';
+  d.admin(read('schema-linked-returns.sql'));
+  d.admin(`insert into purchase_invoices(id,supplier_id,total_amount,payment_type,discount_amount,subtotal_amount,tax_amount)
+    values('${invoice}','${vendor}',12.10,'credit',1.2,12,1.30);
+    insert into purchases(invoice_id,supplier_id,item_name,ingredient_id,unit,quantity,unit_price,list_price,line_tax_rate)
+    values('${invoice}','${vendor}','A','00000000-0000-4000-8000-000000000201','كيلوغرام',3,2.7,3,16),
+    ('${invoice}','${vendor}','B','00000000-0000-4000-8000-000000000202','قطعة',3,0.9,1,0)`);
+  const options=()=>JSON.parse(d.run(`select coalesce(jsonb_agg(o order by label),'null'::jsonb) from vendor_return_options('${vendor}') o`));
+  const post=rows=>d.run(`select record_linked_return('${randomUUID()}','${vendor}',current_date,'test','${JSON.stringify(rows)}',null)`);
+  const [a,b]=options();
+  assert.throws(()=>post([{...a,qty:1},{...b,qty:4}]));
+  assert.deepEqual(options(),[a,b]);
+  post([{...a,qty:0.333}]);
+  post(options().map(o=>({...o,qty:o.remaining})));
+  assert.equal(options(),null);
+  assert.equal(Number(d.admin("select sum(amount) from supplier_transactions where type='credit'")),12.10);
+ }finally{pg.stop()}
+});
+import {execFileSync} from 'node:child_process';
+import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+test('Chrome submits original line and shows remaining quantity',{skip:!process.env.GITHUB_ACTIONS&&!process.env.CHROME_BIN},()=>{
+ const dir=mkdtempSync(join(tmpdir(),'return-ui-'));
+ try{
+ const html=read('suppliers.html'),src=html.slice(html.indexOf('$("return-btn").addEventListener'),html.indexOf('$("invoice-form").addEventListener'));
+ const file=join(dir,'test.html');
+ writeFileSync(file,`<!doctype html><meta charset=utf-8><button id="return-btn">open</button><script>
+ const $=id=>document.getElementById(id),selectedSupplier='vendor',olvToday=()=>'2026-01-01',olvEsc=String,olvFormatMoney=String;
+ let sent;
+ const chain={order(){return this},range(){return {data:[{line_id:'original-line',doc:'100',label:'sample',day:'2026-01-01',remaining:2,unit:'box',credit_left:6,item:'item'}]}}};
+ const sb=()=>({rpc(name,args){if(name==='vendor_return_options')return chain;sent=args;return {data:'receipt'}}});
+ const olvToast=()=>{},loadTransactions=async()=>{},loadSuppliers=async()=>{};
+ ${src}
+ $('return-btn').click();
+ setTimeout(()=>{
+ const qty=document.querySelector('.rt-q');
+ if(qty.max!=='2')return;
+ $('rt-reason').value='fixture';qty.value='3';$('rt-save').click();
+ if(sent||!$('rt-err').textContent)return;
+ qty.value='1';$('rt-save').click();
+ if(sent.p_lines[0].line_id==='original-line'&&sent.p_lines[0].qty===1&&sent.p_amount===null)
+ document.body.textContent='PASS-RETURNS';
+ },50);</script>`);
+ const result=execFileSync(process.env.CHROME_BIN||'google-chrome',['--headless','--disable-gpu','--disable-background-networking','--user-data-dir='+join(dir,'profile'),'--virtual-time-budget=1500','--dump-dom',pathToFileURL(file).href],{encoding:'utf8',timeout:30000,stdio:['ignore','pipe','pipe']});
+ assert.ok(result.includes('<body>PASS-RETURNS</body>'),result.slice(-350));
+ }finally{rmSync(dir,{recursive:true,force:true})}
+});
