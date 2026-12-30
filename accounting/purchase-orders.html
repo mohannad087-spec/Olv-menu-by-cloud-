@@ -863,7 +863,7 @@
     // ---------- السجل ----------
     async function loadHistory() {
       const { data, error } = await window.supabaseClient.from("purchase_orders")
-        .select("id, supplier_id, supplier_name, status, est_total, notes, created_at, purchase_order_lines(id)")
+        .select("id, supplier_id, supplier_name, status, partial_receipt, est_total, notes, created_at, purchase_order_lines(id)")
         .order("created_at", { ascending: false }).limit(30);
       if (error) throw error;
       const box = $("po-history");
@@ -872,13 +872,13 @@
         <div class="po-h${o.status === "received" || o.status === "cancelled" ? " done" : ""}">
           <div class="po-h-top">
             <div><b>${olvEsc(o.supplier_name)}</b><div class="po-meta">${olvEsc(String(o.created_at).slice(0, 10))} · ${(o.purchase_order_lines || []).length} صنف${Number(o.est_total) ? ` · ${money(o.est_total)}` : ""}</div></div>
-            <span class="po-chip ${o.status}">${STATUS[o.status] || o.status}</span>
+            <span class="po-chip ${o.status}">${o.partial_receipt ? "مستلمة جزئياً" : STATUS[o.status] || o.status}</span>
           </div>
           <div class="po-h-act">
-            ${o.status === "sent" || o.status === "draft" ? `<button type="button" class="btn small go" data-receive="${o.id}">استلمتها ← فاتورة</button>` : ""}
+            ${o.status === "sent" || o.status === "draft" ? `<button type="button" class="btn small go" data-receive="${o.id}">${o.partial_receipt ? "استلام الباقي" : "استلمتها ← فاتورة"}</button>` : ""}
             ${o.status === "draft" ? `<button type="button" class="btn small" data-open="${o.id}">فتح</button>` : ""}
             <button type="button" class="btn small" data-clone="${o.id}">تكرار</button>
-            ${o.status === "sent" || o.status === "draft" ? `<button type="button" class="btn small danger" data-cancel="${o.id}">إلغاء</button>` : ""}
+            ${!o.partial_receipt && (o.status === "sent" || o.status === "draft") ? `<button type="button" class="btn small danger" data-cancel="${o.id}">إلغاء</button>` : ""}
           </div>
         </div>`;
       const pending = data.filter((o) => o.status === "sent" || o.status === "draft");

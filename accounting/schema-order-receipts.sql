@@ -1,7 +1,7 @@
 -- After purchase orders and stock phase 2. No historical inference.
 begin;
 set local lock_timeout='5s';
-alter table public.purchase_orders add column receipt_version bigint not null default 1;
+alter table public.purchase_orders add column receipt_version bigint not null default 1, add column partial_receipt boolean not null default false;
 create table public.po_requests(
  ref uuid primary key, actor uuid not null, payload jsonb not null, result jsonb not null
 );
@@ -68,7 +68,7 @@ $$;
 create function public._guard_received_line() returns trigger language plpgsql security definer set search_path=pg_catalog,public,pg_temp as $$
 begin
  if exists(select from public.po_receipts where order_id=old.order_id and not reversed
-   and received @> jsonb_build_array(jsonb_build_object('order_line',old.id))) then
+   and exists(select from jsonb_array_elements(received) x where (x->>'order_line')::uuid=old.id)) then
   raise exception 'السطر مرتبط باستلام، راجع الفاتورة قبل تحويل المادة';end if;
  if tg_op='DELETE' then return old;end if;return new;
 end $$;
@@ -110,7 +110,7 @@ begin
  insert into public.po_receipts(invoice_id,order_id,received) values(inv,p_order,p_lines);
  select not exists(select from public.order_remaining(p_order) where remaining>0) into done;
  update public.purchase_orders set status=case when done then 'received' else 'sent' end,
- received_at=case when done then now() end,receipt_version=receipt_version+1 where id=p_order;
+ partial_receipt=not done,received_at=case when done then now() end,receipt_version=receipt_version+1 where id=p_order;
  insert into public.po_requests values(p_ref,auth.uid(),req,jsonb_build_object('id',inv));
  return inv;
 end $$;
@@ -121,7 +121,12 @@ begin
  then raise exception 'ألغِ فاتورة الاستلام ثم استلم من الطلبية مجددًا';end if;
  if old.status='active' and new.status='voided' then
   update public.po_receipts set reversed=true where invoice_id=old.id and not reversed returning order_id into po;
-  if found then update public.purchase_orders set status='sent',received_at=null,receipt_version=receipt_version+1 where id=po;end if;
+  if found then
+   perform 1 from public.purchase_orders where id=po for update;
+   update public.purchase_orders set status='sent',received_at=null,receipt_version=receipt_version+1,
+    partial_receipt=exists(select from public.po_receipts where order_id=po and not reversed)
+    where id=po;
+  end if;
  end if;
  return new;
 end $$;

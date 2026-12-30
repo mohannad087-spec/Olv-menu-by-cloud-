@@ -10,7 +10,7 @@ drop trigger reverse_order_receipt on public.purchase_invoices;
 drop trigger guard_received_line on public.purchase_order_lines;
 drop function public._reverse_order_receipt(),public._guard_received_line(),public.order_remaining(uuid),public.change_order_checked(uuid,text),public.save_order_checked(uuid,uuid,bigint,uuid,text,jsonb),public.receive_order_checked(uuid,bigint,uuid,uuid,text,date,numeric,text,text,jsonb,numeric,numeric,numeric,boolean,boolean);
 drop table public.po_requests, public.po_receipts;
-alter table public.purchase_orders drop column receipt_version;
+alter table public.purchase_orders drop column receipt_version, drop column partial_receipt;
 grant execute on function public.save_purchase_order(uuid,uuid,text,jsonb),public.set_purchase_order_status(uuid,text) to authenticated;
 grant delete on public.purchase_order_lines to authenticated;
 notify pgrst,'reload schema';

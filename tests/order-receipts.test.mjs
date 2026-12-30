@@ -29,6 +29,8 @@ test('order receipt, retries, concurrent partial and reversal',{skip:!BIN},async
  assert.throws(()=>d.run(receive(1),STAFF));
  const first=receive(3),inv=d.run(first);
  assert.equal(d.run(first),inv);
+ const partial=()=>d.admin("select partial_receipt from purchase_orders where id='"+o+"'");
+ assert.equal(partial(),'t');
  assert.equal(rem(),7);
  assert.throws(()=>d.run("select change_order_checked('"+o+"','cancelled')"));
  const both=await Promise.all([d.async(receive(2,2)),d.async(receive(2,2))]);
@@ -38,10 +40,12 @@ test('order receipt, retries, concurrent partial and reversal',{skip:!BIN},async
  assert.equal(status(),'sent');
  const final=receive(5,3),last=d.run(final);
  assert.equal(status(),'received');
+ assert.equal(partial(),'f');
  assert.equal(rem(),0);
  d.run("select void_purchase_invoice('"+last+"','test')");
  assert.equal(status(),'sent');
  assert.equal(rem(),5);
+ assert.equal(partial(),'t');
  assert.throws(()=>d.run(final));
  assert.throws(()=>d.admin(read("rollback-order-receipts.sql")));
  }finally{pg.stop()}
