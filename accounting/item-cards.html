@@ -289,7 +289,7 @@
     // التكلفة الفعلية: اليدوية إذا انكتبت، وإلا المحسوبة من الوصفة
     function costOf(p) {
       const c = olvProductCosts({ products: [p], lines: recipeByProduct.get(p.id) || [], ingredients, supplies }).get(p.id);
-      return c && (c.cost > 0 || c.src === "manual") ? { cost: r2(c.cost), src: c.src, complete: c.complete } : null;
+      return c && (c.cost > 0 || !c.complete || c.src === "manual") ? { cost: r2(c.cost), src: c.src, complete: c.complete } : null;
     }
 
     // ---------- الفروقات بين البطاقة والمنيو ----------
@@ -377,7 +377,7 @@
       const d = diffs(p);
       const meal = num(p.meal_price), dbl = num(p.double_meal_price), lg = largePrice(p), md = mediumPrice(p), hall = num(p.hall_price);
       const ci = costOf(p);
-      const costTag = ci && Number(p.price) > 0 ? `<span class="badge">تكلفة ${money(ci.cost)}${ci.complete ? ` · ربح ${Math.round((1 - ci.cost / Number(p.price)) * 100)}%` : " · ناقصة"}</span>` : "";
+      const costTag = ci && !ci.complete ? '<span class="badge">تكلفة ناقصة · الربح غير متاح</span>' : ci && Number(p.price) > 0 ? `<span class="badge">تكلفة ${money(ci.cost)}${ci.complete ? ` · ربح ${Math.round((1 - ci.cost / Number(p.price)) * 100)}%` : " · ناقصة"}</span>` : "";
       const img = p.image_url ? `<img loading="lazy" src="${esc(p.image_url)}" alt="">` : olvIcon("coffee");
       return `<button type="button" class="ic-card${p.is_active === false ? " off" : ""}" data-id="${p.id}">
         <span class="ic-thumb">${img}</span>
@@ -501,9 +501,9 @@
         const draftLines = cost.lines.map((l) => ({ product_id: "draft", ingredient_id: l.ingredient_id, quantity: l.quantity }));
         const run = (extra) => olvProductCosts({ products: [{ ...draft, ...extra }], lines: draftLines, ingredients, supplies }).get("draft");
         const computed = cost.lines.length ? run({}) : null;
-        const calc = computed ? r2(computed.cost) : null;
+        const calc = computed?.complete ? r2(computed.cost) : null;
         const effective = man != null ? run({ cost_manual: man }) : computed;
-        const eff = effective ? r2(effective.cost) : null;
+        const eff = effective?.complete ? r2(effective.cost) : null;
         const src = man != null ? "manual" : (calc ? (cost.ai ? "ai" : "recipe") : null);
         const price = curPrice();
         const profit = eff != null ? price - eff : null;
@@ -514,10 +514,10 @@
           <div class="${pct != null && pct < 0 ? "bad" : ""}"><span>هامش الربح</span><b>${pct != null ? pct + "%" : "—"}</b></div>`;
         costBox.querySelector("[data-calc]").textContent = calc != null ? money(calc) : "—";
         const warn = costBox.querySelector("[data-missing]");
-        warn.textContent = effective && !effective.complete ? `تكلفة ناقصة، بدون سعر شراء: ${effective.missing.join("، ")}. الربح الظاهر أعلى من الحقيقي.` : "";
+        warn.textContent = effective && !effective.complete ? `تكلفة ناقصة، بدون سعر شراء: ${effective.missing.join("، ")}. الربح غير متاح حتى تكتمل الأسعار.` : "";
         const sel = supplyById(cost.cup);
-        if (sel && !(Number(sel.unit_price)>0))
-          warn.textContent = "التغليف بدون سعر. كل عملية بيع تخصم " + cost.cupQty + " " + sel.unit + " من " + sel.name + " لكل صنف. راجع وحدة المخزون والتكلفة قبل اعتماد الربح.";
+        if (sel && !(Number(sel.unit_price)>0) && !(man && cost.hasPack))
+          warn.textContent += " التغليف بدون سعر. كل عملية بيع تخصم " + cost.cupQty + " " + sel.unit + " من " + sel.name + " لكل صنف. راجع وحدة المخزون والتكلفة قبل اعتماد الربح.";
         costBox.querySelector("[data-supq]").hidden = !cost.cup;
         costBox.querySelector("[data-pack]").hidden = !(cost.cup && man != null);
         costBox.querySelector("[data-supunit]").textContent = sel ? sel.unit || "" : "";
