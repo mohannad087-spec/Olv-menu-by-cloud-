@@ -43,13 +43,16 @@ begin
  return result;
 end $$;
 
-create function public.change_order_checked(p_order_id uuid,p_status text) returns uuid
+create function public.change_order_checked(p_order_id uuid,p_status text,p_version bigint) returns uuid
 language plpgsql security definer set search_path=pg_catalog,public,pg_temp as $$
 begin
  if public.is_admin() is not true or p_status is null or p_status not in ('sent','cancelled') then raise exception 'الاستلام من الفاتورة فقط';end if;
- perform 1 from public.purchase_orders where id=p_order_id for update;
+ perform 1 from public.purchase_orders where id=p_order_id and receipt_version=p_version
+   and (status='draft' or (status='sent' and p_status='cancelled')) for update;
+ if not found then raise exception 'تغيّرت الطلبية، حدّث السجل وراجعها قبل المتابعة';end if;
  if exists(select from public.po_receipts where order_id=p_order_id and not reversed) then raise exception 'الطلبية مستلمة جزئياً، راجع فواتيرها';end if;
  perform public.set_purchase_order_status(p_order_id,p_status);
+ update public.purchase_orders set receipt_version=receipt_version+1 where id=p_order_id;
  return p_order_id;
 end $$;
 
@@ -131,7 +134,7 @@ begin
  return new;
 end $$;
 create trigger reverse_order_receipt after update of status,replaced_by on public.purchase_invoices for each row execute function public._reverse_order_receipt();
-revoke all on function public._reverse_order_receipt(),public._guard_received_line(),public.order_remaining(uuid),public.change_order_checked(uuid,text),public.save_order_checked(uuid,uuid,bigint,uuid,text,jsonb),public.receive_order_checked(uuid,bigint,uuid,uuid,text,date,numeric,text,text,jsonb,numeric,numeric,numeric,boolean,boolean) from public,anon;
-grant execute on function public.order_remaining(uuid),public.change_order_checked(uuid,text),public.save_order_checked(uuid,uuid,bigint,uuid,text,jsonb),public.receive_order_checked(uuid,bigint,uuid,uuid,text,date,numeric,text,text,jsonb,numeric,numeric,numeric,boolean,boolean) to authenticated;
+revoke all on function public._reverse_order_receipt(),public._guard_received_line(),public.order_remaining(uuid),public.change_order_checked(uuid,text,bigint),public.save_order_checked(uuid,uuid,bigint,uuid,text,jsonb),public.receive_order_checked(uuid,bigint,uuid,uuid,text,date,numeric,text,text,jsonb,numeric,numeric,numeric,boolean,boolean) from public,anon;
+grant execute on function public.order_remaining(uuid),public.change_order_checked(uuid,text,bigint),public.save_order_checked(uuid,uuid,bigint,uuid,text,jsonb),public.receive_order_checked(uuid,bigint,uuid,uuid,text,date,numeric,text,text,jsonb,numeric,numeric,numeric,boolean,boolean) to authenticated;
 notify pgrst,'reload schema';
 commit;
