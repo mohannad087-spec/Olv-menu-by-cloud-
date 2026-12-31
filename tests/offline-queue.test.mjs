@@ -90,8 +90,8 @@ test("تبويبين بيشاركوا الطابور، واحد بيرفع وا�
   assert.deepEqual(pending(),[]);
 });
 
-test("فاتورة المشتريات وقت الانقطاع: بتفشل بوضوح وما بتدخل الطابور", async () => {
-  for (const fn of ["record_purchase_invoice", "edit_purchase_invoice", "void_purchase_invoice"]) {
+test("المشتريات والصندوق وقت الانقطاع: بتفشل بوضوح وما بتدخل الطابور", async () => {
+  for (const fn of ["record_purchase_invoice", "edit_purchase_invoice", "void_purchase_invoice", "close_cash_shift", "correct_cash_close", "cash_shift_preview"]) {
     const {tab,pending} = browser();
     let calls = 0;
     const w = tab(async () => { calls++; throw new Error("Failed to fetch"); });

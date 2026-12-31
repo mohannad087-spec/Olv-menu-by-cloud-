@@ -808,6 +808,13 @@
       if (!session) return;
       $("closing_date").value = olvToday();
       try {
+        // Keep the existing register usable during the staged schema rollout.
+        const probe = await window.supabaseClient.from("cash_closings").select("shift_ref").limit(0);
+        if (!probe.error) {
+          location.replace("cash-shift.html" + location.search + location.hash);
+          return;
+        }
+        if (!["42703", "PGRST204"].includes(probe.error.code)) throw probe.error;
         await loadPerDay();
         await loadClosings();
         await loadDay();
