@@ -269,14 +269,19 @@
     </div>
 
     <!-- إذا اليوم متقفّل: ملخّص، والفورم بيتسكّر لحد ما يكبس «تقفيل تاني» (وردية تانية) -->
+    <section class="group" aria-live="polite">
+      <h2>مطابقة اليوم</h2>
+      <p id="shift-review">جاري فحص الحركات…</p>
+      <p class="cr-aside">زامن كل أجهزة الكاش أولاً. الفحص المحلي بيشمل هالجهاز فقط. التقارير السابقة بتعرض الأرقام الأصلية.</p>
+    </section>
     <div class="cr-done" id="done-box" hidden>
       <div class="ci" id="done-ic"></div>
       <div class="t" id="done-text"></div>
       <button class="btn small" type="button" id="again-btn">تقفيل تاني لنفس اليوم</button>
     </div>
 
-    <form id="closing-form" novalidate>
-      <div class="cr-grid" id="form-grid">
+    <form id="closing-form">
+      <div class="cr-grid" id="form-grid" hidden>
         <section class="group">
           <h2><span class="cr-step">1</span>المفروض يكون بالدرج</h2>
           <ul class="eq">
@@ -303,12 +308,13 @@
             </li>
           </ul>
           <p class="cr-aside" id="other-pay" hidden></p>
-          <details class="cr-match" id="card-match">
-            <summary>طابق الشبكة وكليك (لو في عجز)</summary>
-            <p class="cr-aside" style="margin-top:8px">اكتب مجموع الشبكة وكليك اليوم حسب جهاز الشبكة وكشف كليك، وبنقارنه بالمسجّل بالنظام. لو أكتر، معناها دفعات كليك أو شبكة انسجلت كاش بالغلط، وهاي بتزيّد «المفروض بالدرج» وبتطلّع عجز وهمي.</p>
-            <input type="number" id="card_actual" step="0.01" min="0" inputmode="decimal" placeholder="مجموع الشبكة + كليك الفعلي" aria-label="مجموع الشبكة وكليك الفعلي">
+          <div class="cr-match" id="card-match">
+            <p>طابق الوردية مع الكشوف. اكتب صفر إذا ما في دفعات.</p>
+            <label>الشبكة وكليك الفعلي<input type="number" id="card_actual" step="0.01" min="0" inputmode="decimal" required></label>
             <p class="cr-aside" id="card-match-out" aria-live="polite"></p>
-          </details>
+            <label>التوصيل الفعلي<input type="number" id="delivery_actual" step="0.01" min="0" inputmode="decimal" required></label>
+            <p class="cr-aside">اكتب سبب أي فرق بالملاحظات قبل الحفظ.</p>
+          </div>
         </section>
 
         <section class="group">
@@ -327,7 +333,7 @@
           </div>
 
           <div class="field">
-            <label for="notes" id="notes-label">ملاحظة (اختياري)</label>
+            <label for="notes" id="notes-label">ملاحظة (مطلوبة عند وجود فرق)</label>
             <input type="text" id="notes" maxlength="300" placeholder="مثلًا: مين كان عالكاش، أو أي شي صار">
           </div>
           <div class="cr-save">
@@ -467,7 +473,7 @@
         $("r-title").textContent = "اكتب المبلغ اللي عدّيته";
         $("r-sub").textContent = "وبنقارنه بالمفروض";
         $("r-val").textContent = "";
-        $("notes-label").textContent = "ملاحظة (اختياري)";
+        $("notes-label").textContent = "ملاحظة (مطلوبة عند وجود فرق)";
         return;
       }
       const diff = r2(Number(raw) - exp);
@@ -478,7 +484,7 @@
       $("r-sub").textContent = s.cls === "ok" ? "الموجود نفس المفروض بالضبط" :
         (s.cls === "short" ? "الموجود أقل من المفروض. اكتب السبب إذا بتعرفه" : "الموجود أكتر من المفروض. ممكن بيع ما انسجّل أو فراطة زيادة");
       $("r-val").innerHTML = `<span class="num">${s.cls === "ok" ? "0.00" : (diff > 0 ? "+" : "−") + money(Math.abs(diff))}</span>`;
-      $("notes-label").textContent = s.cls === "ok" ? "ملاحظة (اختياري)" : "سبب " + s.word + " (اختياري)";
+      $("notes-label").textContent = s.cls === "ok" ? "ملاحظة (مطلوبة عند وجود فرق)" : "سبب " + s.word + " (مطلوب)";
     }
     // مطابقة الشبكة/كليك: الفرق بين الفعلي والمسجّل = دفعات انسجلت كاش بالغلط (بتزيّد المفروض بالدرج)
     function recalcCardMatch() {
@@ -506,7 +512,15 @@
     }
 
     // ---------- تحميل اليوم ----------
+    let shift = null, corrections = new Map();
+    function requireSync() {
+      if (!window.olvCashOnlineOnly || !navigator.onLine || window.olvGetOfflineQueueCount?.() !== 0 ||
+          window.olvOfflineStorageError?.() || window.olvGetOfflineFailed?.().length)
+        throw new Error("حدّث الصفحة وتأكد من الاتصال ومزامنة العمليات وحل المرفوض منها أولاً");
+    }
     async function loadDay() {
+      shift = null;
+      $("shift-review").textContent = "جاري مراجعة اليوم، التقفيل معلّق لحين اكتمال الفحص";
       const seq = ++loadSeq;
       const date = $("closing_date").value || olvToday();
       document.querySelectorAll(".cr-chip[data-day]").forEach((b) =>
@@ -523,48 +537,27 @@
       openings = opRows || [];
       const lastOpen = openings[0] || null;
       renderOpen(lastOpen);
-      if (lastOpen && (!prev || lastOpen.created_at > prev.created_at)) {
-        opening = Number(lastOpen.amount);
-        openingHint = `من فتح الدرج الساعة ${timeOf(lastOpen.created_at)}`;
-      } else if (prev) {
-        opening = Number(prev.actual_closing);
-        openingHint = `من تقفيل الساعة ${timeOf(prev.created_at)} لنفس اليوم`;
-      } else {
-        const { data: before } = await sb.from("cash_closings").select("closing_date, actual_closing")
-          .lt("closing_date", date).order("closing_date", { ascending: false }).order("created_at", { ascending: false }).limit(1);
-        if (before && before[0]) {
-          opening = Number(before[0].actual_closing);
-          openingHint = `اللي ضل بالدرج بتقفيل ${shortDate(before[0].closing_date)}. غيّره إذا شلت منه شي`;
-        }
-      }
-      // حسابات الطاولات المفتوحة ما بتدخل الخزينة (مدفوعها صفر)؛ لما تنسدّد بتنحسب بوقت التسديد (settled_at) يعني بالوردية اللي انسدّدت فيها
-      let qs = sb.from("sales_entries").select("cash_amount, card_amount, delivery_amount, created_at, settled_at").eq("entry_date", date).eq("status", "completed").eq("tab_open", false);
-      // كاش بس: الذمة ما بتنزل من الدرج، إلا لما تنسدّد (settled_at) فبتنحسب بيوم التسديد
-      let qe = sb.from("expenses").select("amount, created_at").eq("expense_date", date).eq("payment_type", "cash").is("settled_at", null);
-      const dayStart = new Date(date + "T00:00:00"), dayEnd = new Date(dayStart.getTime() + 864e5);
-      let qe2 = sb.from("expenses").select("amount, settled_at").gte("settled_at", dayStart.toISOString()).lt("settled_at", dayEnd.toISOString());
-      if (prev) { qs = qs.or(`and(settled_at.is.null,created_at.gt.${prev.created_at}),settled_at.gt.${prev.created_at}`); qe = qe.gt("created_at", prev.created_at); qe2 = qe2.gt("settled_at", prev.created_at); }
-      // المصروف بيدخل بحساب الدرج بس لو انحدّد «طلع من الدرج» (عمود from_drawer)
-      // ذمة انسدّدت بنك/كليك (from_drawer=false) ما بتنزل من الدرج؛ كاش بتنزل
-      let [{ data: sales, error: e1 }, { data: exps, error: e3 }, { data: exps2, error: e4 }] = await Promise.all([qs, qe.eq("from_drawer", true), qe2.eq("from_drawer", true)]);
-      if (e1 && /settled_at/.test(e1.message || "")) { // العمود لسا ما انضاف: السلوك القديم
-        let q0 = sb.from("sales_entries").select("cash_amount, card_amount, delivery_amount, created_at").eq("entry_date", date).eq("status", "completed").eq("tab_open", false);
-        if (prev) q0 = q0.gt("created_at", prev.created_at);
-        ({ data: sales, error: e1 } = await q0);
-      }
-      if (e4) exps2 = (await qe2).data; // العمود لسا ما انضاف: السلوك القديم
-      if (e3) exps = (await qe).data; // العمود لسا ما انضاف بالداتابيس: السلوك القديم
+      if (!window.olvCashOnlineOnly) throw new Error("حدّث نسخة البرنامج قبل التقفيل");
+      const {data:v,error} = await sb.rpc("cash_shift_preview",{p_day:date});
       if (seq !== loadSeq) return;
-      if (e1) throw e1;
-      const cashRows = (sales || []).filter((s) => Number(s.cash_amount) > 0);
-      ctx = {
-        cashSales: r2((sales || []).reduce((s, r) => s + Number(r.cash_amount || 0), 0)),
-        salesCount: cashRows.length,
-        card: r2((sales || []).reduce((s, r) => s + Number(r.card_amount || 0), 0)),
-        delivery: r2((sales || []).reduce((s, r) => s + Number(r.delivery_amount || 0), 0)),
-        expToday: r2([...(exps || []), ...(exps2 || [])].reduce((s, r) => s + Number(r.amount || 0), 0)),
-        sinceClosing: prev,
-      };
+      if (error) throw error;
+      const t = v.pending, d = v.daily;
+      perDay = v.limit;
+      opening = v.opening;
+      openingHint = "رصيد البداية حسب آخر فتح أو تقفيل بعد التصحيح";
+      ctx = {cashSales:Number(t.cash),salesCount:t.sales,card:Number(t.card),delivery:Number(t.delivery),expToday:Number(t.expense),sinceClosing:prev};
+      $("cash_out").value = ctx.expToday.toFixed(2);
+      $("shift-review").textContent = [
+        date, "التقفيلات " + d.n + " من " + perDay,
+        "حركات بانتظار التقفيل " + t.n, "كاش " + money(t.cash), "مصروفات " + money(t.expense),
+        "شبكة وكليك " + money(t.card), "توصيل " + money(t.delivery),
+        "حركات تغيّرت بعد التقفيل " + v.changed,
+        d.n && isAdmin() ? "فرق الدرج الأصلي " + money(d.original) + " وبعد التصحيح " + money(d.corrected) : "",
+        d.n > d.legacy && isAdmin() ? "فرق الشبكة " + money(d.card_diff) + " وفرق التوصيل " + money(d.delivery_diff) : "",
+        d.legacy ? "التقفيلات القديمة بدون مطابقة إلكترونية " + d.legacy : "",
+        t.n && d.n >= perDay ? "بلغت حد التقفيلات مع بقاء حركات. راجع المالك قبل اعتماد اليوم." : ""
+      ].filter(Boolean).join(" · ");
+      shift = {date,preview:v,ref:crypto.randomUUID()};
       if (!openingTouched) $("opening_balance").value = (opening || 0).toFixed(2);
       $("opening-hint").textContent = openingHint;
       $("cash-sales").textContent = money(ctx.cashSales);
@@ -580,19 +573,19 @@
       $("other-pay").innerHTML = olvIcon("creditCard") + `<span>${other.join(" و")} ما بيدخلوا الدرج، فمش محسوبين هون.</span>`;
 
       // اليوم متقفّل؟
-      showForm = !sameDay.length;
+      showForm = !d.n && t.n > 0;
       $("done-box").hidden = !sameDay.length;
-      const canAgain = sameDay.length < perDay;
+      const canAgain = d.n < perDay && t.n > 0;
       $("again-btn").hidden = !canAgain;
       $("again-btn").textContent = perDay === 2 ? "تقفيل الوردية التانية" : "تقفيل تاني لنفس اليوم";
       if (sameDay.length) {
         const s = state(prev.difference);
         $("done-ic").innerHTML = olvIcon("checkCircle");
-        const head = perDay === 2
-          ? (canAgain ? `تقفيل الوردية الأولى تم (1 من 2)` : `تقفيلات اليوم كاملة (${Math.min(sameDay.length, 2)} من 2)`)
+        const head = t.n && !canAgain ? "في حركات غير مقفّلة" : perDay === 2
+          ? (d.n === 1 ? `تقفيل الوردية الأولى تم (1 من 2)` : `تقفيلات اليوم كاملة (${Math.min(sameDay.length, 2)} من 2)`)
           : `هاليوم متقفّل${sameDay.length > 1 ? ` (${sameDay.length} مرات)` : ""}`;
         $("done-text").innerHTML = `<b>${head}</b>. آخر مرة الساعة ${timeOf(prev.created_at)}:
-          بالدرج <b>${money(prev.actual_closing)}</b>، ${s.cls === "ok" ? "مزبوط" : s.word + " " + money(Math.abs(prev.difference))}.`;
+          بالدرج حسب السجل الأصلي <b>${money(prev.actual_closing)}</b>، ${s.cls === "ok" ? "مزبوط" : s.word + " " + money(Math.abs(prev.difference))}.`;
       }
       $("form-grid").hidden = !showForm;
       recalc();
@@ -618,6 +611,7 @@
       const btn = $("open-btn");
       btn.disabled = true;
       try {
+        requireSync();
         const { error } = await window.supabaseClient.from("cash_openings").insert({
           opening_date: $("closing_date").value || olvToday(),
           amount: r2($("open_amount").value),
@@ -641,6 +635,11 @@
       const { data, error } = await window.supabaseClient.from("cash_closings").select("*")
         .gte("closing_date", from).order("closing_date", { ascending: false }).order("created_at", { ascending: false }).limit(120);
       if (error) throw error;
+      if (isAdmin() && data?.length) {
+        const res = await window.supabaseClient.from("cash_corrections").select("*").in("closing_id",data.map(c=>c.id));
+        if (res.error) throw res.error;
+        corrections = new Map(res.data.map(r=>[r.closing_id,r]));
+      }
       closings = data || [];
       const ids = [...new Set(closings.map((c) => c.closed_by).filter((id) => id && !names[id]))];
       if (ids.length) {
@@ -739,6 +738,10 @@
         const facts = [`رصيد أول اليوم <b>${money(c.opening_balance)}</b>`];
         if (c.cash_sales != null) facts.push(`كاش المبيعات <b>${money(c.cash_sales)}</b>`);
         if (c.cash_out != null && Number(c.cash_out) > 0) facts.push(`طلع من الدرج <b>${money(c.cash_out)}</b>`);
+        const audit = c.shift_check, fix = corrections.get(c.id);
+        if (audit) facts.push("الشبكة الفعلي / المتوقع " + money(audit.card) + " / " + money(audit.expected_card),
+          "التوصيل الفعلي / المتوقع " + money(audit.delivery) + " / " + money(audit.expected_delivery));
+        if (fix) facts.push("تصحيح المالك " + money(fix.counted) + " · " + olvEsc(fix.reason));
         facts.push(`المفروض <b>${money(c.expected_closing)}</b>`, `الموجود <b>${money(c.actual_closing)}</b>`, `الساعة <b>${timeOf(c.created_at)}</b>`);
         if (who) facts.push(`قفّلها <b>${olvEsc(who)}</b>`);
         return `<li class="cl${open ? " open" : ""}" data-id="${c.id}">
@@ -753,25 +756,31 @@
             ${c.notes ? `<p class="facts" style="color:var(--paper)">${olvEsc(c.notes)}</p>` : ""}
             <div class="acts">
               <button class="btn small" type="button" data-act="report">${olvIcon("share")}صورة تقرير اليوم</button>
-              ${isAdmin() ? `<button class="btn small danger" type="button" data-act="del">${olvIcon("trash")}حذف</button>` : ""}
+              ${window.olvRole === "owner" && !fix ? `<button class="btn small" type="button" data-act="correct">توثيق تصحيح العدّ</button>` : ""}
             </div>
           </div>
         </li>`;
       }).join("") + (closings.length > listLimit
         ? `<li class="cl-more"><button class="btn small" type="button" data-act="more">عرض كمان (${closings.length - listLimit})</button></li>` : "");
     }
-    $("closings-list").addEventListener("click", (e) => {
+    $("closings-list").addEventListener("click", async (e) => {
       if (e.target.closest('[data-act="more"]')) { listLimit += 20; renderList(); return; }
       const li = e.target.closest(".cl"); if (!li) return;
       const c = closings.find((x) => x.id === li.dataset.id); if (!c) return;
       const act = e.target.closest("[data-act]");
       if (act && act.dataset.act === "report") { olvOpenDayReport(c.closing_date); return; }
-      if (act && act.dataset.act === "del") {
-        olvUndoDelete(act, {
-          msg: "انحذف التقفيل",
-          run: () => window.supabaseClient.from("cash_closings").delete().eq("id", c.id),
-          after: async () => { await loadClosings(); await loadDay(); },
-        });
+      if (act && act.dataset.act === "correct") {
+        try {
+          requireSync();
+          const raw = prompt("المبلغ الصحيح بالدرج. سيبقى التقفيل الأصلي محفوظاً.");
+          if (!raw?.trim()) return;
+          if (!/^\d+(\.\d{1,2})?$/.test(raw.trim())) throw new Error("تأكد من المبلغ");
+          const reason = prompt("سبب التصحيح ومرجعه");
+          if (!reason?.trim() || !confirm("تثبيت تصحيح واحد بمبلغ " + raw + "؟")) return;
+          const {error} = await window.supabaseClient.rpc("correct_cash_close",{p_id:c.id,p_counted:Number(raw),p_reason:reason.trim()});
+          if (error) throw error;
+          await loadClosings(); setDate($("closing_date").value);
+        } catch (err) { olvShowError($("err"),err); }
         return;
       }
       if (e.target.closest(".cl-row")) { openRow = openRow === c.id ? null : c.id; renderList(); }
@@ -782,6 +791,8 @@
       $("closing_date").value = d;
       openingTouched = false;
       $("cash_out").value = "0";
+      $("card_actual").value = $("delivery_actual").value = $("notes").value = "";
+      recalcCardMatch();
       $("actual_closing").value = "";
       $("den").querySelectorAll("input").forEach((i) => { i.value = ""; });
       $("den-sum").textContent = "";
@@ -826,6 +837,11 @@
       const btn = $("save-btn");
       btn.disabled = true;
       try {
+        requireSync();
+        const current = shift;
+        if (["card_actual","delivery_actual","cash_out","opening_balance"].some(id => $(id).value === "")) throw new Error("عبّي كل مبالغ المطابقة، حتى لو صفر");
+        if (!current || current.date !== $("closing_date").value || !current.preview.pending.n)
+          throw new Error("انتظر تحميل الحركات أو حدّث الصفحة");
         const payload = {
           closing_date: $("closing_date").value,
           opening_balance: r2($("opening_balance").value),
@@ -836,16 +852,20 @@
           notes: $("notes").value.trim() || null,
           closed_by: session.user.id,
         };
-        const { error } = await window.supabaseClient.from("cash_closings").insert(payload);
+        const { error } = await window.supabaseClient.rpc("close_cash_shift",{
+          p_day:current.date,p_ref:current.ref,p_preview:current.preview,p_open:payload.opening_balance,
+          p_out:payload.cash_out,p_actual:payload.actual_closing,p_card:Number($("card_actual").value),
+          p_delivery:Number($("delivery_actual").value),p_reason:payload.notes
+        });
         if (error) throw error;
         const s = state(payload.actual_closing - payload.expected_closing);
         olvToast(s.cls === "ok" ? "انقفلت الخزينة: مزبوطة" : `انقفلت الخزينة: ${s.word} ${money(Math.abs(payload.actual_closing - payload.expected_closing))}`,
           { type: s.cls === "short" ? "danger" : "ok", icon: "check" });
         // بعد التقفيل بتطلع صورة تقرير اليوم جاهزة للإرسال
         olvOpenDayReport(payload.closing_date);
-        $("notes").value = "";
         await loadClosings();
-        setDate(payload.closing_date);
+        if (shift === current) setDate(payload.closing_date);
+        else await loadDay();
       } catch (err) {
         olvShowError(errBox, err);
       } finally {
