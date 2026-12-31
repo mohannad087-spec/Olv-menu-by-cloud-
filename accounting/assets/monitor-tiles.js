@@ -3,8 +3,8 @@ const OlvMonitor = (function () {
   const CSS = `
   /* التايلات: وجه أمامي برسمة حيّة + وجه خلفي بالتفاصيل */
   .mt-grid{display:grid; grid-template-columns:repeat(auto-fit,minmax(290px,1fr)); gap:16px; margin-bottom:6px;}
-  .mt{--c:#2be0b4; --t1:#4254e8; --t2:#7a46e6; position:relative; height:400px; cursor:pointer; outline:none; -webkit-tap-highlight-color:transparent; user-select:none;}
-  .mt[data-s="warn"]{--c:#ffb340;} .mt[data-s="off"]{--c:#ff5a64;} .mt[data-s="na"]{--c:#b2abd0;}
+  .mt{--c:#2be0b4; --t1:#0f4c81; --t2:#6e95be; position:relative; height:400px; cursor:pointer; outline:none; -webkit-tap-highlight-color:transparent; user-select:none;}
+  .mt[data-s="warn"]{--c:#ffb340;} .mt[data-s="off"]{--c:#ff5a64;} .mt[data-s="na"]{--c:#b4bdc7;}
   .mt-in{position:absolute; inset:0;}
   /* قلب بسيط وسريع (2026-12): تبديل بين الوجهين بتلاشي + تكبير خفيف، بدون دوران ثلاثي الأبعاد */
   .mt-f,.mt-b{transition:opacity .2s cubic-bezier(.23,1,.32,1),transform .22s cubic-bezier(.23,1,.32,1);}
@@ -14,10 +14,10 @@ const OlvMonitor = (function () {
   .mt.flip .mt-b{opacity:1; transform:none; pointer-events:auto;}
   @media (prefers-reduced-motion:reduce){.mt-f,.mt-b{transition:opacity .15s ease; transform:none!important;}}
   .mt:focus-visible .mt-in{outline:3px solid #fff; outline-offset:3px; border-radius:28px;}
-  .mt-f,.mt-b{position:absolute; inset:0; border-radius:26px; padding:16px; color:#fff; overflow:hidden; isolation:isolate; background:linear-gradient(155deg,var(--t1),var(--t2) 60%,#15123a); box-shadow:0 22px 40px -18px color-mix(in srgb,var(--t1) 80%,transparent), inset 0 1px 0 rgba(255,255,255,.4);}
+  .mt-f,.mt-b{position:absolute; inset:0; border-radius:26px; padding:16px; color:#fff; overflow:hidden; isolation:isolate; background:linear-gradient(155deg,var(--t1),var(--t2) 60%,#1c2630); box-shadow:0 22px 40px -18px color-mix(in srgb,var(--t1) 80%,transparent), inset 0 1px 0 rgba(255,255,255,.4);}
   .mt-f{display:grid; grid-template-rows:auto minmax(0,1fr) auto; gap:6px;}
   .mt-f::before{content:""; position:absolute; inset:-40%; background:linear-gradient(115deg,transparent 42%,rgba(255,255,255,.25) 50%,transparent 58%); transform:translateX(-60%); animation:mk-gloss 6s ease-in-out infinite; z-index:-1; pointer-events:none;}
-  .mt-b{background:linear-gradient(160deg,color-mix(in srgb,var(--t1) 45%,#15123a),#15123a 85%); display:flex; flex-direction:column; gap:10px;}
+  .mt-b{background:linear-gradient(160deg,color-mix(in srgb,var(--t1) 45%,#1c2630),#1c2630 85%); display:flex; flex-direction:column; gap:10px;}
   @keyframes mk-gloss{0%,55%{transform:translateX(-60%)}100%{transform:translateX(60%)}}
   .mt-hd{display:flex; align-items:center; gap:8px;}
   .mt h3{color:#fff;} .mt-hd h3{margin:0; font-size:18px; font-weight:800; flex:1; min-width:0;}
@@ -111,8 +111,8 @@ const OlvMonitor = (function () {
         const x = single ? 110 : (c ? 194 : 26), y = 62 + r * 100, st = p.st, off = st === "off";
         const id = "pc" + i, d = (i * 0.7).toFixed(1);
         out += '<g transform="translate(' + x + "," + y + ')"><clipPath id="' + id + '"><rect x="14" y="-44" width="52" height="48"/></clipPath>' +
-          (off ? "" : '<g clip-path="url(#' + id + ')"><g class="m-pm" style="animation-delay:' + d + 's;animation-duration:' + (st === "busy" ? 2.2 : 3.6) + 's"><rect x="18" y="-34" width="44" height="52" rx="2" fill="#fff"/><path class="m-wl" style="stroke:#cfcbe8;stroke-width:3" d="M24 -26h28M24 -17h20M24 -8h26M24 1h14"/></g></g>') +
-          '<rect x="0" y="0" width="80" height="34" rx="11" fill="#fff"/><rect x="12" y="6" width="56" height="5" rx="2.5" fill="#1c1a36"/><circle cx="66" cy="23" r="4" fill="' + ST[st] + '"' + (st === "busy" ? ' class="m-blink"' : "") + "/>" +
+          (off ? "" : '<g clip-path="url(#' + id + ')"><g class="m-pm" style="animation-delay:' + d + 's;animation-duration:' + (st === "busy" ? 2.2 : 3.6) + 's"><rect x="18" y="-34" width="44" height="52" rx="2" fill="#fff"/><path class="m-wl" style="stroke:#d2d9e1;stroke-width:3" d="M24 -26h28M24 -17h20M24 -8h26M24 1h14"/></g></g>') +
+          '<rect x="0" y="0" width="80" height="34" rx="11" fill="#fff"/><rect x="12" y="6" width="56" height="5" rx="2.5" fill="#21282f"/><circle cx="66" cy="23" r="4" fill="' + ST[st] + '"' + (st === "busy" ? ' class="m-blink"' : "") + "/>" +
           (off ? '<path d="M24 -26l22 22M46 -26l-22 22" stroke="#ff5a64" stroke-width="4" stroke-linecap="round"/>' : "") +
           TXT(40, 49, short(p.name, 10), { s: 11 }) + "</g>";
         if (!single) {
@@ -131,13 +131,13 @@ const OlvMonitor = (function () {
       let s = "";
       devs.slice(0, 5).forEach((d, i) => {
         const x = slots[i][0], y = slots[i][1], bad = d.bars === 0;
-        s += '<g><rect x="' + (x - 30) + '" y="' + (y - 14) + '" width="60" height="28" rx="9" fill="#fff"' + (bad ? ' stroke="#ff5a64" stroke-width="2"' : "") + "/>" + TXT(x + 8, y + 4, short(d.name, 7), { s: 10.5, f: bad ? "#d93a3a" : "#25223a" });
+        s += '<g><rect x="' + (x - 30) + '" y="' + (y - 14) + '" width="60" height="28" rx="9" fill="#fff"' + (bad ? ' stroke="#ff5a64" stroke-width="2"' : "") + "/>" + TXT(x + 8, y + 4, short(d.name, 7), { s: 10.5, f: bad ? "#d93a3a" : "#1b2430" });
         if (d.bars == null) s += '<circle cx="' + (x - 17) + '" cy="' + y + '" r="4" fill="' + (d.ok ? "#0f9d83" : "#ff5a64") + '"/>';
-        else for (let k = 0; k < 4; k++) s += '<rect class="' + (k < d.bars ? "m-sg" : "") + '" style="animation-delay:' + (i * 0.3 + k * 0.12) + 's" x="' + (x - 24 + k * 4.5) + '" y="' + (y + 6 - k * 3.4) + '" width="3" height="' + (3 + k * 3.4) + '" rx="1" fill="' + (k < d.bars ? "#0f9d83" : "#c9c5e0") + '"/>';
+        else for (let k = 0; k < 4; k++) s += '<rect class="' + (k < d.bars ? "m-sg" : "") + '" style="animation-delay:' + (i * 0.3 + k * 0.12) + 's" x="' + (x - 24 + k * 4.5) + '" y="' + (y + 6 - k * 3.4) + '" width="3" height="' + (3 + k * 3.4) + '" rx="1" fill="' + (k < d.bars ? "#0f9d83" : "#ccd2d9") + '"/>';
         s += "</g>";
       });
       return S('<path class="m-wv" d="M70 160A80 80 0 0 1 230 160"/><path class="m-wv" d="M96 160A54 54 0 0 1 204 160"/><path class="m-wv" d="M120 160A30 30 0 0 1 180 160"/>' + s +
-        '<g><path d="M118 168l-12-30M182 168l12-30M150 168v-32" class="m-wl" stroke-width="4" stroke-linecap="round"/><circle cx="106" cy="138" r="4" class="m-w"/><circle cx="194" cy="138" r="4" class="m-w"/><circle cx="150" cy="136" r="4" class="m-w"/><rect x="92" y="164" width="116" height="26" rx="10" fill="#fff"/><circle class="m-cf m-blink" cx="112" cy="177" r="3.5"/><circle class="m-cf m-blink" style="animation-delay:.3s" cx="126" cy="177" r="3.5"/><circle class="m-cf m-blink" style="animation-delay:.6s" cx="140" cy="177" r="3.5"/>' + TXT(180, 181, ip || "الراوتر", { s: 10, f: "#25223a" }) + "</g>");
+        '<g><path d="M118 168l-12-30M182 168l12-30M150 168v-32" class="m-wl" stroke-width="4" stroke-linecap="round"/><circle cx="106" cy="138" r="4" class="m-w"/><circle cx="194" cy="138" r="4" class="m-w"/><circle cx="150" cy="136" r="4" class="m-w"/><rect x="92" y="164" width="116" height="26" rx="10" fill="#fff"/><circle class="m-cf m-blink" cx="112" cy="177" r="3.5"/><circle class="m-cf m-blink" style="animation-delay:.3s" cx="126" cy="177" r="3.5"/><circle class="m-cf m-blink" style="animation-delay:.6s" cx="140" cy="177" r="3.5"/>' + TXT(180, 181, ip || "الراوتر", { s: 10, f: "#1b2430" }) + "</g>");
     }
 
     // الإنترنت: شاشة نبض (أوسيلوسكوب) برسم قياساتنا الحقيقية، وخط مسح بيعيد الرسم
@@ -153,7 +153,7 @@ const OlvMonitor = (function () {
       let grid = ""; for (let g = 0; g <= 280; g += 28) grid += '<path d="M' + (10 + g) + ' 22V150"/>'; for (let h = 0; h <= 128; h += 32) grid += '<path d="M10 ' + (22 + h) + 'H290"/>';
       const T = '5s" repeatCount="indefinite"';
       const chips = d.chips.map((c, i) => '<g transform="translate(' + (6 + i * 96) + ',166)"><rect width="92" height="22" rx="11" fill="rgba(0,0,0,.28)"/><circle cx="14" cy="11" r="3.5" fill="' + (c[2] ? "#2be0b4" : "#ff5a64") + '"/>' + TXT(24, 15, c[0], { a: "start", s: 9.5 }) + TXT(88, 15, c[1], { a: "end", s: 9.5, op: 0.85 }) + "</g>").join("");
-      return S('<rect x="6" y="14" width="288" height="144" rx="14" fill="#0c0b1f"/><g class="m-wl" style="stroke-opacity:.12">' + grid + "</g>" +
+      return S('<rect x="6" y="14" width="288" height="144" rx="14" fill="#10151a"/><g class="m-wl" style="stroke-opacity:.12">' + grid + "</g>" +
         '<path class="m-cl" style="stroke-opacity:.28" stroke-width="2.2" stroke-linejoin="round" d="' + P + '"/>' +
         '<clipPath id="oc"><rect x="10" y="22" width="0" height="128"><animate attributeName="width" values="0;280;280" keyTimes="0;.8;1" dur="' + T + '/></rect></clipPath>' +
         '<g clip-path="url(#oc)"><path class="m-cl m-glow" stroke-width="2.8" stroke-linejoin="round" d="' + P + '"/>' + marks + "</g>" +
@@ -187,25 +187,25 @@ const OlvMonitor = (function () {
           const b0 = (k * dd) / cnt + i * 0.35;
           caps += '<g><rect x="-11" y="-6" width="22" height="12" rx="6" fill="' + (bad ? "#ff8a90" : "#ffe9a8") + '"/><rect x="-11" y="-6" width="9" height="12" rx="6" fill="#fff" opacity=".7"/><animateMotion dur="' + (bad ? 2.8 : dd) + 's" begin="-' + (b0 + 0.01).toFixed(2) + 's" repeatCount="indefinite" path="' + (bad ? part : full) + '"' + (bad ? ' keyPoints="0;1;0" keyTimes="0;.5;1" calcMode="linear"' : "") + "/></g>";
         }
-        nodes += '<g><rect x="262" y="' + (y - 14) + '" width="34" height="28" rx="8" fill="#fff"/><circle cx="289" cy="' + (y + 9) + '" r="3" fill="' + ST[p.st] + '"/><rect x="268" y="' + (y - 8) + '" width="20" height="4" rx="2" fill="#1c1a36"/>' + TXT(279, y - 18, short(p.name, 6), { s: 9, op: 0.9 }) + "</g>";
+        nodes += '<g><rect x="262" y="' + (y - 14) + '" width="34" height="28" rx="8" fill="#fff"/><circle cx="289" cy="' + (y + 9) + '" r="3" fill="' + ST[p.st] + '"/><rect x="268" y="' + (y - 8) + '" width="20" height="4" rx="2" fill="#21282f"/>' + TXT(279, y - 18, short(p.name, 6), { s: 9, op: 0.9 }) + "</g>";
       });
-      return S(t + '<circle cx="150" cy="100" r="11" fill="#fff"/><circle class="m-cf" cx="150" cy="100" r="5"/>' + rg(150, 100) + caps + '<rect x="6" y="80" width="46" height="40" rx="10" fill="#fff"/>' + TXT(29, 104, "القاعدة", { s: 10, f: "#25223a" }) + nodes);
+      return S(t + '<circle cx="150" cy="100" r="11" fill="#fff"/><circle class="m-cf" cx="150" cy="100" r="5"/>' + rg(150, 100) + caps + '<rect x="6" y="80" width="46" height="40" rx="10" fill="#fff"/>' + TXT(29, 104, "القاعدة", { s: 10, f: "#1b2430" }) + nodes);
     }
 
     // جسر البصمة: ساعة بوقت حقيقي وبطاقة دوام بتنزل وبتنختم باسم آخر موظف بصّم
     function sceneA(d) {
       let tk = "";
-      for (let i = 0; i < 12; i++) { const a = (i * 30 * Math.PI) / 180; tk += '<path d="M' + (105 + Math.sin(a) * 52).toFixed(1) + " " + (100 - Math.cos(a) * 52).toFixed(1) + "L" + (105 + Math.sin(a) * 60).toFixed(1) + " " + (100 - Math.cos(a) * 60).toFixed(1) + '" stroke="#25223a" stroke-width="' + (i % 3 ? 2 : 4) + '" stroke-linecap="round"/>'; }
+      for (let i = 0; i < 12; i++) { const a = (i * 30 * Math.PI) / 180; tk += '<path d="M' + (105 + Math.sin(a) * 52).toFixed(1) + " " + (100 - Math.cos(a) * 52).toFixed(1) + "L" + (105 + Math.sin(a) * 60).toFixed(1) + " " + (100 - Math.cos(a) * 60).toFixed(1) + '" stroke="#1b2430" stroke-width="' + (i % 3 ? 2 : 4) + '" stroke-linecap="round"/>'; }
       const now = new Date(), hA = ((now.getHours() % 12) + now.getMinutes() / 60) * 30, mA = now.getMinutes() * 6;
       let card = "", dots = "";
       if (d.last) {
-        card = '<g class="m-card"><rect x="204" y="14" width="76" height="86" rx="8" fill="#fff"/>' + TXT(242, 36, short(d.last.name, 9), { s: 12, f: "#25223a" }) + '<rect x="212" y="46" width="58" height="5" rx="2.5" fill="#d9d5f3"/><rect x="212" y="56" width="48" height="5" rx="2.5" fill="#d9d5f3"/><rect x="212" y="66" width="54" height="5" rx="2.5" fill="#d9d5f3"/>' + TXT(242, 90, hhmm(d.last.at), { s: 12, f: "#625d78" }) + "</g>";
+        card = '<g class="m-card"><rect x="204" y="14" width="76" height="86" rx="8" fill="#fff"/>' + TXT(242, 36, short(d.last.name, 9), { s: 12, f: "#1b2430" }) + '<rect x="212" y="46" width="58" height="5" rx="2.5" fill="#dce4ec"/><rect x="212" y="56" width="48" height="5" rx="2.5" fill="#dce4ec"/><rect x="212" y="66" width="54" height="5" rx="2.5" fill="#dce4ec"/>' + TXT(242, 90, hhmm(d.last.at), { s: 12, f: "#5c6672" }) + "</g>";
       }
       for (let i = 0; i < Math.min(d.people, 6); i++) dots += '<circle cx="' + (282 - i * 18) + '" cy="176" r="7" fill="#2be0b4"/>';
-      return S('<circle cx="105" cy="100" r="74" fill="#fff"/><circle cx="105" cy="100" r="74" fill="none" stroke="#25223a" stroke-width="5"/>' + tk +
-        '<path d="M105 100L105 66" stroke="#25223a" stroke-width="6" stroke-linecap="round" style="transform-origin:105px 100px;transform-box:view-box;transform:rotate(' + hA.toFixed(1) + 'deg)"/><path d="M105 100L105 52" stroke="#25223a" stroke-width="4" stroke-linecap="round" style="transform-origin:105px 100px;transform-box:view-box;transform:rotate(' + mA + 'deg)"/>' +
-        '<g class="m-hand" style="transform-origin:105px 100px;transform-box:view-box;animation-delay:-' + now.getSeconds() + 's"><path d="M105 112V40" stroke="var(--c)" stroke-width="2.5" stroke-linecap="round"/></g><circle cx="105" cy="100" r="6" fill="#25223a"/>' +
-        '<rect x="190" y="84" width="104" height="16" rx="8" fill="#14122b"/><clipPath id="ck"><rect x="190" y="10" width="104" height="76"/></clipPath><g clip-path="url(#ck)">' + card + "</g>" +
+      return S('<circle cx="105" cy="100" r="74" fill="#fff"/><circle cx="105" cy="100" r="74" fill="none" stroke="#1b2430" stroke-width="5"/>' + tk +
+        '<path d="M105 100L105 66" stroke="#1b2430" stroke-width="6" stroke-linecap="round" style="transform-origin:105px 100px;transform-box:view-box;transform:rotate(' + hA.toFixed(1) + 'deg)"/><path d="M105 100L105 52" stroke="#1b2430" stroke-width="4" stroke-linecap="round" style="transform-origin:105px 100px;transform-box:view-box;transform:rotate(' + mA + 'deg)"/>' +
+        '<g class="m-hand" style="transform-origin:105px 100px;transform-box:view-box;animation-delay:-' + now.getSeconds() + 's"><path d="M105 112V40" stroke="var(--c)" stroke-width="2.5" stroke-linecap="round"/></g><circle cx="105" cy="100" r="6" fill="#1b2430"/>' +
+        '<rect x="190" y="84" width="104" height="16" rx="8" fill="#181e25"/><clipPath id="ck"><rect x="190" y="10" width="104" height="76"/></clipPath><g clip-path="url(#ck)">' + card + "</g>" +
         (d.last ? '<g class="m-stamp"><circle cx="250" cy="134" r="22" fill="none" stroke="var(--c)" stroke-width="4"/>' + TXT(250, 139, hhmm(d.last.at), { s: 13, f: "var(--c)" }) + "</g>" : "") + dots + TXT(292, 196, d.people + " موظف بصّموا", { a: "end", s: 10 }));
     }
 
@@ -216,7 +216,7 @@ const OlvMonitor = (function () {
       let s = "", tk = "", k = 0;
       tables.forEach((t, i) => {
         const [x, y] = pos[i];
-        s += '<g' + (t.ghost ? ' opacity=".35"' : "") + '><circle class="' + (t.occ ? "m-hot" : "") + '" cx="' + x + '" cy="' + y + '" r="17" fill="' + (t.occ ? "#ffb340" : "#fff") + '"/>' + TXT(x, y + 5, short(t.no, 3), { s: 13, f: "#25223a" }) +
+        s += '<g' + (t.ghost ? ' opacity=".35"' : "") + '><circle class="' + (t.occ ? "m-hot" : "") + '" cx="' + x + '" cy="' + y + '" r="17" fill="' + (t.occ ? "#ffb340" : "#fff") + '"/>' + TXT(x, y + 5, short(t.no, 3), { s: 13, f: "#1b2430" }) +
           [[-24, 0], [24, 0], [0, -24], [0, 24]].map((c) => '<circle cx="' + (x + c[0]) + '" cy="' + (y + c[1]) + '" r="3.5" fill="#fff" opacity=".6"/>').join("") + "</g>";
         if (t.occ && k < 3) {
           const p = "M" + x + " " + y + "C" + (x + 60) + " " + y + " 200 " + (y < 90 ? 80 : 120) + " 236 100";
@@ -226,7 +226,7 @@ const OlvMonitor = (function () {
       });
       const more = d.tables.length > 6 ? TXT(112, 188, "+" + (d.tables.length - 6) + " طاولات", { s: 10, op: 0.8 }) : "";
       return S('<rect x="10" y="10" width="206" height="180" rx="16" fill="rgba(255,255,255,.1)" stroke="#fff" stroke-opacity=".3"/>' + s + more + tk +
-        '<rect x="226" y="66" width="68" height="68" rx="14" fill="#fff"/><g class="m-bell"><path d="M260 78c-9 0-14 7-14 15v9l-5 6h38l-5-6v-9c0-8-5-15-14-15z" fill="#25223a"/><circle cx="260" cy="116" r="4" fill="#25223a"/></g>' + TXT(260, 146, "المطبخ", { s: 11 }));
+        '<rect x="226" y="66" width="68" height="68" rx="14" fill="#fff"/><g class="m-bell"><path d="M260 78c-9 0-14 7-14 15v9l-5 6h38l-5-6v-9c0-8-5-15-14-15z" fill="#1b2430"/><circle cx="260" cy="116" r="4" fill="#1b2430"/></g>' + TXT(260, 146, "المطبخ", { s: 11 }));
     }
 
     // ───────── جمع البيانات ─────────
@@ -306,7 +306,7 @@ const OlvMonitor = (function () {
 
     // ───────── حساب التايلات ─────────
     const TILES = [
-      { id: "print", title: "الطابعات", t: ["#f0731a", "#e0367a"], calc(D) {
+      { id: "print", title: "الطابعات", t: ["#f0731a", "#b5503c"], calc(D) {
         const ps = D.printers.map((p) => Object.assign({ name: p.name }, printerState(D, p)));
         const offN = ps.filter((p) => p.st === "off").length;
         const s = !ps.length ? "na" : offN === ps.length ? "off" : offN ? "warn" : "ok";
@@ -322,7 +322,7 @@ const OlvMonitor = (function () {
           sig: "p" + ps.map((p) => p.name + p.st).join("|"), art: () => sceneP(ps),
         };
       } },
-      { id: "router", title: "الراوتر", t: ["#0b86c9", "#4254e8"], calc(D) {
+      { id: "router", title: "الراوتر", t: ["#0b86c9", "#0f4c81"], calc(D) {
         const n = D.net, fresh = D.netFresh;
         const tab = D.beats && D.beats[0];
         const tabOk = tab && D.now - new Date(tab.last_seen).getTime() < 150000;
@@ -341,7 +341,7 @@ const OlvMonitor = (function () {
           last: lastOutage(D, match, ongoing), sig: "r" + (n.router.ok ? 1 : 0) + devs.map((d) => d.name + d.bars + d.ok).join("|"), art: () => sceneR(devs, n.router.ip),
         });
       } },
-      { id: "net", title: "الإنترنت", t: ["#7a46e6", "#e0367a"], calc(D) {
+      { id: "net", title: "الإنترنت", t: ["#6e95be", "#b5503c"], calc(D) {
         const n = D.net, match = (d) => d === "net:internet";
         if (!n || !D.netFresh) return { s: "na", label: "غير متوفر", kpis: [["زمن الرد ms", "—"], ["فقد %", "—"]], rows: [["القياس", staleNote(D), "warn"]], tl: { segs: segsFor(D, match, 0) }, last: lastOutage(D, match, 0), sig: "n-na", art: () => sceneN({ series: [], chips: [["سوبابيس", "—", 0], ["كلاودفلير", "—", 0], ["DNS", "—", 0]], big: "—", sub1: "", sub2: "" }) };
         const i = n.internet, ser = (i.series || []).slice(-40), okv = ser.filter((x) => x != null);
@@ -359,12 +359,12 @@ const OlvMonitor = (function () {
           sig: "n" + ser.join(",") + i.ok, art: () => sceneN({ series: ser, big: i.supabase_ms == null ? "—" : i.supabase_ms + "ms", sub1: "تذبذب ±" + jit, sub2: "فقد " + loss + "%", chips: [["سوبابيس", i.supabase_ms == null ? "×" : i.supabase_ms + "ms", i.supabase_ms != null], ["كلاودفلير", i.cloudflare_ms == null ? "×" : i.cloudflare_ms + "ms", i.cloudflare_ms != null], ["DNS", i.dns_ms == null ? "×" : i.dns_ms + "ms", i.dns_ms != null]] }),
         };
       } },
-      { id: "local", title: "سيرفر المحل", t: ["#4254e8", "#5b47e6"], calc(D) {
+      { id: "local", title: "سيرفر المحل", t: ["#0f4c81", "#5b7c99"], calc(D) {
         const n = D.net, match = (d) => d === "local-server";
-        if (!n || !D.netFresh) return { s: "na", label: "غير متوفر", kpis: [["مهام بالدور", "—"], ["زمن الرد ms", "—"]], rows: [["القياس", staleNote(D), "warn"]], tl: { segs: segsFor(D, match, 0) }, last: lastOutage(D, match, 0), sig: "l-na", art: () => sceneL({ chips: [0, 1, 2, 3].map((k) => ({ name: ["الكاشير", "المطبخ", "الطابعات", "السحابة"][k], fill: "#fff", ink: "#25223a" })) }) };
+        if (!n || !D.netFresh) return { s: "na", label: "غير متوفر", kpis: [["مهام بالدور", "—"], ["زمن الرد ms", "—"]], rows: [["القياس", staleNote(D), "warn"]], tl: { segs: segsFor(D, match, 0) }, last: lastOutage(D, match, 0), sig: "l-na", art: () => sceneL({ chips: [0, 1, 2, 3].map((k) => ({ name: ["الكاشير", "المطبخ", "الطابعات", "السحابة"][k], fill: "#fff", ink: "#1b2430" })) }) };
         const l = n.local, ongoing = !l.ok ? chanSince(D, "local-server") : 0;
         const s = !l.ok ? "off" : !l.online || l.print_pending > 0 ? "warn" : "ok";
-        const W = { fill: "#fff", ink: "#25223a" }, R = { fill: "#ff8a90", ink: "#3a0a0e" }, Y = { fill: "#ffe9a8", ink: "#3a2300" };
+        const W = { fill: "#fff", ink: "#1b2430" }, R = { fill: "#ff8a90", ink: "#3a0a0e" }, Y = { fill: "#ffe9a8", ink: "#3a2300" };
         const chips = [Object.assign({ name: "الكاشير" }, l.ok ? W : R), Object.assign({ name: "المطبخ" }, l.ok ? W : R), Object.assign({ name: "الطابعات" }, !l.ok ? R : l.print_pending ? Y : W), Object.assign({ name: "السحابة" }, !l.ok ? R : l.online ? W : R)];
         return {
           s, label: !l.ok ? "ما ردّ" : !l.online ? "بدون إنترنت" : l.print_pending ? "شغّال، طباعة بالدور" : "شغّال",
@@ -374,7 +374,7 @@ const OlvMonitor = (function () {
           sig: "l" + l.ok + l.online + l.print_pending, art: () => sceneL({ chips }),
         };
       } },
-      { id: "bridge", title: "جسر الطباعة", t: ["#e0367a", "#7a46e6"], calc(D) {
+      { id: "bridge", title: "جسر الطباعة", t: ["#b5503c", "#6e95be"], calc(D) {
         const match = (d) => d === "print-bridge", age = D.hb ? Math.round((D.now - D.hb) / 1000) : null;
         const ps = D.printers.map((p) => Object.assign({ name: p.name }, printerState(D, p)));
         const pend = D.jobs.filter((j) => j.status === "pending"), stuck = pend.filter((j) => D.now - new Date(j.created_at).getTime() > 60000).length;
@@ -409,7 +409,7 @@ const OlvMonitor = (function () {
           sig: "a" + min + (lp ? lp.at : 0) + who, art: () => sceneA({ last: lp, people: who }),
         };
       } },
-      { id: "tablet", title: "تابلت الوايتر", t: ["#e0367a", "#f0731a"], calc(D) {
+      { id: "tablet", title: "تابلت الوايتر", t: ["#b5503c", "#f0731a"], calc(D) {
         const match = (d) => !/^net:|^local-server$|^print-bridge$/.test(d);
         const occMap = {}; D.occ.forEach((o) => (occMap[o.table_number] = o.is_occupied));
         const tables = D.tables.map((t) => ({ no: t.table_number, occ: !!occMap[t.table_number] }));

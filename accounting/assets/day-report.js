@@ -8,9 +8,9 @@
 (function () {
   const W = 1080, P = 72;
   const C = {
-    bg: "#fbf9ff", card: "#ffffff", line: "#dcd8f2", text: "#25223a", muted: "#625d78",
-    gold: "#4254e8", goldDp: "#2c36a8", goldHi: "#d6d0ff", olive: "#0f9d83", red: "#d6285f",
-    blue: "#0b86c9", dark: "#17143a", darkText: "#c9c5ea", delivery: "#e0367a", // ألوان طرق الدفع مثل لوحة التحكم (كاش نيلي، شبكة أزرق، توصيل وردي)
+    bg: "#f6f8fa", card: "#ffffff", line: "#dee5eb", text: "#1b2430", muted: "#5c6672",
+    gold: "#0f4c81", goldDp: "#092f52", goldHi: "#dce7f3", olive: "#0f9d83", red: "#d6285f",
+    blue: "#0b86c9", dark: "#1b2430", darkText: "#c3ccd6", delivery: "#b5503c", // ألوان طرق الدفع مثل لوحة التحكم (كاش نيلي، شبكة أزرق، توصيل وردي)
   };
   const F = (w, s) => `${w} ${s}px Tajawal, system-ui, sans-serif`;
   const money = (n) => olvFormatMoney(n);

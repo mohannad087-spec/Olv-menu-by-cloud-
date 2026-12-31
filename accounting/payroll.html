@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@300;400;500;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/theme.css">
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#fbf9ff">
+<meta name="theme-color" content="#f6f8fa">
 <link rel="apple-touch-icon" href="assets/icons/icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="محاسبة OLV">
@@ -136,7 +136,7 @@
   .pf-sum b{color:var(--paper); font-size:17px; font-weight:800; font-variant-numeric:tabular-nums;}
   .av{width:54px; height:54px; border-radius:50%; display:grid; place-items:center; font-weight:800; font-size:20px; background:var(--ink-2); color:var(--gold-hi); flex:none; border:1px solid var(--hair);}
   .pf{background:var(--ink-3); border-radius:22px; overflow:hidden; min-width:0;}
-  .pf-hero{background:linear-gradient(135deg,#4254e8,#7c4de6 60%,#b04fe0); color:#fff; padding:20px 22px; display:flex; gap:16px; align-items:center; flex-wrap:wrap;}
+  .pf-hero{background:linear-gradient(135deg,#0f4c81,#1d6aa8 60%,#5b7c99); color:#fff; padding:20px 22px; display:flex; gap:16px; align-items:center; flex-wrap:wrap;}
   .pf-hero .av{width:60px; height:60px; font-size:24px; background:rgba(255,255,255,.2); border-color:rgba(255,255,255,.4); color:#fff;}
   .pf-hero h3{margin:0; font-size:23px; font-weight:800; color:#fff; line-height:1.25;}
   .pf-meta{display:flex; flex-wrap:wrap; gap:3px 14px; margin-top:4px; color:rgba(255,255,255,.8); font-size:12.5px;}
@@ -145,7 +145,7 @@
   .pf-net small{display:block; color:rgba(255,255,255,.8); font-size:12px;}
   .pf-net b{display:block; font-size:38px; font-weight:800; line-height:1.05; color:#fff; font-variant-numeric:tabular-nums;}
   .pf-net.neg b{color:#eba18e;}
-  [data-theme="dark"] .pf-hero{background:linear-gradient(135deg,#2b3394,#5a36a8); box-shadow:inset 0 0 0 1px rgba(255,255,255,.1);}
+  [data-theme="dark"] .pf-hero{background:linear-gradient(135deg,#455f7a,#526e8c); box-shadow:inset 0 0 0 1px rgba(255,255,255,.1);}
   [data-theme="dark"] .pf-hero .av{background:rgba(255,255,255,.14);}
   @media (max-width:640px){ .pf-net{margin-inline-start:0; text-align:right; width:100%;} .pf-net b{font-size:34px;} }
   .pc-chip{padding:4px 11px; border-radius:999px; font-size:12px; font-weight:700; white-space:nowrap; background:rgba(var(--gold-rgb),.16); color:var(--gold-hi);}
@@ -191,7 +191,7 @@
   .cal-cell.cov{opacity:.5;}
   .cal-cell.ign{background:transparent; border:2px solid var(--gold); color:var(--gold);}
   .cal-cell.ign b{color:var(--gold);}
-  .cal-cell.open{background:repeating-linear-gradient(135deg,rgba(66,84,232,.38) 0 4px,rgba(66,84,232,.16) 4px 8px);}
+  .cal-cell.open{background:repeating-linear-gradient(135deg,rgba(15,76,129,.38) 0 4px,rgba(15,76,129,.16) 4px 8px);}
   .cal-empty{visibility:hidden;}
   .cal-legend{display:flex; flex-wrap:wrap; gap:4px 14px; margin-top:12px; font-size:12px; color:var(--muted);}
   .cal-legend i{display:inline-block; width:11px; height:11px; border-radius:3px; margin-inline-end:6px; vertical-align:-1px;}
@@ -211,21 +211,21 @@
   .pf-card .ln small{display:block; color:var(--paper); opacity:.72; font-weight:500; font-size:12px; line-height:1.5; margin-top:2px;}
   .pf-card .ln b{font-weight:800; font-size:22px; color:var(--olive); font-variant-numeric:tabular-nums; white-space:nowrap;}
   /* كشف التواريخ بألوان مميزة: ساعات بنفسجي، إضافي وردي، الجمعة أزرق، ناقص/مهمل أحمر، دفعات أزرق، سلف أحمر */
-  .pf-list.dt li{padding:6px 10px; margin:4px 0; border-radius:12px; border:0; background:rgba(66,84,232,.07); box-shadow:inset 3px 0 0 #4254e8;}
+  .pf-list.dt li{padding:6px 10px; margin:4px 0; border-radius:12px; border:0; background:rgba(15,76,129,.07); box-shadow:inset 3px 0 0 #0f4c81;}
   .pf-list.dt li.fri{background:rgba(11,134,201,.12); box-shadow:inset 3px 0 0 #0b86c9;}
   .pf-list.dt li.ign{background:rgba(224,141,0,.14); box-shadow:inset 3px 0 0 #e08d00;}
   .pf-list.dt li.bad{background:rgba(214,40,70,.12); box-shadow:inset 3px 0 0 #d62846;}
   .pf-list.dt li > span{color:var(--paper); font-weight:800;}
   .pf-list.dt li small{color:var(--paper); opacity:.8; font-weight:600;}
-  .pf-list.dt li b{min-width:58px; text-align:center; padding:6px 10px; border-radius:10px; background:#4254e8; color:#fff; font-size:15.5px;}
+  .pf-list.dt li b{min-width:58px; text-align:center; padding:6px 10px; border-radius:10px; background:#0f4c81; color:#fff; font-size:15.5px;}
   .pf-list.dt li.fri b{background:#0b86c9;}
   .pf-list.dt li.ign b{background:#e08d00;}
   .pf-list.dt li.bad b{background:#d62846;}
-  .pf-list.dt li b.ot{background:#c026d3;}
+  .pf-list.dt li b.ot{background:#517ca8;}
   .pf-list.dt.pays li{background:rgba(11,134,201,.10); box-shadow:inset 3px 0 0 #0b86c9;}
   .pf-list.dt.pays li b{background:#0b86c9;}
   .pf-list.dt.pays li b.neg{background:#d62846; color:#fff;}
-  .pf-card.dt-sum{background:linear-gradient(135deg,#4254e8,#7c3aed); border:0; color:#fff;}
+  .pf-card.dt-sum{background:linear-gradient(135deg,#0f4c81,#6793c0); border:0; color:#fff;}
   .pf-card.dt-sum .ln, .pf-card.dt-sum .ln small, .pf-card.dt-sum .ln b{color:#fff; opacity:1;}
   .pf-card.dt-sum .ln small{opacity:.88;}
   .pf-card.dt-sum .ln b{font-size:26px;}
@@ -241,7 +241,7 @@
   .wk-day{border-radius:10px; padding:6px 2px; text-align:center; background:var(--ink-3); border:1px dashed var(--hair); display:flex; flex-direction:column; gap:2px; min-width:0;}
   .wk-day small{font-size:11px; color:var(--paper); opacity:.8;} .wk-day em{font-style:normal; font-size:10.5px; color:var(--paper); opacity:.6;}
   .wk-day b{font-size:15px; font-weight:800; color:var(--paper); font-variant-numeric:tabular-nums;}
-  .wk-day.on{background:#4254e8; border:0;} .wk-day.on small,.wk-day.on b,.wk-day.on em{color:#fff; opacity:1;}
+  .wk-day.on{background:#0f4c81; border:0;} .wk-day.on small,.wk-day.on b,.wk-day.on em{color:#fff; opacity:1;}
   .wk-day.today{background:#0b86c9; border:0;} .wk-day.today small,.wk-day.today b,.wk-day.today em{color:#fff; opacity:1;}
   .wk-day.bad{background:#d62846; border:0;} .wk-day.bad small,.wk-day.bad b,.wk-day.bad em{color:#fff; opacity:1;}
   .wk-day.fut{opacity:.35;}
@@ -902,7 +902,7 @@
       let total = 0, worked = 0, fresh = 0;
       const cells = [];
       // كل دفعة إلها لون: الأيام اللي انحسبت فيها بتتلون فيه، واللي ما اندفعت بتضل بلونها العادي
-      const PAY_COLORS = ["#4254e8", "#0b86c9", "#c026d3", "#e08d00", "#db2777", "#7c3aed"];
+      const PAY_COLORS = ["#0f4c81", "#0b86c9", "#517ca8", "#e08d00", "#c6553c", "#6793c0"];
       const myPays = history.filter((p) => p.profile_id === r.profileId).slice().sort((x, y) => (x.period_start < y.period_start ? -1 : 1));
       const payOf = (day) => { const i = myPays.findIndex((p) => p.period_start <= day && day <= p.period_end); return i < 0 ? null : { p: myPays[i], c: PAY_COLORS[i % PAY_COLORS.length] }; };
       for (let i = 0; i < lead; i++) cells.push('<div class="cal-empty"></div>');
@@ -1595,14 +1595,14 @@ ${L.pending > 0.005 ? `<div class="tot"><span>خصم لسا ما اعتُمد</s
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap">
 <style>
 *{box-sizing:border-box}
-body{font-family:Tajawal,Arial,sans-serif;margin:0 auto;max-width:780px;color:#1f1d2b;padding:20px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{font-family:Tajawal,Arial,sans-serif;margin:0 auto;max-width:780px;color:#202428;padding:20px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .page{border:2px solid #222;padding:26px 28px}
 .hd{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #222;padding-bottom:12px}.hd h1{margin:0;font-size:24px}.hd small{display:block;color:#666;font-size:12px;margin-top:2px}
 .logo{background:#000;border-radius:10px;padding:8px 16px;color:#caa24a;font-weight:800;font-size:24px}
 .info{display:grid;grid-template-columns:1.4fr 1.4fr 1fr;border:1px solid #bbb;border-radius:6px;margin:14px 0}.info div{padding:8px 12px;border-inline-start:1px solid #ddd;font-size:13.5px}.info div:first-child{border:0}.info small{display:block;color:#777;font-size:11.5px}
 .two{display:grid;grid-template-columns:1fr 1fr;border:1px solid #bbb;border-radius:6px;overflow:hidden}.col h3{margin:0;padding:8px 12px;background:#f0f0f0;font-size:14px}.col+.col{border-inline-start:1px solid #bbb}
 table{width:100%;border-collapse:collapse;font-size:13.5px}td,th{padding:7px 12px;border-bottom:1px solid #e6e6ef;text-align:right}td:last-child,th:last-child{text-align:left;font-variant-numeric:tabular-nums;font-weight:700}th{color:#777;font-weight:600;font-size:12.5px}
-.calc{border:1px solid #bbb}.calc tr.m td:last-child{color:#d62846}.calc tr.sh td{background:#1f1d2b;color:#fff;font-weight:800;text-align:right}.calc tr.st td{background:#f0f0f0;font-weight:800}
+.calc{border:1px solid #bbb}.calc tr.m td:last-child{color:#d62846}.calc tr.sh td{background:#202428;color:#fff;font-weight:800;text-align:right}.calc tr.st td{background:#f0f0f0;font-weight:800}
 .daily{margin-top:16px;border:1px dashed #888;border-radius:8px;padding:10px 14px;font-size:13px;font-weight:700;line-height:1.8}
 .net{margin-top:14px;border:2px solid #222;border-radius:8px;display:flex;justify-content:space-between;align-items:center;padding:14px 18px}.net b{font-size:30px;font-variant-numeric:tabular-nums}.net small{display:block;color:#666;font-size:12px;margin-bottom:2px}.net span{font-weight:700;font-size:15px}
 h2{font-size:14px;margin:18px 0 6px}.days td{padding:5px 12px;font-size:13px}.warn{color:#d62846}

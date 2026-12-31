@@ -1,0 +1,34 @@
+/* ===== بلاطات الرئيسية v3 (2026-12-31): شكل أنعم، حركة نابضة، وألوان أزرق ورمادي (بدون بنفسجي) =====
+   طبقة فوق ستايل index.html، بتشتغل بكل الأوضاع. transform/opacity/box-shadow بس، وبتتوقف مع reduced-motion. */
+.bento{--t3-spring:cubic-bezier(.2,.9,.25,1.12); --t3-out:cubic-bezier(.16,1,.3,1); gap:16px;}
+.bento .t{border-radius:28px; transition:transform .5s var(--t3-spring), box-shadow .4s var(--t3-out); animation:t3-rise .7s var(--t3-out) backwards; animation-delay:calc(var(--k,0) * 60ms); --mx:50%; --my:0%;}
+.bento .t:nth-child(1){--k:0} .bento .t:nth-child(2){--k:1} .bento .t:nth-child(3){--k:2} .bento .t:nth-child(4){--k:3} .bento .t:nth-child(5){--k:4}
+.bento .t:nth-child(6){--k:5} .bento .t:nth-child(7){--k:6} .bento .t:nth-child(8){--k:7} .bento .t:nth-child(9){--k:8} .bento .t:nth-child(n+10){--k:9}
+@keyframes t3-rise{from{opacity:0; transform:translateY(22px) scale(.97);}}
+/* ضوء بيتبع المؤشر بدل الدوائر اللي كانت بتتحرك لحالها */
+.bento .t::after{animation:none!important; width:auto!important; height:auto!important; inset:0!important; border-radius:inherit!important; display:block!important;
+  background:radial-gradient(280px circle at var(--mx) var(--my), color-mix(in srgb,var(--tc,#0f4c81) 16%,transparent), transparent 70%)!important; opacity:0; transition:opacity .35s; pointer-events:none;}
+.bento .t:hover::after{opacity:1;}
+.bento .t.netg::after{display:none!important;}
+.bento .t .lbl>.icon{border-radius:12px; transition:transform .5s var(--t3-spring);}
+@media (hover:hover) and (pointer:fine){
+  .bento .t:hover{transform:translateY(-6px)!important;}
+  .bento .t:hover .lbl>.icon{animation:none!important; transform:rotate(-8deg) scale(1.1);}
+}
+.bento .t:active{transform:translateY(-2px) scale(.985)!important; transition-duration:.12s;}
+/* ألوان: أزرق على رمادي */
+:root:not([data-theme="dark"]) body.nm-page .bento .t:not(.hero):not(.netg):not(.cta){
+  background:#f8f8f9!important; border:0!important;
+  box-shadow:inset 0 1px 0 #fff,0 0 0 1px rgba(27,36,48,.07),0 2px 4px -1px rgba(20,30,50,.06),0 18px 32px -20px rgba(27,45,70,.24)!important;}
+:root:not([data-theme="dark"]) body.nm-page .bento .t:not(.hero):not(.netg):not(.cta):hover{
+  box-shadow:inset 0 1px 0 #fff,0 0 0 1px rgba(27,36,48,.08),0 4px 8px -2px rgba(20,30,50,.08),0 30px 44px -20px rgba(27,45,70,.32)!important;}
+:root:not([data-theme="dark"]) body.nm-page .bento .t.hero,:root:not([data-theme="dark"]) body.nm-page .bento .t.hero:not(.on),:root:not([data-theme="dark"]) .hero{
+  background:linear-gradient(160deg,#1d6aa8,#0f4c81)!important; box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 30px 50px -24px rgba(15,76,129,.55)!important;}
+:root:not([data-theme="dark"]) body.nm-page .bento .t.netg,:root:not([data-theme="dark"]) body.nm-page .bento .t.netg:not(.on){
+  background:#1e2530!important; box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 24px 40px -22px rgba(20,30,50,.6)!important;}
+:root:not([data-theme="dark"]) .bento .t.cta{background:linear-gradient(160deg,#37678f,#254a6c)!important;}
+:root:not([data-theme="dark"]) .bento .t:nth-child(2),:root:not([data-theme="dark"]) .bento .t:nth-child(8){--tc:#0f4c81; --tb:#e3ecf5;}
+:root:not([data-theme="dark"]) .bento .t:nth-child(5){--tc:#c7893a; --tb:#f7ecd9;}
+:root:not([data-theme="dark"]) .bento .t:nth-child(6),:root:not([data-theme="dark"]) .bento .t:nth-child(10){--tc:#5b7c99; --tb:#e6ecf1;}
+:root:not([data-theme="dark"]) .bento .t:nth-child(7){--tc:#486784; --tb:#e3eaf1;}
+@media (prefers-reduced-motion: reduce){ .bento .t{animation:none!important; transition:none!important;} .bento .t::after{display:none!important;} }

@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@300;400;500;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/theme.css">
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#fbf9ff">
+<meta name="theme-color" content="#f6f8fa">
 <link rel="apple-touch-icon" href="assets/icons/icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="محاسبة OLV">
@@ -547,12 +547,12 @@
       <div style="display:flex; align-items:flex-end; gap:20px; flex-wrap:wrap; margin-bottom:16px;">
         <div>
           <label class="hint" for="theme-bg-input" style="display:block; margin-bottom:6px;">لون الخلفية</label>
-          <input type="color" id="theme-bg-input" value="#fbf9ff"
+          <input type="color" id="theme-bg-input" value="#f6f8fa"
             style="width:56px; height:44px; border:1px solid var(--hair); border-radius:8px; background:var(--ink-2); padding:2px; cursor:pointer;">
         </div>
         <div>
           <label class="hint" for="theme-accent-input" style="display:block; margin-bottom:6px;">لون العلامة/الأزرار</label>
-          <input type="color" id="theme-accent-input" value="#4254e8"
+          <input type="color" id="theme-accent-input" value="#0f4c81"
             style="width:56px; height:44px; border:1px solid var(--hair); border-radius:8px; background:var(--ink-2); padding:2px; cursor:pointer;">
         </div>
         <button type="button" class="btn gold" id="theme-preview-btn" style="pointer-events:none;">مثال على الزر</button>
@@ -590,8 +590,8 @@
     document.getElementById("import-menu-btn").innerHTML = olvIcon("refresh") + "<span>مزامنة الأصناف من موقع المنيو الحقيقي</span>";
 
     // ---- تخصيص ثيم البرنامج الكامل (خلفية + لون علامة) ----
-    const DEFAULT_BG = "#fbf9ff";
-    const DEFAULT_ACCENT = "#4254e8";
+    const DEFAULT_BG = "#f6f8fa";
+    const DEFAULT_ACCENT = "#0f4c81";
     const bgInput = document.getElementById("theme-bg-input");
     const themeAccentInput = document.getElementById("theme-accent-input");
     const savedTheme = olvGetCustomThemeColors();
