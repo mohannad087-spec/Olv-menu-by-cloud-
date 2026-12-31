@@ -142,3 +142,6 @@
 - [ ] reduced-motion وreduced-transparency مغطّايين
 - [ ] انفحصت على 390px (موبايل) و1194px (تابلت) بالوضعين
 - [ ] `node scripts/check.mjs`
+
+## 0c. مكتبات الحركة بالرئيسية (2026-12-31)
+نسخ vanilla مدمجة محلياً بـ `accounting/assets/vendor/` (MIT): Motion (دخول البلاطات ورفعة نابضة)، NumberFlow lite (أرقام بتتدحرج)، bezier-easing (منحنى الدخول). الصفحة الرئيسية فقط؛ ممنوعة بـ POS والمطبخ. لو فشل تحميلها بيرجع CSS العادي.

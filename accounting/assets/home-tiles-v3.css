@@ -59,3 +59,10 @@
   .bento .t.k-low,.bento .t.k-pay{grid-column:span 12;} .bento .t.k-count,.bento .t.k-avg,.bento .t.k-best{grid-column:span 6;}
 }
 @media (prefers-reduced-motion: reduce){ .bento .big,.bento .nv,.bento .mid,.bento .cpct{animation:none!important;} }
+
+/* لما Motion تشتغل بتتكفّل بالدخول والرفعة، فنوقف نسخة CSS حتى ما يتعاركوا */
+.t3-js .bento .t{animation:none;}
+@media (hover:hover) and (pointer:fine){.t3-js .bento .t:hover,.t3-js .bento .t:active{transform:none!important;}}
+.bento olv-number-flow{--number-flow-char-height:1em;}
+/* الرقم المتدحرج (NumberFlow) بيعيش بـ shadow DOM وما بيشوف نص التدرّج، فنعطيه لون صريح */
+.bento .t:not(.cta):not(.hero) .mid:has(olv-number-flow){background:none!important; -webkit-text-fill-color:currentColor!important; color:var(--tc)!important;}

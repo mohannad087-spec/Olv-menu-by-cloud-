@@ -459,7 +459,10 @@
   @media (prefers-reduced-motion:reduce){ .bento .t *, .bento .t::before{animation:none!important; transition:none!important;} }
 </style>
 <link rel="stylesheet" href="assets/home-tiles-v3.css">
-<script defer src="assets/home-tiles-v3.js"></script>
+<script defer src="assets/vendor/motion-15.1.0.min.js"></script>
+  <script defer src="assets/vendor/bezier-easing-3.2.0.min.js"></script>
+  <script defer src="assets/vendor/number-flow-lite.min.js"></script>
+  <script defer src="assets/home-tiles-v3.js"></script>
 </head>
 <body class="olv-glass nm-page">
   <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="cmp-g-up" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0f4c81"/><stop offset="1" stop-color="#1d6aa8"/></linearGradient><linearGradient id="cmp-g-down" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1d6aa8"/><stop offset="1" stop-color="#b5503c"/></linearGradient><radialGradient id="cmp-gl"><stop offset="0" stop-color="#1d6aa8" stop-opacity=".5"/><stop offset="1" stop-color="#1d6aa8" stop-opacity="0"/></radialGradient><linearGradient id="sc-mtl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#baccdf"/><stop offset="1" stop-color="#7a98b7"/></linearGradient><linearGradient id="sc-bm-up" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#1d6aa8"/><stop offset="1" stop-color="#0f4c81"/></linearGradient><linearGradient id="sc-bm-dn" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#1d6aa8"/><stop offset="1" stop-color="#b5503c"/></linearGradient><linearGradient id="sc-p-up" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0f4c81"/><stop offset="1" stop-color="#1d6aa8"/></linearGradient><linearGradient id="sc-p-dn" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b5503c"/><stop offset="1" stop-color="#1d6aa8"/></linearGradient><linearGradient id="sc-p-y" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d0dce9"/><stop offset="1" stop-color="#a3b8cd"/></linearGradient></defs></svg>
@@ -675,6 +678,8 @@
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     // الرقم بيعدّ من صفر لقيمته (حوالي ثانية) — بس أول ما تفتح الصفحة
     function countUp(el, to, fmt) {
+      // أرقام بتتدحرج (NumberFlow) لو المكتبة محمّلة وما في تقليل حركة
+      if (!reduceMotion && window.OLVNumberFlow) { try { var probe = String(fmt(1.5)); if (OLVNumberFlow.mount(el, to, /[.٫]/.test(probe) ? 2 : 0)) return; } catch (e) {} }
       if (reduceMotion) { el.textContent = fmt(to); return; }
       const t0 = performance.now(), d = 1000;
       (function step(t) {
