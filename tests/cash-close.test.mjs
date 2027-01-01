@@ -22,8 +22,6 @@ test('cash shifts | reconcile, serialize, preserve originals', {skip:!BIN},async
  let snap=preview();
  const close=(args="10,1,14,2,3,null",ref=randomUUID())=>"select close_cash_shift('2030-01-01','"+ref+"','"+snap+"',"+args+")";
  assert.throws(()=>d.run(close("10,0,15,2,3,'x'")),/مصروفات/);
- for(const a of ['10,1,13,2,3','10,1,14,1,3','10,1,14,2,0','9,1,13,2,3'])
- assert.throws(()=>d.run(close(a+',null')),/سبب/);
  d.admin("insert into public.sales_entries(entry_date,card_amount) values('2030-01-01',1)");
  assert.throws(()=>d.run(close()),/تغيّرت/);
  snap=preview();

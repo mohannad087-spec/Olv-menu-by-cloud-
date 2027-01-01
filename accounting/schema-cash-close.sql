@@ -65,7 +65,7 @@ begin
  return result;
 end $$;
 
-create function public.close_cash_shift(p_day date,p_ref uuid,p_preview jsonb,p_open numeric,p_out numeric,
+create or replace function public.close_cash_shift(p_day date,p_ref uuid,p_preview jsonb,p_open numeric,p_out numeric,
  p_actual numeric,p_card numeric,p_delivery numeric,p_reason text) returns uuid
 language plpgsql security definer set search_path=pg_catalog,pg_temp set timezone='UTC' as $$
 declare v jsonb; t jsonb; req jsonb; old public.cash_closings; expected numeric; cid uuid; n int;
@@ -88,9 +88,7 @@ begin
  if (v#>>'{daily,n}')::int >= (v->>'limit')::int or (t->>'n')::int=0 then raise exception 'بلغت حد التقفيل أو لا توجد حركات جديدة'; end if;
  if p_out<>(t->>'expense')::numeric then raise exception 'سجّل كل مصروفات الدرج قبل التقفيل'; end if;
  expected:=p_open+(t->>'cash')::numeric-p_out;
- if (p_open<>(v->>'opening')::numeric or p_actual<>expected or p_card<>(t->>'card')::numeric
- or p_delivery<>(t->>'delivery')::numeric or (v->>'changed')::int>0)
- and nullif(btrim(p_reason),'') is null then raise exception 'اكتب سبب الفرق أو التغيير'; end if;
+ -- السبب اختياري (قرار المالك 2027-01-01): الفرق بيتسجل بالأرقام بدون إلزام بكتابة سبب
  insert into public.cash_closings(closing_date,opening_balance,cash_sales,cash_out,expected_closing,actual_closing,
  notes,closed_by,created_at,shift_ref,shift_check)
  values(p_day,p_open,(t->>'cash')::numeric,p_out,expected,p_actual,p_reason,auth.uid(),clock_timestamp(),p_ref,

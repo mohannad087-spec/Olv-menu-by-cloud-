@@ -308,12 +308,12 @@
             </li>
           </ul>
           <p class="cr-aside" id="other-pay" hidden></p>
-          <div class="cr-match" id="card-match">
-            <p>طابق الوردية مع الكشوف. اكتب صفر إذا ما في دفعات.</p>
-            <label>الشبكة وكليك الفعلي<input type="number" id="card_actual" step="0.01" min="0" inputmode="decimal" required></label>
+          <div class="cr-match" id="card-match" hidden>
+            <p>اختياري: إذا بدك تطابق الشبكة والتوصيل مع الكشوف اكتبهم، وإلا بنعتمد المسجّل بالنظام.</p>
+            <label>الشبكة وكليك الفعلي<input type="number" id="card_actual" step="0.01" min="0" inputmode="decimal"></label>
             <p class="cr-aside" id="card-match-out" aria-live="polite"></p>
-            <label>التوصيل الفعلي<input type="number" id="delivery_actual" step="0.01" min="0" inputmode="decimal" required></label>
-            <p class="cr-aside">اكتب سبب أي فرق بالملاحظات قبل الحفظ.</p>
+            <label>التوصيل الفعلي<input type="number" id="delivery_actual" step="0.01" min="0" inputmode="decimal"></label>
+            
           </div>
         </section>
 
@@ -333,7 +333,7 @@
           </div>
 
           <div class="field">
-            <label for="notes" id="notes-label">ملاحظة (مطلوبة عند وجود فرق)</label>
+            <label for="notes" id="notes-label">ملاحظة (اختيارية)</label>
             <input type="text" id="notes" maxlength="300" placeholder="مثلًا: مين كان عالكاش، أو أي شي صار">
           </div>
           <div class="cr-save">
@@ -473,7 +473,7 @@
         $("r-title").textContent = "اكتب المبلغ اللي عدّيته";
         $("r-sub").textContent = "وبنقارنه بالمفروض";
         $("r-val").textContent = "";
-        $("notes-label").textContent = "ملاحظة (مطلوبة عند وجود فرق)";
+        $("notes-label").textContent = "ملاحظة (اختيارية)";
         return;
       }
       const diff = r2(Number(raw) - exp);
@@ -484,7 +484,7 @@
       $("r-sub").textContent = s.cls === "ok" ? "الموجود نفس المفروض بالضبط" :
         (s.cls === "short" ? "الموجود أقل من المفروض. اكتب السبب إذا بتعرفه" : "الموجود أكتر من المفروض. ممكن بيع ما انسجّل أو فراطة زيادة");
       $("r-val").innerHTML = `<span class="num">${s.cls === "ok" ? "0.00" : (diff > 0 ? "+" : "−") + money(Math.abs(diff))}</span>`;
-      $("notes-label").textContent = s.cls === "ok" ? "ملاحظة (مطلوبة عند وجود فرق)" : "سبب " + s.word + " (مطلوب)";
+      $("notes-label").textContent = s.cls === "ok" ? "ملاحظة (اختيارية)" : "سبب " + s.word + " (اختياري)";
     }
     // مطابقة الشبكة/كليك: الفرق بين الفعلي والمسجّل = دفعات انسجلت كاش بالغلط (بتزيّد المفروض بالدرج)
     function recalcCardMatch() {
@@ -839,7 +839,7 @@
       try {
         requireSync();
         const current = shift;
-        if (["card_actual","delivery_actual","cash_out","opening_balance"].some(id => $(id).value === "")) throw new Error("عبّي كل مبالغ المطابقة، حتى لو صفر");
+        if (["cash_out","opening_balance"].some(id => $(id).value === "")) throw new Error("عبّي رصيد البداية ومصروفات الدرج، حتى لو صفر");
         if (!current || current.date !== $("closing_date").value || !current.preview.pending.n)
           throw new Error("انتظر تحميل الحركات أو حدّث الصفحة");
         const payload = {
@@ -854,8 +854,8 @@
         };
         const { error } = await window.supabaseClient.rpc("close_cash_shift",{
           p_day:current.date,p_ref:current.ref,p_preview:current.preview,p_open:payload.opening_balance,
-          p_out:payload.cash_out,p_actual:payload.actual_closing,p_card:Number($("card_actual").value),
-          p_delivery:Number($("delivery_actual").value),p_reason:payload.notes
+          p_out:payload.cash_out,p_actual:payload.actual_closing,p_card:$("card_actual").value === "" ? Number(current.preview.pending.card) : Number($("card_actual").value),
+          p_delivery:$("delivery_actual").value === "" ? Number(current.preview.pending.delivery) : Number($("delivery_actual").value),p_reason:payload.notes
         });
         if (error) throw error;
         const s = state(payload.actual_closing - payload.expected_closing);
