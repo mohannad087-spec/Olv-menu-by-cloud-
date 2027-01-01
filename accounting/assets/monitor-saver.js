@@ -205,7 +205,9 @@
   // اختصار: Ctrl+Alt+M بيشغّل السكرين سيفر فورًا (بدون ما تنتظر دقيقتين)
   document.addEventListener("keydown", (e) => { if (e.ctrlKey && e.altKey && (e.code === "KeyM")) { e.preventDefault(); if (!active) show(); } }, true);
   ["pointermove", "mousemove", "pointerdown", "mousedown", "keydown", "wheel", "touchstart", "scroll"].forEach((ev) => document.addEventListener(ev, activity, { passive: true, capture: true }));
-  if (!STANDALONE) setInterval(() => { if (!active && Date.now() - last >= IDLE_MS) show(); }, 1000);
+  // خيار التعطيل (لكل جهاز): لو مطفي بيبطل يطلع لحاله بعد الخمول، وبتظل تشغّله يدوي بالاختصار أو بالزر
+  const autoOff = () => { try { return localStorage.getItem("olv-saver-off") === "1"; } catch (e) { return false; } };
+  if (!STANDALONE) setInterval(() => { if (!active && !autoOff() && Date.now() - last >= IDLE_MS) show(); }, 1000);
 
   window.OlvSaver = { show, hide, isActive: () => active, setLast: (t) => { last = t; } };
 })();
