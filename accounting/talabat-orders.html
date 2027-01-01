@@ -1,0 +1,761 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>طلبات (Talabat) — محاسبة OLV</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@300;400;500;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@300;400;500;700;800&display=swap" rel="stylesheet"></noscript>
+<link rel="stylesheet" href="assets/theme.css">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#fbf9ff">
+<link rel="apple-touch-icon" href="assets/icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="محاسبة OLV">
+<script>
+(function(){
+  function computeTheme(){
+    var mode = localStorage.getItem('olv_theme_mode_v2') || 'light';
+    var hour = new Date().getHours();
+    return mode === 'auto' ? (hour >= 6 && hour < 18 ? 'light' : 'dark') : mode;
+  }
+  function applyCustomTheme(){
+    var root = document.documentElement.style;
+    var props = ['--ink', '--ink-2', '--ink-3', '--paper', '--muted', '--hair', '--hair-soft',
+      '--overlay-bg', '--gold', '--gold-hi', '--gold-dp', '--gold-rgb', '--on-gold'];
+    try {
+      var raw = localStorage.getItem('olv_custom_theme_v2');
+      var t = raw ? JSON.parse(raw) : null;
+      if (!t) {
+        props.forEach(function (p) { root.removeProperty(p); });
+        return false;
+      }
+      document.documentElement.setAttribute('data-theme', t.isDark ? 'dark' : 'light');
+      root.setProperty('--ink', t.ink);
+      root.setProperty('--ink-2', t.ink2);
+      root.setProperty('--ink-3', t.ink3);
+      root.setProperty('--paper', t.paper);
+      root.setProperty('--muted', t.muted);
+      root.setProperty('--hair', t.hair);
+      root.setProperty('--hair-soft', t.hairSoft);
+      root.setProperty('--overlay-bg', t.overlayBg);
+      root.setProperty('--gold', t.gold);
+      root.setProperty('--gold-hi', t.goldHi);
+      root.setProperty('--gold-dp', t.goldDp);
+      root.setProperty('--gold-rgb', t.goldRgb);
+      root.setProperty('--on-gold', t.onGold);
+      return true;
+    } catch (e) {
+      props.forEach(function (p) { root.removeProperty(p); });
+      return false;
+    }
+  }
+  window.olvApplyTheme = function(){
+    var theme = computeTheme();
+    document.documentElement.setAttribute('data-theme', theme);
+    window.olvCustomThemeActive = applyCustomTheme();
+  };
+  window.olvApplyTheme();
+})();
+</script>
+<style>
+  .wrap.io-wrap{max-width:var(--page-max);}
+  .io-pagehead{display:flex; align-items:flex-end; justify-content:space-between; gap:14px; flex-wrap:wrap; margin:4px 0 14px;}
+  .io-pagehead h1{font-size:clamp(24px,4vw,34px); font-weight:800; line-height:1.15; margin:0;}
+  .io-pagehead .io-sub{color:var(--muted); font-size:13.5px; margin-top:4px; line-height:1.6;}
+  .io-sum{display:flex; gap:8px; flex-wrap:wrap;}
+  .io-pill{display:inline-flex; align-items:center; gap:8px; min-height:44px; padding:0 16px; border-radius:999px; border:1px solid var(--hair); background:var(--ink-2); font-size:14px; font-weight:700;}
+  .io-pill b{font-size:18px; font-weight:800; font-variant-numeric:tabular-nums;}
+  .io-pill.new{background:var(--gold); border-color:var(--gold); color:var(--on-gold);}
+  .io-help{margin:0 0 14px; font-size:13px; color:var(--muted);}
+  .io-help summary{cursor:pointer; min-height:36px; display:inline-flex; align-items:center; font-weight:700; color:var(--gold-hi);}
+  .io-help p{margin:4px 0 0; line-height:1.8; max-width:820px;}
+  .io-sec{display:flex; align-items:center; gap:8px; font-size:15px; font-weight:800; margin:18px 0 10px;}
+  .io-sec:first-of-type{margin-top:0;}
+  .io-sec .icon{width:18px; height:18px; color:var(--gold-hi);}
+  .io-sec .n{color:var(--muted); font-weight:500; font-size:13.5px;}
+  .io-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(330px,1fr)); gap:14px; margin-bottom:6px;}
+  .io-card{
+    background:var(--ink-2); border:1px solid var(--hair-soft); border-radius:18px; padding:16px;
+    box-shadow:var(--card-shadow); display:flex; flex-direction:column; min-width:0;
+  }
+  .io-card.io-new{border-color:var(--gold); box-shadow:0 0 0 1px var(--gold), 0 8px 24px rgba(var(--gold-rgb),.15);}
+  .io-card.io-prep{background:var(--ink-3);}
+  .io-head{display:flex; align-items:center; justify-content:space-between; margin-bottom:8px; gap:10px;}
+  .io-time{font-size:14px; font-weight:700; color:var(--muted); margin-inline-end:auto; display:inline-flex; align-items:center; gap:4px;}
+  .io-head b{font-weight:800; font-size:21px; color:var(--gold-hi);}
+  .io-total{font-weight:800; font-size:20px; white-space:nowrap; font-variant-numeric:tabular-nums; text-align:left;}
+  .io-badges{display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:10px;}
+  .io-mode-badge{
+    font-size:12px; border:1px solid var(--hair); border-radius:999px; padding:3px 10px;
+    color:var(--muted); display:inline-flex; align-items:center; gap:4px;
+  }
+  .io-mode-badge .icon{width:12px; height:12px;}
+  .io-status-badge{font-size:11.5px; font-weight:700; border-radius:999px; padding:3px 10px;}
+  .io-status-new{background:var(--gold); color:var(--on-gold);}
+  .io-status-preparing{background:rgba(15,157,131,.15); color:var(--ok); border:1px solid rgba(15,157,131,.35);}
+  .io-status-other{background:transparent; color:var(--muted); border:1px solid var(--hair);}
+  .tl-money-box{
+    display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px;
+    background:var(--ink-3); border:1px solid var(--hair-soft); border-radius:12px;
+    padding:10px 12px; margin:8px 0 10px; text-align:center;
+  }
+  .tl-money-box span{display:block; font-size:11.5px; color:var(--muted);}
+  .tl-money-box b{display:block; font-size:15px; font-weight:800; font-variant-numeric:tabular-nums; margin-top:2px;}
+  .tl-money-box .net b{color:var(--ok);}
+  .tl-money-box .comm b{color:var(--danger-hi, var(--danger));}
+  .io-items{margin:6px 0 0; flex:1;}
+  .io-item{padding:8px 0; border-bottom:1px solid var(--hair-soft); font-size:13.5px;}
+  .io-item:last-child{border-bottom:none;}
+  .io-item-main{display:flex; align-items:center; justify-content:space-between; gap:8px;}
+  .io-item-left{display:flex; align-items:center; gap:8px; min-width:0;}
+  .io-qty-badge{
+    flex:none; background:var(--gold); color:var(--on-gold);
+    font-weight:700; font-size:12px; min-width:24px; height:22px; border-radius:7px;
+    display:flex; align-items:center; justify-content:center; padding:0 4px;
+  }
+  .io-item-name{overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .io-item-price{color:var(--muted); flex:none; white-space:nowrap; font-variant-numeric:tabular-nums;}
+  .io-item-note{color:var(--olive); font-size:12px; margin-top:3px; margin-inline-start:32px;}
+  .io-matched{color:var(--ok); font-size:11.5px; margin-top:3px; margin-inline-start:32px;}
+  .io-unmatched select{margin-top:6px; width:100%; min-height:44px; background:var(--ink-3); border:1px solid var(--danger); color:var(--paper); padding:9px; border-radius:12px; font-size:16px; font-family:'Tajawal',sans-serif;}
+  .io-actions{display:flex; gap:8px; flex-wrap:wrap; margin-top:14px; padding-top:14px; border-top:1px solid var(--hair-soft);}
+  .io-actions .btn{min-height:48px; flex:1; justify-content:center; display:inline-flex; align-items:center; gap:6px;}
+  .io-actions .btn.pay{background:var(--olive); color:var(--on-olive); border-color:var(--olive); font-weight:700;}
+  .io-actions .btn.pay:disabled{opacity:.5;}
+  .io-actions .btn.danger{flex:0 0 auto;}
+  .io-waiting{
+    color:var(--muted); font-size:12.5px; text-align:center; margin-top:14px; padding-top:14px;
+    border-top:1px solid var(--hair-soft); display:flex; align-items:center; justify-content:center; gap:6px;
+  }
+  .io-empty{padding:44px 12px; text-align:center; color:var(--muted); line-height:1.8;}
+  .io-empty .icon{width:32px; height:32px; color:var(--olive); display:block; margin:0 auto 10px;}
+  .tl-admin{margin-top:22px;}
+  .tl-admin summary{cursor:pointer; font-weight:800; font-size:15px; min-height:44px; display:flex; align-items:center; justify-content:space-between; gap:10px;}
+  .tl-admin-grid{display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:12px; margin-top:12px;}
+  .tl-webhook-box{
+    display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:12px;
+    background:var(--ink-3); border:1px solid var(--hair-soft); border-radius:12px; padding:10px 12px;
+  }
+  .tl-webhook-box code{flex:1; min-width:200px; direction:ltr; text-align:left; font-size:12.5px; word-break:break-all;}
+  .tl-status-dots{display:flex; gap:10px; flex-wrap:wrap; margin-top:10px; font-size:13px;}
+  .tl-dot{display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:999px; background:var(--ink-3); border:1px solid var(--hair-soft);}
+  .tl-dot i{width:8px; height:8px; border-radius:50%; background:var(--danger);}
+  .tl-dot.ok i{background:var(--ok);}
+</style>
+</head>
+<body class="nm-page">
+  <div id="olv-nav"></div>
+  <div class="wrap io-wrap">
+    <div class="err" id="err"></div>
+    <div class="group" id="tl-preview-banner" hidden style="padding:12px 16px; margin-bottom:14px; border-color:var(--gold); background:var(--ink-3);">
+      <b>وضع المعاينة المحلية (Preview)</b> — البيانات تجريبية للعرض والتجربة فقط، ولا تمس قاعدة البيانات الحية أو فرع <code>main</code>.
+    </div>
+    <header class="io-pagehead">
+      <div>
+        <h1>طلبات (Talabat)</h1>
+        <div class="io-sub">استقبال طلبات طلبات وتسجيلها بالمحاسبة والمخزون بعد خصم العمولة تلقائياً.</div>
+      </div>
+      <div class="io-sum" aria-live="polite">
+        <span class="io-pill new">جديدة <b id="k-new">0</b></span>
+        <span class="io-pill">قيد التحضير <b id="k-prep">0</b></span>
+        <span class="io-pill">صافي اليوم <b id="k-net">0.00</b></span>
+      </div>
+    </header>
+    <details class="io-help">
+      <summary>كيف بتشتغل؟</summary>
+      <p>لما يوصل طلب من طلبات بيظهر هون تلقائياً. اربط أي صنف جديد بمنتج المحاسبة أول مرة، وبعدين اضغط «قبول وتسجيل» — بينخصم من المخزون، بتنطبع تذكرة المطبخ والفاتورة، وبيتسجّل البيع بإجمالي الطلب بخانة «توصيل / تطبيقات» بنوع طلب «طلبات»، وعمولة طلبات بتنسجل مصروف منفصل (عمولة طلبات) مش من الدرج.</p>
+    </details>
+    <div id="orders-list">
+      <div class="io-empty">جاري التحميل...</div>
+    </div>
+
+    <details class="group tl-admin" id="tl-admin" hidden>
+      <summary><span>إعدادات واختبار ربط طلبات (للمالك والمدير)</span></summary>
+      <div class="tl-admin-grid">
+        <div class="field">
+          <label for="tl-pct">نسبة عمولة طلبات (%)</label>
+          <input type="number" id="tl-pct" min="0" max="100" step="0.1" value="20" dir="ltr">
+        </div>
+        <div class="field">
+          <label for="tl-basis">أساس احتساب العمولة</label>
+          <select id="tl-basis">
+            <option value="items">إجمالي الأصناف فقط (بدون رسوم التوصيل)</option>
+            <option value="total">إجمالي الطلب مع رسوم التوصيل</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="tl-mode">وضع التشغيل</label>
+          <select id="tl-mode">
+            <option value="true">وضع التجربة (بدون إرسال ردود لخادم طلبات)</option>
+            <option value="false">الوضع الحي (إرسال قبول/رفض/جاهز لطلبات)</option>
+          </select>
+        </div>
+      </div>
+      <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:10px;">
+        <button type="button" class="btn gold" id="tl-save-cfg">حفظ الإعدادات</button>
+        <button type="button" class="btn" id="tl-sim-btn">إرسال طلب تجريبي (محاكاة)</button>
+        <button type="button" class="btn" id="tl-health-btn">فحص اتصال الخادم</button>
+      </div>
+      <div class="tl-webhook-box">
+        <span class="hint">رابط Webhook للتسجيل في بوابة مطوري طلبات:</span>
+        <code id="tl-webhook-url">—</code>
+        <button type="button" class="btn small" id="tl-copy-url">نسخ الرابط</button>
+      </div>
+      <div class="tl-status-dots" id="tl-health-dots"></div>
+    </details>
+  </div>
+
+  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3"></script>
+  <script defer src="config.js"></script>
+  <script defer src="assets/offline-queue.js"></script>
+  <script defer src="assets/finance-calc.js"></script>
+  <script defer src="assets/auth-guard.js"></script>
+  <script defer src="assets/supabase-client.js"></script>
+  <script defer src="assets/layout.js"></script>
+  <script defer src="assets/notify-sound.js"></script>
+  <script defer src="assets/connection-status.js"></script>
+  <script defer src="assets/talabat-calc.js"></script>
+  <script defer src="assets/talabat-poll.js"></script>
+  <script>
+    window.olvAutoReload = () => true;
+    document.addEventListener("DOMContentLoaded", () => {
+      olvRenderNav("talabat-orders");
+
+      const STATUS_LABELS = {
+        new: "جديد",
+        accepted: "مقبول",
+        preparing: "قيد التحضير",
+        ready: "جاهز للاستلام",
+        picked_up: "طلع مع السائق",
+        completed: "مكتمل",
+        rejected: "مرفوض",
+        cancelled: "ملغى",
+      };
+      const EXP_LABELS = { delivery: "توصيل", pickup: "استلام من الفرع" };
+      const PAY_LABELS = { online: "مدفوع أونلاين", cash: "دفع عند الاستلام" };
+
+      const isLocalPreview =
+        /^(localhost|127\.0\.0\.1)$/.test(location.hostname) &&
+        new URLSearchParams(location.search).get("preview") === "1";
+
+      let products = [];
+      let itemMap = new Map();
+      let lastOrders = [];
+      let commissionPct = 20;
+      let commissionBasis = "items";
+      let testMode = "true";
+
+      function initPreviewData() {
+        products = [
+          { id: "p-1", name: "برغر كلاسيك", is_active: true },
+          { id: "p-2", name: "تشيز برغر دبل", is_active: true },
+          { id: "p-3", name: "بطاطا مقلية", is_active: true },
+          { id: "p-4", name: "آيس لاتيه", is_active: true },
+        ];
+        itemMap = new Map([
+          ["BRG-01", "p-1"],
+          ["FRIES-M", "p-3"],
+          ["LATTE-L", "p-4"],
+        ]);
+        const now = Date.now();
+        lastOrders = [
+          {
+            id: "preview-1",
+            talabat_order_id: "tlb-9001",
+            order_code: "4821",
+            expedition_type: "delivery",
+            payment_type: "online",
+            status: "new",
+            customer_name: "أحمد الخطيب",
+            customer_phone: "+962791234567",
+            delivery_address: "عمّان، عبدون، شارع الأمير هاشم، مبنى 12",
+            notes: "رن الجرس عند الوصول",
+            gross_amount: 12.5,
+            delivery_fee: 1.5,
+            ordered_at: new Date(now - 3 * 60000).toISOString(),
+            items: [
+              { code: "BRG-01", name: "برغر كلاسيك", qty: 2, total_price: 10.0, note: "إضافات: جبنة إضافية | بدون بصل" },
+              { code: "FRIES-M", name: "بطاطا مقلية", qty: 1, total_price: 2.5, note: "" },
+            ],
+          },
+          {
+            id: "preview-2",
+            talabat_order_id: "tlb-9002",
+            order_code: "4822",
+            expedition_type: "pickup",
+            payment_type: "cash",
+            status: "new",
+            customer_name: "سارة علي",
+            customer_phone: "0790000000",
+            delivery_address: null,
+            notes: null,
+            gross_amount: 8.5,
+            delivery_fee: 0,
+            ordered_at: new Date(now - 7 * 60000).toISOString(),
+            items: [
+              { code: "DBL-CHZ", name: "تشيز برغر دبل (طلبـات)", qty: 1, total_price: 5.5, note: "مثال لصنف جديد يحتاج ربط" },
+              { code: "LATTE-L", name: "آيس لاتيه", qty: 1, total_price: 3.0, note: "حليب قليل الدسم" },
+            ],
+          },
+          {
+            id: "preview-3",
+            talabat_order_id: "tlb-9000",
+            order_code: "4819",
+            expedition_type: "delivery",
+            payment_type: "online",
+            status: "preparing",
+            customer_name: "رامي منصور",
+            customer_phone: "+962785551234",
+            delivery_address: "عمّان، الصويفية",
+            notes: null,
+            gross_amount: 10.0,
+            delivery_fee: 1.5,
+            commission_pct: 20,
+            commission_amount: 2.0,
+            net_amount: 8.0,
+            sale_id: "preview-sale-3",
+            accepted_at: new Date(now - 14 * 60000).toISOString(),
+            ordered_at: new Date(now - 16 * 60000).toISOString(),
+            items: [
+              { code: "BRG-01", name: "برغر كلاسيك", qty: 2, total_price: 10.0, note: "" },
+            ],
+          },
+        ];
+      }
+
+      async function loadReferenceData() {
+        if (isLocalPreview) return;
+        const db = window.supabaseClient;
+        const [prodR, mapR, setR] = await Promise.all([
+          db.from("products").select("id, name, is_active").order("name"),
+          db.from("talabat_item_map").select("talabat_code, product_id"),
+          db.from("app_settings").select("key, value").in("key", [
+            "talabat_commission_pct",
+            "talabat_commission_basis",
+            "talabat_test_mode",
+          ]),
+        ]);
+        if (prodR.error) throw prodR.error;
+        if (mapR.error) throw mapR.error;
+        products = prodR.data || [];
+        itemMap = new Map((mapR.data || []).map((m) => [m.talabat_code, m.product_id]));
+
+        const sm = new Map((setR.data || []).map((s) => [s.key, s.value]));
+        if (sm.has("talabat_commission_pct")) commissionPct = Number(sm.get("talabat_commission_pct")) || 0;
+        if (sm.has("talabat_commission_basis")) commissionBasis = sm.get("talabat_commission_basis") || "items";
+
+        const pctIn = document.getElementById("tl-pct");
+        const basisIn = document.getElementById("tl-basis");
+        const modeIn = document.getElementById("tl-mode");
+        if (pctIn) pctIn.value = String(commissionPct);
+        if (basisIn) basisIn.value = commissionBasis;
+        if (modeIn && sm.has("talabat_test_mode")) modeIn.value = sm.get("talabat_test_mode") || "true";
+      }
+
+      function itemKey(it) {
+        return String(it.code || it.name || "").trim();
+      }
+
+      function findProductForItem(it) {
+        const pid = itemMap.get(itemKey(it));
+        if (!pid) return null;
+        return products.find((p) => p.id === pid) || null;
+      }
+
+      function orderFullyMapped(order) {
+        const items = Array.isArray(order.items) ? order.items : [];
+        return items.length > 0 && items.every((it) => findProductForItem(it));
+      }
+
+      function orderNumbers(order) {
+        if (order.status !== "new" && order.sale_id) {
+          return {
+            gross: Number(order.gross_amount || 0),
+            pct: Number(order.commission_pct || 0),
+            commission: Number(order.commission_amount || 0),
+            net: Number(order.net_amount || 0),
+          };
+        }
+        const basisVal = commissionBasis === "total"
+          ? Number(order.gross_amount || 0) + Number(order.delivery_fee || 0)
+          : Number(order.gross_amount || 0);
+        return olvTalabatCommission(basisVal, commissionPct);
+      }
+
+      function orderTimeHtml(o) {
+        const t = o.ordered_at ? new Date(o.ordered_at) : null;
+        if (!t || isNaN(t)) return "";
+        const hm = t.toLocaleTimeString("ar-EG", { hour: "numeric", minute: "2-digit", numberingSystem: "latn", timeZone: "Asia/Amman" });
+        const mins = Math.max(0, Math.round((Date.now() - t.getTime()) / 60000));
+        const ago = mins < 1 ? "هلأ" : mins < 60 ? `قبل ${mins} د` : `قبل ${Math.floor(mins / 60)} س ${mins % 60} د`;
+        return `<span class="io-time">${olvIcon("clock")} ${hm} · ${ago}</span>`;
+      }
+
+      function renderItemRow(it) {
+        const matched = findProductForItem(it);
+        const key = itemKey(it);
+        const canMap = ["owner", "manager"].includes(window.olvRole);
+        return `
+          <div class="io-item">
+            <div class="io-item-main">
+              <div class="io-item-left">
+                <span class="io-qty-badge">${Number(it.qty) || 0}×</span>
+                <span class="io-item-name">${olvEsc(it.name)}</span>
+              </div>
+              <span class="io-item-price">${olvFormatMoney(it.total_price)}</span>
+            </div>
+            ${it.note ? `<div class="io-item-note">${olvIcon("note")} ${olvEsc(it.note)}</div>` : ""}
+            ${matched
+              ? `<div class="io-matched">${olvIcon("link")} مربوط بـ: ${olvEsc(matched.name)}</div>`
+              : canMap
+                ? `<div class="io-unmatched">
+                    <select data-map-talabat="${olvEsc(key)}" data-map-name="${olvEsc(it.name)}">
+                      <option value="">— اربط بمنتج المحاسبة —</option>
+                      ${products.map((p) => `<option value="${p.id}">${olvEsc(p.name)}</option>`).join("")}
+                    </select>
+                  </div>`
+                : `<div class="hint" style="color:var(--danger);margin-top:4px;">صنف غير مربوط — اطلب من المدير ربطه</div>`
+            }
+          </div>`;
+      }
+
+      const ioTracker = olvNewTracker();
+      function renderOrders() {
+        const list = document.getElementById("orders-list");
+        const active = lastOrders.filter((o) => !["completed", "rejected", "cancelled"].includes(o.status));
+        const freshOrders = ioTracker.diff(active.map((o) => String(o.id)));
+        const newOrders = active.filter((o) => o.status === "new");
+        const prepOrders = active.filter((o) => o.status !== "new");
+        const today = olvToday();
+        const todayNet = lastOrders
+          .filter((o) => o.sale_id && !["rejected", "cancelled"].includes(o.status) && String(o.accepted_at || o.ordered_at || "").slice(0, 10) === today)
+          .reduce((s, o) => s + Number(o.net_amount || 0), 0);
+
+        document.getElementById("k-new").textContent = newOrders.length;
+        document.getElementById("k-prep").textContent = prepOrders.length;
+        document.getElementById("k-net").textContent = olvFormatMoney(todayNet);
+
+        if (!active.length) {
+          list.innerHTML = `<div class="io-empty">${olvIcon("checkCircle")}ما في طلبات طلبات واردة هلأ.<br>أول ما يوصل طلب من طلبات بيظهر هون وبتسمع تنبيه.</div>`;
+          return;
+        }
+
+        const cardHtml = (o) => {
+          const isNew = o.status === "new";
+          const mapped = orderFullyMapped(o);
+          const nums = orderNumbers(o);
+          const statusClass = isNew ? "io-status-new" : ["accepted", "preparing", "ready"].includes(o.status) ? "io-status-preparing" : "io-status-other";
+
+          return `
+            <div class="io-card${isNew ? " io-new" : " io-prep"}" data-row-id="${olvEsc(String(o.id))}">
+              <div class="io-head">
+                <b>#${olvEsc(o.order_code || o.talabat_order_id.slice(0, 6))}</b>
+                ${orderTimeHtml(o)}
+                <div class="io-total">${olvFormatMoney(nums.net)}<div class="hint" style="font-size:11.5px;font-weight:600">صافي المحاسبة</div></div>
+              </div>
+              <div class="io-badges">
+                <span class="io-mode-badge">${olvIcon(o.expedition_type === "pickup" ? "box" : "truck")} ${olvEsc(EXP_LABELS[o.expedition_type] || o.expedition_type)}</span>
+                <span class="io-mode-badge">${olvIcon(o.payment_type === "cash" ? "banknote" : "creditCard")} ${olvEsc(PAY_LABELS[o.payment_type] || o.payment_type)}</span>
+                <span class="io-status-badge ${statusClass}">${olvEsc(STATUS_LABELS[o.status] || o.status)}</span>
+              </div>
+              ${o.customer_name ? `<div class="hint">${olvIcon("person")} ${olvEsc(o.customer_name)}</div>` : ""}
+              ${o.customer_phone ? `<div class="hint" dir="ltr">${olvIcon("phone")} ${olvEsc(o.customer_phone)}</div>` : ""}
+              ${o.delivery_address ? `<div class="hint">${olvIcon("mapPin")} ${olvEsc(o.delivery_address)}</div>` : ""}
+              ${o.notes ? `<div class="hint">${olvIcon("note")} ${olvEsc(o.notes)}</div>` : ""}
+
+              <div class="tl-money-box">
+                <div><span>إجمالي الطلب</span><b>${olvFormatMoney(nums.gross)}</b></div>
+                <div class="comm"><span>عمولة (${olvFormatMoney(nums.pct).replace(/\.00$/, "")}%)</span><b>−${olvFormatMoney(nums.commission)}</b></div>
+                <div class="net"><span>الصافي المسجّل</span><b>${olvFormatMoney(nums.net)}</b></div>
+              </div>
+
+              <div class="io-items">${(o.items || []).map(renderItemRow).join("")}</div>
+
+              ${isNew ? `
+                <div class="io-actions">
+                  <button class="btn pay" data-accept="${olvEsc(o.id)}" ${mapped ? "" : "disabled"}>
+                    ${olvIcon("checkCircle")} قبول وتسجيل (${olvFormatMoney(nums.net)})
+                  </button>
+                  <button class="btn danger" data-reject="${olvEsc(o.id)}">رفض</button>
+                </div>
+                ${!mapped ? `<div class="hint" style="margin-top:8px;">اربط كل الأصناف أعلاه بمنتج حتى يمكن القبول</div>` : ""}
+              ` : `
+                <div class="io-waiting">${olvIcon("checkCircle")} تم القبول والتسجيل بالمحاسبة (${olvEsc(STATUS_LABELS[o.status] || o.status)})</div>
+                <div class="io-actions" style="margin-top:10px;padding-top:10px;">
+                  ${o.status !== "ready" && o.status !== "picked_up" ? `<button class="btn" data-status="${olvEsc(o.id)}" data-next="ready">${olvIcon("bell")} جاهز للاستلام</button>` : ""}
+                  <button class="btn pay" data-status="${olvEsc(o.id)}" data-next="completed">${olvIcon("checkCircle")} تم التسليم</button>
+                </div>
+              `}
+            </div>`;
+        };
+
+        const section = (icon, title, arr) => arr.length
+          ? `<h2 class="io-sec">${olvIcon(icon)} ${title} <span class="n">${arr.length}</span></h2><div class="io-grid">${arr.map(cardHtml).join("")}</div>`
+          : "";
+
+        list.innerHTML = section("bell", "جديدة بتنتظر قرارك", newOrders) + section("flame", "قيد التحضير", prepOrders);
+        olvMarkNew(list, freshOrders);
+
+        list.querySelectorAll("select[data-map-talabat]").forEach((sel) => {
+          sel.addEventListener("change", async () => {
+            if (!sel.value) return;
+            sel.disabled = true;
+            if (isLocalPreview) {
+              itemMap.set(sel.dataset.mapTalabat, sel.value);
+              if (typeof olvToast === "function") olvToast("تم ربط الصنف (معاينة)");
+              renderOrders();
+              return;
+            }
+            const { error } = await window.supabaseClient
+              .from("talabat_item_map")
+              .upsert({
+                talabat_code: sel.dataset.mapTalabat,
+                talabat_name: sel.dataset.mapName,
+                product_id: sel.value,
+                updated_at: new Date().toISOString(),
+              }, { onConflict: "talabat_code" });
+            if (error) {
+              olvShowError(document.getElementById("err"), error);
+              sel.disabled = false;
+              sel.value = "";
+              return;
+            }
+            if (typeof olvToast === "function") olvToast("تم ربط الصنف");
+            await loadReferenceData();
+            renderOrders();
+          });
+        });
+
+        list.querySelectorAll("button[data-accept]").forEach((btn) => {
+          btn.addEventListener("click", () => acceptOrder(btn.dataset.accept, btn));
+        });
+        list.querySelectorAll("button[data-reject]").forEach((btn) => {
+          btn.addEventListener("click", () => rejectOrder(btn.dataset.reject, btn));
+        });
+        list.querySelectorAll("button[data-status]").forEach((btn) => {
+          btn.addEventListener("click", () => updateStatus(btn.dataset.status, btn.dataset.next, btn));
+        });
+      }
+
+      async function acceptOrder(id, btn) {
+        const errBox = document.getElementById("err");
+        btn.disabled = true;
+        if (isLocalPreview) {
+          const o = lastOrders.find((x) => x.id === id);
+          if (o) {
+            const nums = orderNumbers(o);
+            o.status = "accepted";
+            o.commission_pct = nums.pct;
+            o.commission_amount = nums.commission;
+            o.net_amount = nums.net;
+            o.sale_id = "preview-sale-" + id;
+            o.accepted_at = new Date().toISOString();
+          }
+          if (typeof olvToast === "function") olvToast("تم قبول الطلب وتسجيله بالمحاسبة (معاينة)");
+          renderOrders();
+          return;
+        }
+        try {
+          const out = await OlvTalabatPoll.callProxy({
+            action: "accept",
+            id,
+            entry_date: olvToday(),
+          });
+          if (typeof OlvSound !== "undefined") OlvSound.playSuccess();
+          const cb = out.talabat_callback || {};
+          if (cb.error && typeof olvToast === "function") {
+            olvToast(`تسجّل بالمحاسبة، لكن إشعار طلبات فشل: ${cb.error}`, { type: "gold", ms: 4500 });
+          } else if (typeof olvToast === "function") {
+            olvToast("تم قبول الطلب وتسجيله بالمحاسبة");
+          }
+          await OlvTalabatPoll.pollNow();
+        } catch (err) {
+          olvShowError(errBox, err);
+          btn.disabled = false;
+        }
+      }
+
+      async function rejectOrder(id, btn) {
+        const reason = prompt("سبب رفض الطلب (يُرسل لطلبات):", "الصنف غير متوفر حالياً");
+        if (reason === null) return;
+        const errBox = document.getElementById("err");
+        btn.disabled = true;
+        if (isLocalPreview) {
+          const o = lastOrders.find((x) => x.id === id);
+          if (o) o.status = "rejected";
+          if (typeof olvToast === "function") olvToast("تم رفض الطلب (معاينة)", { type: "info" });
+          renderOrders();
+          return;
+        }
+        try {
+          await OlvTalabatPoll.callProxy({ action: "reject", id, reason });
+          if (typeof olvToast === "function") olvToast("تم رفض الطلب", { type: "info" });
+          await OlvTalabatPoll.pollNow();
+        } catch (err) {
+          olvShowError(errBox, err);
+          btn.disabled = false;
+        }
+      }
+
+      async function updateStatus(id, next, btn) {
+        const errBox = document.getElementById("err");
+        btn.disabled = true;
+        if (isLocalPreview) {
+          const o = lastOrders.find((x) => x.id === id);
+          if (o) o.status = next;
+          renderOrders();
+          return;
+        }
+        try {
+          await OlvTalabatPoll.callProxy({ action: "status", id, status: next });
+          await OlvTalabatPoll.pollNow();
+        } catch (err) {
+          olvShowError(errBox, err);
+          btn.disabled = false;
+        }
+      }
+
+      async function checkHealth() {
+        const dots = document.getElementById("tl-health-dots");
+        const urlEl = document.getElementById("tl-webhook-url");
+        if (isLocalPreview) {
+          if (dots) {
+            dots.innerHTML = `<span class="tl-dot ok"><i></i> معاينة محلية: فحص الخادم الحقيقي يشتغل بعد النشر على Supabase</span>`;
+          }
+          return;
+        }
+        try {
+          const out = await OlvTalabatPoll.callProxy({ action: "health" });
+          if (urlEl && out.webhook_url) urlEl.textContent = out.webhook_url;
+          const c = out.configured || {};
+          if (dots) {
+            dots.innerHTML = [
+              ["سر الـ Webhook", c.webhook_secret],
+              ["Client ID", c.client_id],
+              ["Client Secret", c.client_secret],
+            ].map(([label, ok]) =>
+              `<span class="tl-dot${ok ? " ok" : ""}"><i></i> ${olvEsc(label)}: ${ok ? "مضبوط" : "ناقص"}</span>`
+            ).join("");
+          }
+        } catch (err) {
+          if (dots) dots.innerHTML = `<span class="hint">${olvEsc(err.message)}</span>`;
+        }
+      }
+
+      (async () => {
+        if (isLocalPreview) {
+          window.olvRole = "owner";
+          document.getElementById("tl-preview-banner").hidden = false;
+          initPreviewData();
+        } else {
+          const session = await olvRequireAuth();
+          if (!session) return;
+        }
+        const errBox = document.getElementById("err");
+
+        if (["owner", "manager"].includes(window.olvRole)) {
+          const adminBox = document.getElementById("tl-admin");
+          adminBox.hidden = false;
+          const cfgBase = (window.OLV_ACCOUNTING_CONFIG || {}).SUPABASE_URL || "";
+          document.getElementById("tl-webhook-url").textContent = cfgBase.replace(/\/$/, "") + "/functions/v1/talabat-webhook";
+
+          document.getElementById("tl-save-cfg").addEventListener("click", async () => {
+            const pct = Number(document.getElementById("tl-pct").value);
+            if (isNaN(pct) || pct < 0 || pct > 100) {
+              olvShowError(errBox, new Error("نسبة العمولة لازم تكون بين 0 و 100"));
+              return;
+            }
+            const basis = document.getElementById("tl-basis").value;
+            const mode = document.getElementById("tl-mode").value;
+            if (!isLocalPreview) {
+              const { error } = await window.supabaseClient.from("app_settings").upsert([
+                { key: "talabat_commission_pct", value: String(pct) },
+                { key: "talabat_commission_basis", value: basis },
+                { key: "talabat_test_mode", value: mode },
+              ], { onConflict: "key" });
+              if (error) { olvShowError(errBox, error); return; }
+            }
+            commissionPct = pct;
+            commissionBasis = basis;
+            testMode = mode;
+            if (typeof olvToast === "function") olvToast("تم حفظ إعدادات طلبات");
+            renderOrders();
+          });
+
+          document.getElementById("tl-sim-btn").addEventListener("click", async (e) => {
+            const b = e.currentTarget;
+            b.disabled = true;
+            if (isLocalPreview) {
+              const num = String(Math.floor(4900 + Math.random() * 900));
+              lastOrders.unshift({
+                id: "preview-sim-" + Date.now(),
+                talabat_order_id: "tlb-" + num,
+                order_code: num,
+                expedition_type: "delivery",
+                payment_type: "online",
+                status: "new",
+                customer_name: "زبون محاكاة",
+                customer_phone: "0791112233",
+                delivery_address: "عمّان، الشميساني",
+                notes: "طلب محاكاة جديد",
+                gross_amount: 11.0,
+                delivery_fee: 1.5,
+                ordered_at: new Date().toISOString(),
+                items: [{ code: "BRG-01", name: "برغر كلاسيك", qty: 2, total_price: 11.0, note: "" }],
+              });
+              if (typeof olvToast === "function") olvToast("وصل طلب تجريبي من طلبات (معاينة)");
+              renderOrders();
+              b.disabled = false;
+              return;
+            }
+            try {
+              await OlvTalabatPoll.callProxy({ action: "simulate" });
+              if (typeof olvToast === "function") olvToast("وصل طلب تجريبي من طلبات");
+              await OlvTalabatPoll.pollNow();
+            } catch (err) {
+              olvShowError(errBox, err);
+            } finally {
+              b.disabled = false;
+            }
+          });
+
+          document.getElementById("tl-health-btn").addEventListener("click", checkHealth);
+          document.getElementById("tl-copy-url").addEventListener("click", async () => {
+            const u = document.getElementById("tl-webhook-url").textContent;
+            try {
+              await navigator.clipboard.writeText(u);
+              if (typeof olvToast === "function") olvToast("تم نسخ رابط الـ Webhook");
+            } catch (_) {
+              prompt("انسخ الرابط:", u);
+            }
+          });
+        }
+
+        try {
+          await loadReferenceData();
+        } catch (err) {
+          olvShowError(errBox, err);
+        }
+
+        if (isLocalPreview) {
+          renderOrders();
+          return;
+        }
+
+        OlvTalabatPoll.subscribe((orders) => {
+          lastOrders = orders;
+          renderOrders();
+        });
+        OlvTalabatPoll.onError((err) => {
+          if (err) olvShowError(errBox, err);
+          else { errBox.textContent = ""; errBox.style.display = ""; }
+        });
+        OlvTalabatPoll.start();
+      })();
+    });
+  </script>
+  <footer class="olv-footer">© 2026 مهند — جميع الحقوق محفوظة</footer>
+</body>
+</html>
