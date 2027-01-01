@@ -308,8 +308,8 @@
             </li>
           </ul>
           <p class="cr-aside" id="other-pay" hidden></p>
-          <div class="cr-match" id="card-match" hidden>
-            <p>اختياري: إذا بدك تطابق الشبكة والتوصيل مع الكشوف اكتبهم، وإلا بنعتمد المسجّل بالنظام.</p>
+          <div class="cr-match" id="card-match">
+            <p id="card-match-info">الأهم الكاش. الشبكة والتوصيل اختياريين: إذا ما كتبت شي بنعتمد المسجّل بالنظام.</p>
             <label>الشبكة وكليك الفعلي<input type="number" id="card_actual" step="0.01" min="0" inputmode="decimal"></label>
             <p class="cr-aside" id="card-match-out" aria-live="polite"></p>
             <label>التوصيل الفعلي<input type="number" id="delivery_actual" step="0.01" min="0" inputmode="decimal"></label>
@@ -547,6 +547,9 @@
       openingHint = "رصيد البداية حسب آخر فتح أو تقفيل بعد التصحيح";
       ctx = {cashSales:Number(t.cash),salesCount:t.sales,card:Number(t.card),delivery:Number(t.delivery),expToday:Number(t.expense),sinceClosing:prev};
       $("cash_out").value = ctx.expToday.toFixed(2);
+      $("card_actual").placeholder = ctx.card.toFixed(2);
+      $("delivery_actual").placeholder = ctx.delivery.toFixed(2);
+      $("card-match-info").textContent = `الأهم الكاش. المفروض شبكة وكليك ${money(ctx.card)} وتوصيل ${money(ctx.delivery)}، وبنعتمدهم تلقائي إذا ما كتبت شي.`;
       $("shift-review").textContent = [
         date, "التقفيلات " + d.n + " من " + perDay,
         "حركات بانتظار التقفيل " + t.n, "كاش " + money(t.cash), "مصروفات " + money(t.expense),
