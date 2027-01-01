@@ -78,7 +78,7 @@ function olvAliveWelcome({ name, lastSeen, today, hour }) {
   #olv-bot .nb-sweat{position:absolute;right:2px;top:8px;width:7px;height:10px;border-radius:50% 50% 50% 50%/60% 60% 40% 40%;background:linear-gradient(#e0f2fe,#7dd3fc);box-shadow:0 0 0 1px rgba(255,255,255,.7);opacity:0;z-index:2;}
   #olv-bot.sweat .nb-sweat{opacity:1;animation:naSweat 1.4s ease-in infinite;}
   #olv-bot.tear .nb-tear{opacity:1;animation:naTear 1.6s ease-in infinite;}
-  #olv-bot .na-ball{position:absolute;left:-14px;bottom:8px;width:12px;height:12px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#f472b6 45%,#be185d);pointer-events:none;animation:naBall .7s cubic-bezier(.3,0,.7,1) infinite alternate;}
+  #olv-bot .na-ball{position:absolute;left:-14px;bottom:8px;width:12px;height:12px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#dd9889 45%,#a64530);pointer-events:none;animation:naBall .7s cubic-bezier(.3,0,.7,1) infinite alternate;}
   .na-bits{position:fixed;pointer-events:none;z-index:48;}
   .na-bits i{position:absolute;left:0;top:0;width:7px;height:10px;border-radius:2px;opacity:0;animation:naBit 1.3s cubic-bezier(.2,.7,.4,1) forwards;}
   .na-bits b{position:absolute;left:0;top:0;font:800 16px/1 Tajawal,sans-serif;color:var(--gold);opacity:0;animation:naBit 1s ease-out forwards;}
@@ -103,7 +103,7 @@ function olvAliveWelcome({ name, lastSeen, today, hour }) {
   #olv-bot[data-mood="laugh"] .nb-eye{height:8px;top:13px;background:transparent;border:3.5px solid var(--eye);border-bottom:0;border-radius:12px 12px 0 0;box-shadow:0 -2px 8px var(--glow);}
   #olv-bot[data-mood="laugh"] .nb-mouth{opacity:1;width:14px;height:8px;margin-left:-7px;border-radius:0 0 10px 10px;border:2px solid var(--eye);background:color-mix(in srgb,var(--eye) 35%,transparent);}
   #olv-bot[data-mood="laugh"] .nb-blush{opacity:.9;}
-  #olv-bot[data-mood="laugh"]{--ring:#ff6fa8;}
+  #olv-bot[data-mood="laugh"]{--ring:#df9e8f;}
   #olv-bot[data-mood="laugh"] .nb-head{animation:naShake .16s linear infinite;}
   #olv-bot[data-mood="pout"] .nb-eye{height:8px;top:15px;border-radius:2px 2px 7px 7px;}
   #olv-bot[data-mood="pout"] .nb-mouth{opacity:1;width:6px;margin-left:-3px;height:0;border-radius:2px;border-width:2px 0 0;border-top:2px solid var(--eye);bottom:7px;}
@@ -188,7 +188,7 @@ function olvAliveWelcome({ name, lastSeen, today, hour }) {
   function sfx(n) { if (sfxOn() && SFX[n] && ac) try { SFX[n](); } catch (_) { /* */ } }
 
   // ---------- قصاصات ملوّنة ونجوم تصفيق ----------
-  const BIT_COLORS = ["#6366f1", "#a78bfa", "#ec4899", "#f97316", "#facc15", "#38bdf8"];
+  const BIT_COLORS = ["#86a9ce", "#a7c2de", "#d27662", "#f97316", "#facc15", "#38bdf8"];
   function confetti(n = 22) {
     if (reduce) return;
     const c = center();

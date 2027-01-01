@@ -4,8 +4,8 @@
 (function () {
   const esc = (v) => olvEsc(v);
   const H = () => window.OLV_HR;
-  const COLORS = { warning_verbal: "#3b6fe0", warning_written: "#e07b1f", warning_final: "#cf2f48", deduction: "#c93f8f", bonus: "#12908c" };
-  const INK = [52, 58, 150]; // لون الختم (نيلي التطبيق)
+  const COLORS = { warning_verbal: "#648db7", warning_written: "#e07b1f", warning_final: "#cf2f48", deduction: "#c85940", bonus: "#12908c" };
+  const INK = [15, 76, 129]; // لون الختم (نيلي التطبيق)
 
   function loadScript(src) {
     return new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = () => rej(new Error("تعذّر تحميل مكتبة الصورة")); document.head.appendChild(s); });
@@ -75,7 +75,7 @@
   }
 
   function cardHtml(rec, emp, records, ev, stamp, logoUrl) {
-    const h = H(), k = h.KINDS[rec.kind] || { label: "قرار" }, col = COLORS[rec.kind] || "#3b6fe0";
+    const h = H(), k = h.KINDS[rec.kind] || { label: "قرار" }, col = COLORS[rec.kind] || "#648db7";
     const warn = h.isWarning(rec.kind);
     const nth = warn ? records.filter((r) => r.profile_id === rec.profile_id && r.status === "active" && h.isWarning(r.kind) && (r.record_date < rec.record_date || (r.record_date === rec.record_date && r.created_at <= rec.created_at))).length : 0;
     const title = warn ? `إشعار ${k.label}` : rec.kind === "deduction" ? "إشعار خصم مالي" : "شهادة مكافأة";
@@ -87,7 +87,7 @@
       ? `<div class="amt" style="color:${col}">${rec.kind === "bonus" ? "+" : "−"} ${olvFormatMoney(rec.amount)} <small>د.أ</small></div><div class="amt-s">${rec.kind === "bonus" ? "بتنضاف لراتبه" : "بينخصم من راتبه" + (Number(rec.deduct_days) ? ` (يشمل ${Number(rec.deduct_days)} يوم)` : "")}</div>` : "";
     const cancelled = rec.status === "cancelled" ? `<div class="void">ملغي</div>` : "";
     return `<style>
-.nt{width:640px; background:#fbf8f1; color:#1f1d2b; font-family:Tajawal,Arial,sans-serif; direction:rtl; position:relative; overflow:hidden; border-radius:18px; border:2px solid #0f0e0a}
+.nt{width:640px; background:#fbf8f1; color:#202428; font-family:Tajawal,Arial,sans-serif; direction:rtl; position:relative; overflow:hidden; border-radius:18px; border:2px solid #0f0e0a}
 .nt *{box-sizing:border-box}
 .nt .hd{background:#0f0e0a; display:flex; align-items:center; justify-content:space-between; padding:16px 24px; border-bottom:5px solid ${col}}
 .nt .hd img{height:62px; display:block}
@@ -96,7 +96,7 @@
 .nt .hd .tt span{font-size:14px; color:#cdbf94}
 .nt .bd{padding:20px 26px 8px}
 .nt .pill{display:inline-block; background:${col}; color:#fff; font-weight:800; font-size:16px; padding:4px 18px; border-radius:999px}
-.nt .dt{float:left; color:#625d78; font-size:15px; padding-top:6px}
+.nt .dt{float:left; color:#5c6672; font-size:15px; padding-top:6px}
 .nt .grid{margin-top:16px; display:grid; grid-template-columns:1fr 1fr; gap:0; border:1px solid #d9d4c4; border-radius:12px; overflow:hidden; background:#fff}
 .nt .grid div{padding:10px 14px; border-bottom:1px solid #eee9da; font-size:15px}
 .nt .grid div:nth-child(odd){border-left:1px solid #eee9da}
@@ -105,20 +105,20 @@
 .nt .grid b{font-size:17px; font-weight:800}
 .nt .why{margin-top:14px; font-size:17px; line-height:2; min-height:48px; white-space:pre-wrap}
 .nt .amt{font-size:40px; font-weight:800; line-height:1.1; margin-top:6px}.nt .amt small{font-size:18px}
-.nt .amt-s{color:#625d78; font-size:14px; margin-bottom:6px}
+.nt .amt-s{color:#5c6672; font-size:14px; margin-bottom:6px}
 .nt .evt{margin-top:12px; border:1px solid #d9d4c4; border-radius:12px; overflow:hidden; background:#fff; font-size:14px}
 .nt .evt .r{display:grid; grid-template-columns:1.5fr 1fr 1fr 1fr; padding:7px 12px; border-top:1px solid #eee9da; text-align:center}
 .nt .evt .r span:first-child{text-align:right}
-.nt .evt .r.h{background:#f1ecdd; color:#625d78; font-weight:800; border-top:0; font-size:13px}
+.nt .evt .r.h{background:#f1ecdd; color:#5c6672; font-weight:800; border-top:0; font-size:13px}
 .nt .evt .r.abs span:last-child{color:#cf2f48; font-weight:800}
 .nt .evt .r span:last-child{font-weight:800; color:${col}}
-.nt .evt .r.h span:last-child{color:#625d78}
+.nt .evt .r.h span:last-child{color:#5c6672}
 .nt .evt .tot{padding:8px 12px; background:#f6f2e6; font-size:14px; border-top:1px solid #eee9da}
-.nt .evh{margin-top:14px; font-size:13px; font-weight:800; color:#625d78}
-.nt .nts{margin-top:10px; font-size:14px; color:#3b3850; line-height:1.9}
+.nt .evh{margin-top:14px; font-size:13px; font-weight:800; color:#5c6672}
+.nt .nts{margin-top:10px; font-size:14px; color:#3e444a; line-height:1.9}
 .nt .sg{position:relative; height:150px; margin-top:8px; display:flex; justify-content:space-between; align-items:flex-end; padding:0 4px 14px}
-.nt .sg .l{width:44%; text-align:center; font-size:14px; border-top:1.5px solid #1f1d2b; padding-top:6px; color:#3b3850}
-.nt .sg .l small{display:block; color:#8a86a0; font-size:12px; margin-top:2px}
+.nt .sg .l{width:44%; text-align:center; font-size:14px; border-top:1.5px solid #202428; padding-top:6px; color:#3e444a}
+.nt .sg .l small{display:block; color:#8c9399; font-size:12px; margin-top:2px}
 .nt .stamp{position:absolute; left:50%; top:-30px; margin-left:-86px; width:172px; height:172px; transform:rotate(-12deg); opacity:.93; mix-blend-mode:multiply}
 .nt .ft{background:#0f0e0a; color:#cdbf94; font-size:12.5px; text-align:center; padding:8px}
 .nt .void{position:absolute; top:46%; left:50%; transform:translate(-50%,-50%) rotate(-18deg); font-size:90px; font-weight:800; color:rgba(207,47,72,.28); border:8px solid rgba(207,47,72,.28); padding:0 28px; border-radius:16px}

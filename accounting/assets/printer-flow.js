@@ -8,12 +8,12 @@ const OlvPrinterFlow = (function () {
   const ERROR_WINDOW_MS = 10 * 60000;
 
   const CSS = `
-  .pf{position:relative;border-radius:20px;overflow:hidden;background:#1a1838;color:#fff;direction:ltr}
+  .pf{position:relative;border-radius:20px;overflow:hidden;background:#202830;color:#fff;direction:ltr}
   .pf svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
   .pf .pf-path{fill:none;stroke:rgba(255,255,255,.2);stroke-width:2;stroke-dasharray:4 6;animation:pfdash 1.5s linear infinite}
   @keyframes pfdash{to{stroke-dashoffset:-20}}
-  .pf-src{position:absolute;right:12px;top:50%;transform:translateY(-50%);background:linear-gradient(150deg,#7a46e6,#4254e8);border-radius:16px;padding:12px 10px;font-weight:800;font-size:13px;line-height:1.5;text-align:center;direction:rtl;box-shadow:0 0 24px rgba(122,70,230,.6)}
-  .pf-dst{--c:#0f9d83;position:absolute;left:10px;width:min(190px,46%);transform:translateY(-50%);background:#fff;color:#25223a;border-radius:14px;padding:8px 10px;display:flex;align-items:center;gap:8px;font-weight:800;font-size:13.5px;border:2px solid var(--c);box-shadow:0 0 18px color-mix(in srgb,var(--c) 55%,transparent);direction:rtl}
+  .pf-src{position:absolute;right:12px;top:50%;transform:translateY(-50%);background:linear-gradient(150deg,#6e95be,#0f4c81);border-radius:16px;padding:12px 10px;font-weight:800;font-size:13px;line-height:1.5;text-align:center;direction:rtl;box-shadow:0 0 24px rgba(29,106,168,.6)}
+  .pf-dst{--c:#0f9d83;position:absolute;left:10px;width:min(190px,46%);transform:translateY(-50%);background:#fff;color:#1b2430;border-radius:14px;padding:8px 10px;display:flex;align-items:center;gap:8px;font-weight:800;font-size:13.5px;border:2px solid var(--c);box-shadow:0 0 18px color-mix(in srgb,var(--c) 55%,transparent);direction:rtl}
   .pf-dst[data-s="busy"]{--c:#e8920b}.pf-dst[data-s="off"]{--c:#e0363e}
   .pf-dst i{flex:none;width:10px;height:10px;border-radius:50%;background:var(--c);box-shadow:0 0 8px var(--c)}
   .pf-dst[data-s="busy"] i{animation:pfbeat .9s ease-in-out infinite}

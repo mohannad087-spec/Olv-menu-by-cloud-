@@ -25,9 +25,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
 <style>
 @page{size:A4;margin:0}*{box-sizing:border-box;margin:0}
-:root{--in:#4254e8;--vi:#5b47e6;--ink:#25223a;--mu:#625d78;--bg:#f3f2fb;--ln:#dcdaf0}
+:root{--in:#0f4c81;--vi:#5b7c99;--ink:#1b2430;--mu:#5c6672;--bg:#eef1f5;--ln:#e0e5ea}
 body{font-family:'Tajawal',sans-serif;color:var(--ink);width:210mm;min-height:297mm;padding:14mm 14mm 40mm;position:relative;background:#fff;font-size:13px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-.top{display:flex;align-items:center;gap:16px;background:linear-gradient(135deg,#4254e8,#5b47e6);border-radius:18px;padding:12px 16px;color:#fff}
+.top{display:flex;align-items:center;gap:16px;background:linear-gradient(135deg,#0f4c81,#5b7c99);border-radius:18px;padding:12px 16px;color:#fff}
 .logo{background:#0b0a08;border-radius:14px;height:84px;padding:6px 10px;display:flex;align-items:center}.logo img{height:72px}
 .shop b{display:block;font-size:20px;font-weight:800}.shop span{font-size:12px;opacity:.9}
 .title{margin-right:auto;text-align:left}.title h1{font-size:30px;font-weight:800;line-height:1.1}.title div{font-size:12px;opacity:.9;margin-top:4px}

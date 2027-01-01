@@ -106,7 +106,7 @@
   .pi-badge{display:inline-block; font-size:11.5px; border-radius:999px; padding:2px 9px; font-weight:700;}
   .pi-badge.cash{background:rgba(124,138,74,.25); color:var(--ok);}
   .pi-badge.credit{background:rgba(193,88,63,.2); color:var(--danger-hi);}
-  .pi-badge.partial{background:rgba(66,84,232,.22); color:var(--gold-hi);}
+  .pi-badge.partial{background:rgba(15,76,129,.22); color:var(--gold-hi);}
   .pi-void{opacity:.5; text-decoration:line-through;}
   .pi-paste textarea{width:100%; box-sizing:border-box; min-height:110px; background:var(--ink-2); border:1px solid var(--hair); color:var(--paper);
     border-radius:10px; padding:10px; font-family:'Tajawal',sans-serif; font-size:14px; direction:rtl;}
@@ -213,13 +213,13 @@
     body > *:not(#inv-print){display:none !important;}
     #inv-print{display:block; color:#111; font-family:'Tajawal',sans-serif; direction:rtl; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
     #inv-print, #inv-print *{animation:none !important; transition:none !important; opacity:1 !important;}
-    #inv-print .ip-head{display:flex; justify-content:space-between; align-items:center; gap:16px; padding-bottom:12px; border-bottom:3px solid #4254e8;}
+    #inv-print .ip-head{display:flex; justify-content:space-between; align-items:center; gap:16px; padding-bottom:12px; border-bottom:3px solid #0f4c81;}
     #inv-print .ip-brand{display:flex; align-items:center; gap:14px;}
     #inv-print .ip-logo{width:92px; height:92px; border-radius:14px; background:#000; object-fit:contain; padding:4px; box-sizing:border-box;}
     #inv-print .ip-shop b{display:block; font-size:22px; font-weight:800; line-height:1.2;}
     #inv-print .ip-shop span{display:block; font-size:12.5px; color:#555; margin-top:2px;}
     #inv-print .ip-title{text-align:left;}
-    #inv-print .ip-title h1{margin:0; font-size:22px; font-weight:800; color:#4254e8;}
+    #inv-print .ip-title h1{margin:0; font-size:22px; font-weight:800; color:#0f4c81;}
     #inv-print .ip-title div{font-size:13px; margin-top:3px;}
     #inv-print .ip-title .no{font-size:18px; font-weight:800; direction:ltr;}
     #inv-print .ip-boxes{display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:14px 0;}
@@ -227,14 +227,14 @@
     #inv-print .ip-box h3{margin:0 0 2px; font-size:12px; color:#777; font-weight:700;}
     #inv-print .ip-box b{font-weight:800;}
     #inv-print table{width:100%; border-collapse:collapse; font-size:13px;}
-    #inv-print th{background:#eef0ff; border:1px solid #c9ceef; padding:7px 8px; font-weight:800; text-align:right;}
+    #inv-print th{background:#f2f6fb; border:1px solid #d3dce5; padding:7px 8px; font-weight:800; text-align:right;}
     #inv-print td{border:1px solid #ddd; padding:6px 8px; text-align:right;}
     #inv-print td.n, #inv-print th.n{text-align:center; white-space:nowrap; font-variant-numeric:tabular-nums;}
     #inv-print tr{page-break-inside:avoid;}
     #inv-print thead{display:table-header-group;}
     #inv-print .ip-tot{margin-top:12px; margin-inline-start:auto; width:300px; font-size:13.5px; page-break-inside:avoid;}
     #inv-print .ip-tot div{display:flex; justify-content:space-between; padding:5px 10px; border-bottom:1px solid #eee;}
-    #inv-print .ip-tot .grand{background:#4254e8; color:#fff; font-size:16px; font-weight:800; border-radius:8px; margin:4px 0; border:0;}
+    #inv-print .ip-tot .grand{background:#0f4c81; color:#fff; font-size:16px; font-weight:800; border-radius:8px; margin:4px 0; border:0;}
     #inv-print .ip-tot .due{font-weight:800; color:#b3402f;}
     #inv-print .ip-note{margin-top:14px; border:1px dashed #bbb; border-radius:10px; padding:8px 12px; font-size:13px; page-break-inside:avoid;}
     #inv-print .ip-sign{display:grid; grid-template-columns:1fr 1fr 1fr; gap:24px; margin-top:44px; font-size:12.5px; color:#555; text-align:center; page-break-inside:avoid;}

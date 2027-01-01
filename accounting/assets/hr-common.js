@@ -366,20 +366,20 @@
 <style>
 @page{size:A4; margin:16mm}
 *{box-sizing:border-box}
-body{font-family:Tajawal,Arial,sans-serif; color:#1f1d2b; margin:0; -webkit-print-color-adjust:exact; print-color-adjust:exact}
-.hd{display:flex; align-items:center; justify-content:space-between; gap:16px; border-bottom:3px solid #4254e8; padding-bottom:12px}
+body{font-family:Tajawal,Arial,sans-serif; color:#202428; margin:0; -webkit-print-color-adjust:exact; print-color-adjust:exact}
+.hd{display:flex; align-items:center; justify-content:space-between; gap:16px; border-bottom:3px solid #0f4c81; padding-bottom:12px}
 .logo{background:#0f0e0a; border-radius:12px; padding:8px 14px}.logo img{height:54px; display:block}
-h1{font-size:26px; margin:0; color:#4254e8}.sub{color:#625d78; font-size:14px; margin-top:4px}
-.box{border:1px solid #cfd0e6; border-radius:12px; padding:14px 18px; margin-top:18px}
-.row{display:flex; gap:10px; padding:7px 0; border-bottom:1px dashed #e0e1f0; font-size:16px}.row:last-child{border:0}
-.row span{color:#625d78; min-width:130px}.row b{flex:1}
+h1{font-size:26px; margin:0; color:#0f4c81}.sub{color:#5c6672; font-size:14px; margin-top:4px}
+.box{border:1px solid #d5dae0; border-radius:12px; padding:14px 18px; margin-top:18px}
+.row{display:flex; gap:10px; padding:7px 0; border-bottom:1px dashed #e4e8ec; font-size:16px}.row:last-child{border:0}
+.row span{color:#5c6672; min-width:130px}.row b{flex:1}
 .body{font-size:17px; line-height:2.1; min-height:110px; white-space:pre-wrap}
 .sig{display:grid; grid-template-columns:repeat(3,1fr); gap:22px; margin-top:54px}
-.sig div{border-top:1.5px solid #1f1d2b; padding-top:8px; text-align:center; font-size:14px}
-.sig small{display:block; color:#625d78; margin-top:30px}
-.evt{width:100%; border-collapse:collapse; font-size:14px}.evt th,.evt td{border:1px solid #cfd0e6; padding:5px 8px; text-align:center}.evt th{background:#f1f1fa}
-.ack{margin-top:30px; font-size:14px; color:#3b3850}
-.ft{margin-top:26px; font-size:12px; color:#8a86a0; text-align:center}
+.sig div{border-top:1.5px solid #202428; padding-top:8px; text-align:center; font-size:14px}
+.sig small{display:block; color:#5c6672; margin-top:30px}
+.evt{width:100%; border-collapse:collapse; font-size:14px}.evt th,.evt td{border:1px solid #d5dae0; padding:5px 8px; text-align:center}.evt th{background:#f3f5f8}
+.ack{margin-top:30px; font-size:14px; color:#3e444a}
+.ft{margin-top:26px; font-size:12px; color:#8c9399; text-align:center}
 </style></head><body>
 <div class="hd"><div><h1>${esc(title)}</h1><div class="sub">محاسبة OLV · ${esc(fmtDate(rec.record_date))}${nth ? ` · الإنذار رقم ${nth}` : ""}</div></div>
 <div class="logo"><img src="${base}assets/brand/olv-logo.png" alt="OLV"></div></div>

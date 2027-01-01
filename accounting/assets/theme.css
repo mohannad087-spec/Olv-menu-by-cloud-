@@ -6,7 +6,7 @@
      --gold = لون التعبئة (أزرار رئيسية، تبويب نشط)، --gold-hi = لون النص المميّز
      (أسعار، روابط) وهو أغمق بالفاتح حتى يحقق تباين 4.5:1 على الكريمي */
   color-scheme:light;
-  --ink:#fbf9ff; --ink-2:#ffffff; --ink-3:#f5f1e8;
+  --ink:#f6f8fa; --ink-2:#ffffff; --ink-3:#f5f1e8;
   --gold:#b08a3e; --gold-hi:#86631c; --gold-dp:#6b4c14; --gold-rgb:176,138,62; --on-gold:#241a0a;
   --olive:#56692e; --olive-hi:#435324;
   --paper:#2f2416; --muted:#6c5a44; --hair:rgba(70,60,40,.16); --hair-soft:rgba(70,60,40,.08);
@@ -695,12 +695,12 @@ body{padding-left:env(safe-area-inset-left); padding-right:env(safe-area-inset-r
 /* ===== طبقة الحياة (2026-11-01): بطاقات نافرة بألوان وحركة على كل الصفحات =====
    نفس أسلوب لوحة الرئيسية: خلفية بنفسجية فاتحة، أيقونات ملوّنة، ظلال طبقات،
    دوائر ضوء بتنجرف ببطء، ودخول متتابع. transform/opacity بس، وبتتوقف مع reduced-motion. */
-:root{--life-1:#4254e8; --life-1b:#e9ecff; --life-2:#0b86c9; --life-2b:#dff2fd; --life-3:#e0367a; --life-3b:#fde4ef;
-  --life-4:#e08a00; --life-4b:#fff0cf; --life-5:#8b3fe0; --life-5b:#f0e5fd; --life-6:#0f9d83; --life-6b:#d9f6ef;}
-:root:not([data-theme="dark"]){--bg-top:#fbf9ff; --bg-bottom:#fff8f3;}
-:root:not([data-theme="dark"]) body.olv-glass::before{background:radial-gradient(900px 500px at 85% 0,#e4e8ff,transparent),linear-gradient(180deg,var(--bg-top),var(--bg-bottom));}
+:root{--life-1:#0f4c81; --life-1b:#e3ecf5; --life-2:#0b86c9; --life-2b:#dff2fd; --life-3:#b5503c; --life-3b:#f6e3de;
+  --life-4:#e08a00; --life-4b:#fff0cf; --life-5:#5b7c99; --life-5b:#e8edf2; --life-6:#0f9d83; --life-6b:#d9f6ef;}
+:root:not([data-theme="dark"]){--bg-top:#f6f8fa; --bg-bottom:#fff8f3;}
+:root:not([data-theme="dark"]) body.olv-glass::before{background:radial-gradient(900px 500px at 85% 0,#dde6ef,transparent),linear-gradient(180deg,var(--bg-top),var(--bg-bottom));}
 :root[data-theme="dark"]{--life-1b:rgba(255,255,255,.07); --life-2b:rgba(255,255,255,.07); --life-3b:rgba(255,255,255,.07); --life-4b:rgba(255,255,255,.07); --life-5b:rgba(255,255,255,.07); --life-6b:rgba(255,255,255,.07);
-  --life-1:#8f9cff; --life-2:#5cc0f2; --life-3:#f07aa8; --life-4:#f2b33d; --life-5:#c096f5; --life-6:#4fd1b6;}
+  --life-1:#7fb0dc; --life-2:#5cc0f2; --life-3:#e08c78; --life-4:#f2b33d; --life-5:#a9bccd; --life-6:#4fd1b6;}
 @keyframes olv-life-in{from{opacity:0; transform:translateY(14px) scale(.985);}}
 @keyframes olv-life-drift{0%,100%{transform:translate(0,0) scale(1);} 50%{transform:translate(14px,-10px) scale(1.12);}}
 @keyframes olv-life-wiggle{0%,100%{transform:rotate(0);} 25%{transform:rotate(-12deg) scale(1.1);} 60%{transform:rotate(9deg) scale(1.1);}}
@@ -712,7 +712,7 @@ body{padding-left:env(safe-area-inset-left); padding-right:env(safe-area-inset-r
 .olv-glass .stats .stat:nth-child(5){--tc:var(--life-6); --tb:var(--life-6b); animation-delay:.2s}
 .olv-glass .stats .stat:nth-child(6){--tc:var(--life-4); --tb:var(--life-4b); animation-delay:.25s}
 :root:not([data-theme="dark"]) .olv-glass .stats .stat{background:linear-gradient(180deg,#fff,color-mix(in srgb,var(--tb) 55%,#fff));
-  box-shadow:inset 0 1px 0 #fff,0 1px 1px rgba(0,0,0,.04),0 6px 12px -4px rgba(60,60,120,.12),0 24px 40px -16px rgba(60,70,170,.25);}
+  box-shadow:inset 0 1px 0 #fff,0 1px 1px rgba(0,0,0,.04),0 6px 12px -4px rgba(30,45,70,.12),0 24px 40px -16px rgba(20,50,90,.25);}
 :root[data-theme="dark"] .olv-glass .stats .stat{border-color:var(--hair-soft);}
 .olv-glass .stats .stat::after{content:""; position:absolute; width:120px; height:120px; border-radius:50%; inset-inline-start:-34px; bottom:-48px;
   background:radial-gradient(circle at 30% 30%,var(--tb),transparent 70%); pointer-events:none; animation:olv-life-drift 10s ease-in-out infinite;}
@@ -722,7 +722,7 @@ body{padding-left:env(safe-area-inset-left); padding-right:env(safe-area-inset-r
 .olv-glass .stats .stat .value{color:var(--tc);}
 .olv-glass .stats .stat .value.bad{color:var(--danger-hi);}
 :root:not([data-theme="dark"]) .olv-glass .group{border-color:rgba(255,255,255,.9);
-  box-shadow:inset 0 1px 0 #fff,0 1px 1px rgba(0,0,0,.04),0 6px 12px -4px rgba(60,60,120,.10),0 24px 40px -18px rgba(60,70,170,.2);}
+  box-shadow:inset 0 1px 0 #fff,0 1px 1px rgba(0,0,0,.04),0 6px 12px -4px rgba(30,45,70,.10),0 24px 40px -18px rgba(20,50,90,.2);}
 .olv-glass .group{animation:olv-life-in .5s var(--spring) backwards;}
 .olv-glass .bar-row .bar-fill{background:linear-gradient(90deg,var(--life-1),var(--life-5));}
 @media (hover:hover) and (pointer:fine){
@@ -733,9 +733,9 @@ body{padding-left:env(safe-area-inset-left); padding-right:env(safe-area-inset-r
   .olv-glass .stats .stat, .olv-glass .group, .olv-glass .stats .stat::after{animation:none !important;}
 }
 /* شيل الدرجة الكمّونية من الوضع الفاتح: الذهبي صار نيلي (الشعار على بلاطة سودا فما بيتأثر) */
-:root:not([data-theme="dark"]){--gold:#4254e8; --gold-hi:#3341c4; --gold-dp:#2c36a8; --gold-rgb:66,84,232; --on-gold:#fff;}
-:root:not([data-theme="dark"]){--olive:#5b47e6; --olive-hi:#4631c9; --ok:#0f9d83; --on-olive:#fff;}
-:root:not([data-theme="dark"]) .tab-link.on{background:linear-gradient(135deg,#4254e8,#7c4de6); border-color:transparent; color:#fff; box-shadow:0 10px 20px -10px rgba(80,70,220,.7);}
+:root:not([data-theme="dark"]){--gold:#0f4c81; --gold-hi:#0b3b66; --gold-dp:#092f52; --gold-rgb:15,76,129; --on-gold:#fff;}
+:root:not([data-theme="dark"]){--olive:#5b7c99; --olive-hi:#486784; --ok:#0f9d83; --on-olive:#fff;}
+:root:not([data-theme="dark"]) .tab-link.on{background:linear-gradient(135deg,#0f4c81,#1d6aa8); border-color:transparent; color:#fff; box-shadow:0 10px 20px -10px rgba(15,76,129,.7);}
 :root:not([data-theme="dark"]) .spark .l{stroke:var(--olive);}
 
 /* ===== الشريط العلوي الفخم (2026-11-01) =====
@@ -746,14 +746,14 @@ body{padding-left:env(safe-area-inset-left); padding-right:env(safe-area-inset-r
 @keyframes olv-nav-rip{from{opacity:.9; transform:scale(.55);} to{opacity:0; transform:scale(1.25);}}
 @keyframes olv-nav-bob{0%,100%{transform:translateY(0);} 40%{transform:translateY(-3px) rotate(-8deg);} 70%{transform:translateY(0) rotate(6deg);}}
 .olv-glass .top{border-radius:24px; border-color:transparent; padding-inline:16px;
-  box-shadow:0 1px 1px rgba(0,0,0,.04), 0 12px 24px -10px rgba(60,70,170,.22), 0 34px 50px -26px rgba(60,70,170,.3), inset 0 1px 0 rgba(255,255,255,.9);}
+  box-shadow:0 1px 1px rgba(0,0,0,.04), 0 12px 24px -10px rgba(20,50,90,.22), 0 34px 50px -26px rgba(20,50,90,.3), inset 0 1px 0 rgba(255,255,255,.9);}
 .olv-glass .top::after{content:""; position:absolute; inset:0; border-radius:inherit; padding:1.5px; pointer-events:none;
-  background:linear-gradient(115deg, rgba(66,84,232,.55), rgba(255,255,255,.85) 38%, rgba(255,255,255,.85) 62%, rgba(176,79,224,.55));
+  background:linear-gradient(115deg, rgba(15,76,129,.55), rgba(255,255,255,.85) 38%, rgba(255,255,255,.85) 62%, rgba(91,124,153,.55));
   -webkit-mask:linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite:xor; mask-composite:exclude;}
-:root[data-theme="dark"] .olv-glass .top::after{background:linear-gradient(115deg, rgba(143,156,255,.5), rgba(255,255,255,.08) 40%, rgba(255,255,255,.08) 60%, rgba(192,150,245,.5));}
+:root[data-theme="dark"] .olv-glass .top::after{background:linear-gradient(115deg, rgba(127,176,220,.5), rgba(255,255,255,.08) 40%, rgba(255,255,255,.08) 60%, rgba(169,188,205,.5));}
 .olv-glass .top .brand-mark-sm{transition:transform .35s var(--spring-bounce), box-shadow .35s var(--spring);}
 @media (hover:hover) and (pointer:fine){
-  .olv-glass .top .brand-mark-sm:hover{transform:scale(1.07) rotate(-3deg); box-shadow:0 10px 24px -8px rgba(66,84,232,.6);}
+  .olv-glass .top .brand-mark-sm:hover{transform:scale(1.07) rotate(-3deg); box-shadow:0 10px 24px -8px rgba(15,76,129,.6);}
 }
 .olv-glass .top .tab-link{background:transparent; border-color:transparent; color:var(--paper); font-weight:600;
   transition:background .22s var(--spring), color .22s var(--spring), transform .25s var(--spring-bounce), box-shadow .25s var(--spring);}
@@ -774,7 +774,7 @@ body{padding-left:env(safe-area-inset-left); padding-right:env(safe-area-inset-r
   content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none;
   background:radial-gradient(circle at var(--rx,50%) var(--ry,50%), rgba(var(--gold-rgb),.35), transparent 62%); animation:olv-nav-rip .6s var(--spring) forwards;}
 .olv-glass .top .tab-link.on.rip::before{background:radial-gradient(circle at var(--rx,50%) var(--ry,50%), rgba(255,255,255,.6), transparent 62%);}
-.olv-glass .top .olv-acct-btn{position:relative; background:linear-gradient(135deg, rgba(var(--gold-rgb),.12), rgba(176,79,224,.1)); border-color:rgba(var(--gold-rgb),.25);
+.olv-glass .top .olv-acct-btn{position:relative; background:linear-gradient(135deg, rgba(var(--gold-rgb),.12), rgba(91,124,153,.1)); border-color:rgba(var(--gold-rgb),.25);
   transition:transform .25s var(--spring-bounce), box-shadow .25s var(--spring), border-color .2s var(--spring);}
 @media (hover:hover) and (pointer:fine){
   .olv-glass .top .olv-acct-btn:hover{transform:translateY(-2px); box-shadow:0 10px 20px -10px rgba(var(--gold-rgb),.7);}
@@ -801,7 +801,7 @@ body{padding-left:env(safe-area-inset-left); padding-right:env(safe-area-inset-r
 .olv-glass .olv-modal-backdrop > *{animation:olv-pop .35s var(--spring-bounce) backwards;}
 @media (prefers-reduced-motion: reduce){ .olv-glass tbody tr, .olv-glass .badge, .olv-glass .tab-badge, .olv-glass .olv-modal-backdrop > *{animation:none !important;} }
 /* شيل البني الكمّوني من الحقول والنصوص بالوضع الفاتح: حقول لافندر خفيفة ونص نيلي غامق */
-:root:not([data-theme="dark"]){--ink-3:#f3f2fb; --paper:#25223a; --muted:#625d78; --hair:rgba(60,60,120,.16); --hair-soft:rgba(60,60,120,.09);}
+:root:not([data-theme="dark"]){--ink-3:#eef1f5; --paper:#1b2430; --muted:#5c6672; --hair:rgba(30,45,70,.16); --hair-soft:rgba(30,45,70,.09);}
 
 /* ---- «المزيد» لوحة بأعمدة (2026-11-17): كل قسم عمود بلونه وكل صفحاته ظاهرة بضغطة وحدة ----
    القواعد بـ design-system/olv/MASTER.md (بند «قائمة المزيد»). الألوان من طبقة الحياة (--life-N / --life-Nb). */
@@ -834,7 +834,7 @@ body{padding-left:env(safe-area-inset-left); padding-right:env(safe-area-inset-r
 
 /* ---- أسلوب Neumorphism (ناعم بارز) — الوضع الفاتح بس (2026-11-20) ----
    محصور بالشريط العلوي (كل الصفحات) وصفحة الإعدادات (body.nm-page). المحتوى والرئيسية والبيع السريع ما بيتأثروا. */
-:root:not([data-theme="dark"]){--nm-bg:#e8ebf5; --nm-hi:#fff; --nm-lo:#bfc5da; --nm-accent:#4254e8;}
+:root:not([data-theme="dark"]){--nm-bg:#e6eaef; --nm-hi:#fff; --nm-lo:#bcc4cf; --nm-accent:#0f4c81;}
 :root:not([data-theme="dark"]) .olv-glass .top{border:0; box-shadow:10px 10px 20px var(--nm-lo), -10px -10px 20px var(--nm-hi);}
 :root:not([data-theme="dark"]) .olv-glass .top::before{background:var(--nm-bg); -webkit-backdrop-filter:none; backdrop-filter:none;}
 :root:not([data-theme="dark"]) .top .tab-link:not(.on), :root:not([data-theme="dark"]) .top .tab-more-btn:not(.on){
@@ -866,7 +866,7 @@ body{padding-left:env(safe-area-inset-left); padding-right:env(safe-area-inset-r
   :root:not([data-theme="dark"]) .top .tabs > .tab-link:not(.tab-more-btn):not(.on):hover,
   :root:not([data-theme="dark"]) .top .tab-more-btn:not(.on):hover{
     background-size:100% 100%; color:#fff; border-color:transparent;
-    box-shadow:5px 5px 10px var(--nm-lo,#bfc5da), -5px -5px 10px var(--nm-hi,#fff), 0 0 18px color-mix(in srgb,var(--tfc,var(--life-1)) 45%,transparent);
+    box-shadow:5px 5px 10px var(--nm-lo,#bcc4cf), -5px -5px 10px var(--nm-hi,#fff), 0 0 18px color-mix(in srgb,var(--tfc,var(--life-1)) 45%,transparent);
   }
   :root:not([data-theme="dark"]) .top .tabs > .tab-link:not(.on):hover .icon,
   :root:not([data-theme="dark"]) .top .tab-more-btn:not(.on):hover .icon{opacity:1; color:#fff;}

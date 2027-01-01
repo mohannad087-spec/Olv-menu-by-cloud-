@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@300;400;500;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/theme.css">
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#fbf9ff">
+<meta name="theme-color" content="#f6f8fa">
 <link rel="apple-touch-icon" href="assets/icons/icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="محاسبة OLV">
@@ -61,8 +61,8 @@
 <style>
 /* صفحة الدخول بأسلوب Neumorphism (ناعم بارز) — محصور بهالصفحة بس، بألوان النيلي */
 body.login-neu{
-  --nm-bg:#e8ebf5; --nm-hi:#ffffff; --nm-lo:#bfc5da; --nm-text:#25223a; --nm-sub:#625d78;
-  --nm-accent:#4254e8; --nm-accent2:#5b47e6;
+  --nm-bg:#e6eaef; --nm-hi:#ffffff; --nm-lo:#bcc4cf; --nm-text:#1b2430; --nm-sub:#5c6672;
+  --nm-accent:#0f4c81; --nm-accent2:#5b7c99;
   background:var(--nm-bg); min-height:100vh; display:flex; flex-direction:column; justify-content:center; overflow-x:hidden;
 }
 :root[data-theme="dark"] body.login-neu{
@@ -115,7 +115,7 @@ body.login-neu #login-btn{
 }
 /* تعبئة اللون بتطلع من تحت لفوق لما الماوس بيمرّ على الزر */
 body.login-neu #login-btn:hover,body.login-neu #login-btn:focus-visible{
-  background-size:100% 100%; color:#fff; box-shadow:8px 8px 18px var(--nm-lo), -6px -6px 14px var(--nm-hi), 0 0 24px rgba(66,84,232,.5);
+  background-size:100% 100%; color:#fff; box-shadow:8px 8px 18px var(--nm-lo), -6px -6px 14px var(--nm-hi), 0 0 24px rgba(15,76,129,.5);
 }
 :root[data-theme="dark"] body.login-neu #login-btn:hover{color:#1a1307; box-shadow:8px 8px 18px var(--nm-lo), -6px -6px 14px var(--nm-hi), 0 0 24px rgba(201,162,75,.45);}
 body.login-neu #login-btn:active{transform:scale(.98);}
